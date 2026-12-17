@@ -1,10 +1,13 @@
-//! Collects `catalogue/*.json` (one JSON array of widget definitions per group) so that adding a
-//! widget group never needs an edit to shared Rust code.
+//! Collects `catalogue/*.json` (one JSON array of widget definitions per group) and
+//! `templates/*.json` (one JSON array of page templates per group) so that adding a widget group
+//! or a template never needs an edit to shared Rust code.
 use std::{env, fs, path::PathBuf};
 
-fn main() {
-    let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("catalogue");
-    println!("cargo:rerun-if-changed=catalogue");
+/// Generates `<out_name>` containing `pub static <static_name>: &[(&str, &str)]` of
+/// `(file stem, file text)` for every `*.json` in `dir_name`.
+fn collect(dir_name: &str, static_name: &str, out_name: &str) {
+    let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join(dir_name);
+    println!("cargo:rerun-if-changed={dir_name}");
     let mut files: Vec<PathBuf> = fs::read_dir(&dir)
         .map(|rd| {
             rd.filter_map(|e| e.ok().map(|e| e.path()))
@@ -13,7 +16,7 @@ fn main() {
         })
         .unwrap_or_default();
     files.sort();
-    let mut out = String::from("pub static CATALOGUE_FILES: &[(&str, &str)] = &[\n");
+    let mut out = format!("pub static {static_name}: &[(&str, &str)] = &[\n");
     for f in &files {
         println!("cargo:rerun-if-changed={}", f.display());
         let name = f.file_stem().unwrap().to_string_lossy();
@@ -22,8 +25,13 @@ fn main() {
     }
     out.push_str("];\n");
     fs::write(
-        PathBuf::from(env::var("OUT_DIR").unwrap()).join("catalogue_files.rs"),
+        PathBuf::from(env::var("OUT_DIR").unwrap()).join(out_name),
         out,
     )
     .unwrap();
+}
+
+fn main() {
+    collect("catalogue", "CATALOGUE_FILES", "catalogue_files.rs");
+    collect("templates", "TEMPLATE_FILES", "template_files.rs");
 }

@@ -1,0 +1,256 @@
+[
+ {
+  "id": "clock",
+  "title": "Clock",
+  "icon": "🕒",
+  "desc": "A full-width clock above the world clocks.",
+  "widgets": [
+   {
+    "type": "clock",
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 4,
+    "options": {
+     "status": false,
+     "weather": true
+    }
+   },
+   {
+    "type": "worldclock",
+    "x": 0,
+    "y": 4,
+    "w": 12,
+    "h": 2
+   }
+  ]
+ },
+ {
+  "id": "world",
+  "title": "World",
+  "icon": "🌍",
+  "desc": "World clocks, the hourly forecast and a month calendar.",
+  "widgets": [
+   {
+    "type": "worldclock",
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 2
+   },
+   {
+    "type": "forecast",
+    "x": 0,
+    "y": 2,
+    "w": 8,
+    "h": 4,
+    "options": {
+     "mode": "hourly"
+    }
+   },
+   {
+    "type": "calendar",
+    "x": 8,
+    "y": 2,
+    "w": 4,
+    "h": 4
+   }
+  ]
+ },
+ {
+  "id": "ambient",
+  "title": "Ambient",
+  "icon": "🌤️",
+  "desc": "Analog clock, sun and moon times, air quality, a quote and the week ahead.",
+  "widgets": [
+   {
+    "type": "analog",
+    "x": 0,
+    "y": 0,
+    "w": 4,
+    "h": 6,
+    "options": {
+     "numbers": true
+    }
+   },
+   {
+    "type": "sun",
+    "x": 4,
+    "y": 0,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "type": "air",
+    "x": 4,
+    "y": 3,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "type": "quote",
+    "x": 8,
+    "y": 0,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "type": "forecast",
+    "x": 8,
+    "y": 3,
+    "w": 4,
+    "h": 3,
+    "options": {
+     "mode": "daily"
+    }
+   }
+  ]
+ },
+ {
+  "id": "nightstand",
+  "title": "Nightstand",
+  "icon": "🌙",
+  "desc": "The time in words, the moon, battery care and tomorrow's weather.",
+  "widgets": [
+   {
+    "type": "wordclock",
+    "x": 0,
+    "y": 0,
+    "w": 8,
+    "h": 4
+   },
+   {
+    "type": "moon",
+    "x": 8,
+    "y": 0,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "type": "chargecare",
+    "x": 8,
+    "y": 2,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "type": "forecast",
+    "x": 0,
+    "y": 4,
+    "w": 12,
+    "h": 2
+   }
+  ]
+ },
+ {
+  "id": "weekend",
+  "title": "Weekend",
+  "icon": "🎈",
+  "desc": "The week's weather, music, the moon, a clock face and a quote.",
+  "widgets": [
+   {
+    "type": "forecast",
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 3,
+    "options": {
+     "mode": "daily"
+    }
+   },
+   {
+    "type": "media",
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 3
+   },
+   {
+    "type": "moon",
+    "x": 0,
+    "y": 3,
+    "w": 4,
+    "h": 3
+   },
+   {
+    "type": "analog",
+    "x": 4,
+    "y": 3,
+    "w": 3,
+    "h": 3
+   },
+   {
+    "type": "quote",
+    "x": 7,
+    "y": 3,
+    "w": 5,
+    "h": 3
+   }
+  ]
+ },
+ {
+  "id": "music",
+  "title": "Music",
+  "icon": "🎵",
+  "desc": "A big now-playing card with a small clock and the daily forecast.",
+  "widgets": [
+   {
+    "type": "media",
+    "x": 0,
+    "y": 0,
+    "w": 8,
+    "h": 6
+   },
+   {
+    "type": "clock",
+    "x": 8,
+    "y": 0,
+    "w": 4,
+    "h": 2,
+    "options": {
+     "status": false,
+     "weather": false
+    }
+   },
+   {
+    "type": "forecast",
+    "x": 8,
+    "y": 2,
+    "w": 4,
+    "h": 4,
+    "options": {
+     "mode": "daily"
+    }
+   }
+  ]
+ },
+ {
+  "id": "music-visualizer",
+  "title": "Music visualizer",
+  "icon": "🎶",
+  "desc": "Now playing, spectrum bars and synced lyrics.",
+  "widgets": [
+   {
+    "type": "media",
+    "x": 0,
+    "y": 0,
+    "w": 7,
+    "h": 4
+   },
+   {
+    "type": "spectrum",
+    "x": 0,
+    "y": 4,
+    "w": 7,
+    "h": 2
+   },
+   {
+    "type": "lyrics",
+    "x": 7,
+    "y": 0,
+    "w": 5,
+    "h": 6
+   }
+  ]
+ }
+]

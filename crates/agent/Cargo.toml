@@ -6,3 +6,8 @@ license.workspace = true
 
 [dependencies]
 tokio = { workspace = true }
+rustbox-protocol = { workspace = true }
+sysinfo = { version = "0.40", default-features = false, features = ["system", "disk", "network"] }
+
+[dev-dependencies]
+serde_json = { workspace = true }

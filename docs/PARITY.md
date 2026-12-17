@@ -95,27 +95,27 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 2 | Computer | `steam-library` | Game library | todo |
 | 2 | Web & data | `bambu` | Bambu Lab printer | todo |
 | 2 | Web & data | `camera` | Camera | todo |
-| 2 | Web & data | `crypto` | Crypto prices | todo |
-| 2 | Web & data | `exchange` | Exchange rates | todo |
-| 2 | Web & data | `feeds` | News feeds | todo |
-| 2 | Web & data | `guba` | Stock forum | todo |
+| 2 | Web & data | `crypto` | Crypto prices | done (basic): CoinGecko prices, 24 h change, 7-day trend; coins are a comma-separated string (feed templates cannot use list options); CoinGecko rate limits apply (5 min refresh); verified live |
+| 2 | Web & data | `exchange` | Exchange rates | done (basic): ECB rates via Frankfurter (daily change, 30-day trend) + optional Bank of Russia RUB; BCRA (ARS) and Banrep (COP) missing; currencies are a comma-separated string; verified live |
+| 2 | Web & data | `feeds` | News feeds | done (basic): RSS 1.0/2.0 and Atom, merged newest first, `Name=url` naming, feed filter, lines/source/time options, swipe pages, tap opens the article on the PC (`open`, only links of the last snapshot); no feed categories (the original keeps feeds in global settings); verified live (BBC, hnrss) |
+| 2 | Web & data | `guba` | Stock forum | done (basic): East Money list page with JSON API fallback, count option; the bundled phone font has no CJK glyphs (Chinese titles show as boxes); verified live |
 | 2 | Web & data | `ha` | Home Assistant | todo |
 | 2 | Web & data | `ha-voice` | Home Assistant voice | todo |
-| 2 | Web & data | `hackernews` | Hacker News | todo |
+| 2 | Web & data | `hackernews` | Hacker News | done: front page via HN Algolia (one request; the original walks the Firebase API), rank/points/comments/domain/age, swipe pages; verified live |
 | 2 | Web & data | `hadash` | Home Assistant dashboard | todo |
-| 2 | Web & data | `html` | Custom HTML | todo |
-| 2 | Web & data | `image` | Image | todo |
+| 2 | Web & data | `html` | Custom HTML | done (basic): HTML is shown as formatted text (headings, paragraphs, lists, tables flattened; no CSS, scripts or `phonebox` bridge) from the option or from the text of a web page; `swipe` option missing; editor preview is a script-less sandboxed iframe |
+| 2 | Web & data | `image` | Image | done: PNG/JPEG from a URL, shrunk by the agent to 720 px, reload minutes, fit, caption; no GIF/WebP/MJPEG; SSRF-guarded fetch; verified live (picsum) |
 | 2 | Web & data | `inbox` | Notifications | todo |
 | 2 | Web & data | `jellyfin` | Jellyfin | todo |
 | 2 | Web & data | `klipper` | Klipper printer | todo |
 | 2 | Web & data | `mail` | Mail | todo |
 | 2 | Web & data | `mqtt` | MQTT | todo |
 | 2 | Web & data | `octoprint` | OctoPrint printer | todo |
-| 2 | Web & data | `push` | Pushed value | todo |
+| 2 | Web & data | `push` | Pushed value | done (basic): `POST /api/push/<key>[?ttl=s]` (JSON or text; kept in memory, lost on agent restart; the original persists) and ntfy topics (`ntfy://server/topic`, polled every 10 s, bearer token from secret `ntfy_token`); big value, gauge and list styles, initial value; not verified against a real ntfy server |
 | 2 | Web & data | `slack` | Slack | todo |
-| 2 | Web & data | `stocks` | Stocks | todo |
+| 2 | Web & data | `stocks` | Stocks | done (basic): Yahoo chart API (any ticker, intraday 5 min series) + Tencent for sh/sz/bj/hk codes (names of Tencent quotes are GBK and dropped, code shown), list and chart-grid modes, red-up/green-up; symbols are a comma-separated string option (the original keeps the watchlist in global settings); verified live |
 | 2 | Web & data | `trello` | Task board | todo |
-| 2 | Web & data | `websites` | Website status | todo |
+| 2 | Web & data | `websites` | Website status | done (basic): plain HTTP GET per site (status, ms, error), `Name=url` naming, times, autoHide only hides the list; link-local/cloud-metadata targets are refused, private networks allowed; no TLS fingerprint pinning or expected-status options of the original; verified live |
 | 3 | AI & code | `codexbar` | CodexBar | todo |
 | 3 | AI & code | `gitea` | Gitea | todo |
 | 3 | AI & code | `github` | GitHub | todo |

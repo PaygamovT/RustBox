@@ -431,6 +431,20 @@ impl App {
             crate::widgets::weather_personal::textinput::frame(&self.fonts, pal, w, h)
         {
             if let Some(h) = &self.handle {
+                // a widget inside a stack (`<stack>.<n>`) keeps its data in the stack's document
+                let (page, widget, data) = match widget.rsplit_once('.') {
+                    Some((stack, _)) => {
+                        let mut doc = self
+                            .snap
+                            .widget_data
+                            .get(&(page.clone(), stack.to_string()))
+                            .and_then(|d| d.data.as_object().cloned())
+                            .unwrap_or_default();
+                        doc.insert(widget.clone(), data);
+                        (page, stack.to_string(), serde_json::Value::Object(doc))
+                    }
+                    None => (page, widget, data),
+                };
                 h.put_widget_data(&page, &widget, data);
             }
         }

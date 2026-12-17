@@ -43,8 +43,8 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 1 | Computer | `topprocs` | Top processes | done |
 | 1 | Computer | `trackpad` | Trackpad | todo |
 | 1 | Computer | `volume` | Volume | todo |
-| 1 | Layout | `pagebuttons` | Page buttons | todo |
-| 1 | Layout | `stack` | Smart Stack | todo |
+| 1 | Layout | `pagebuttons` | Page buttons | done (basic): `ids`, `labels`, `title`; auto grid of buttons, current page highlighted, tap opens the page; editor has a page picker |
+| 1 | Layout | `stack` | Smart Stack | done (basic): vertical swipe / dots / `interval` rotation with slide animation, `showDots`; children get taps, long-press, actions (`<stack>.<n>`) and data (inside the stack's document); no nested stacks; the editor edits children as type + JSON options |
 | 1 | Personal | `agenda` | Agenda | todo |
 | 1 | Personal | `battery` | Phone battery | done |
 | 1 | Personal | `breathe` | Breathe | done |
@@ -216,3 +216,7 @@ Known gaps (honest list):
 - Merged into main: w1-time (16), w1-weather-personal (17), w1-system (12). Full check on main: fmt, clippy -D warnings, test, `cargo ndk` check all pass.
 - Verified live on Flip 3 (USB): clock, weather (Open-Meteo, Seoul), gauge, gpu, calendar, moon, processes, analog, pomodoro, note, docker (engine down message), topprocs. forecast/air show the "set a location" hint until `location` is set.
 - Remaining in wave 1: media-input group (media, volume, spectrum, lyrics, shortcuts, button, trackpad, clipboard, command, app-console), then layout (stack, pagebuttons) + templates.
+
+### Status log: layout + templates
+- Templates are catalogue data: `crates/protocol/templates/*.json` (auto-collected), `Template.pending_types` is computed from the catalogue; applying a template skips pending widgets (phone config stays valid). All 34 original templates exist (ids `home` and `system` became `home-media` / `system-charts` because the core templates keep those ids; 38 listed in total). `cargo test -p rustbox-protocol pending_templates_are_listed -- --nocapture` lists which still wait for widgets (AI quotas/sessions/github, push/inbox/rules, markets, decks, media/spectrum/lyrics/shortcuts/volume, mail, ...).
+- Verified: unit tests, landscape + portrait screenshots on desktop, editor in a browser (template dialog with pending badges, stack and pagebuttons options, no console errors). Not verified: on the real phone, swipe feel and auto-rotate over time, note/checklist saving inside a stack (the save is routed into the stack's document but only unit-checked).

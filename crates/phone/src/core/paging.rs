@@ -400,7 +400,11 @@ mod tests {
         assert_eq!(g.drag_offset(&c), 0.0, "vertical drags do not move pages");
         assert_eq!(
             g.on_up(480.0, 400.0, 500.0, 800.0, &c),
-            Some(GestureEvent::Cancelled)
+            Some(GestureEvent::VSwipe {
+                x: 500.0,
+                y: 100.0,
+                up: false
+            })
         );
     }
 }

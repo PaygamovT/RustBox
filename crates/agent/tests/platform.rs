@@ -543,3 +543,54 @@ async fn secrets_names_only_and_delete() {
     }
     h.agent.shutdown().await;
 }
+
+#[tokio::test]
+async fn stack_children_receive_their_actions_and_feeds() {
+    let h = Harness::new(false).await;
+    let mut cfg = h.agent.config();
+    cfg.pages = vec![rustbox_protocol::Page {
+        id: "home".into(),
+        title: "Home".into(),
+        widgets: vec![rustbox_protocol::Widget {
+            id: "s".into(),
+            kind: "stack".into(),
+            x: 0,
+            y: 0,
+            w: 6,
+            h: 4,
+            options: json!({"widgets": [
+                {"type": "clock"},
+                {"type": "demo-counter"},
+                {"type": "demo-counter", "enabled": false}
+            ]})
+            .as_object()
+            .unwrap()
+            .clone(),
+        }],
+    }];
+    let r = h
+        .http
+        .put(h.local("/api/config"))
+        .json(&cfg)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK, "{}", r.text().await.unwrap());
+    let url = h.local("/api/action");
+    let act = |w: &str| json!({"page": "home", "widget": w, "action": "demo.bump"});
+    let (code, body) = action(&h, url.clone(), None, act("s.1")).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    // the stack itself, a child that does not declare the action, a disabled and a missing child
+    for w in ["s", "s.0", "s.2", "s.9"] {
+        let (code, _) = action(&h, url.clone(), None, act(w)).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{w}");
+    }
+    // the child's feed is active although only the stack is on the page
+    let mut sse = Sse::connect(h.local("/api/stream"), None).await;
+    sse.until(|e| match e {
+        SseEvent::Feed(f) if f.id == "demo" => Some(()),
+        _ => None,
+    })
+    .await;
+    h.agent.shutdown().await;
+}

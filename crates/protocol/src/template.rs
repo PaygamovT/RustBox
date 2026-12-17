@@ -1,5 +1,7 @@
 //! Templates (page presets) and the widget catalogue.
 
+use std::sync::OnceLock;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
@@ -65,28 +67,105 @@ impl Template {
     }
 }
 
+/// Kind of a widget option (wire: lowercase name).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OptionKind {
+    Enum,
+    Bool,
+    Multi,
+    Number,
+    #[default]
+    String,
+    /// Multi-line text.
+    Text,
+    Color,
+    /// Name of a secret (never the value).
+    Secret,
+    Url,
+    /// Array of strings.
+    List,
+    /// `HH:MM`.
+    Time,
+    /// A page id.
+    Page,
+    /// Any kind this build does not know; never fails parsing.
+    #[serde(other)]
+    Unknown,
+}
+
+/// Show an option only when another option equals a value.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OptionWhen {
+    pub key: String,
+    pub eq: Value,
+}
+
 /// One configurable option of a widget type.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OptionDef {
     pub key: String,
-    /// `enum`, `bool`, `number`, `string` or `multi` (list of enum values).
-    pub kind: String,
+    pub label: Option<String>,
+    pub kind: OptionKind,
     /// Allowed values for `enum` / `multi`.
     pub values: Vec<String>,
     pub default: Value,
+    pub help: Option<String>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub step: Option<f64>,
+    pub when: Option<OptionWhen>,
 }
 
-/// A catalogue entry: widget type, default size and options.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+fn one() -> u32 {
+    1
+}
+
+/// A catalogue entry: widget type, default size, options, feeds and actions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WidgetDef {
     #[serde(rename = "type")]
     pub kind: String,
     pub name: String,
+    pub category: String,
+    pub icon: String,
+    pub desc: String,
     pub w: u32,
     pub h: u32,
+    #[serde(default = "one")]
+    pub min_w: u32,
+    #[serde(default = "one")]
+    pub min_h: u32,
     pub options: Vec<OptionDef>,
+    /// Feed id templates, e.g. `weather:{location}`.
+    pub feeds: Vec<String>,
+    /// Actions the widget may invoke.
+    pub actions: Vec<String>,
+    /// Hidden from the editor palette unless `?dev=1`.
+    pub hidden: bool,
+}
+
+impl Default for WidgetDef {
+    fn default() -> Self {
+        WidgetDef {
+            kind: String::new(),
+            name: String::new(),
+            category: String::new(),
+            icon: String::new(),
+            desc: String::new(),
+            w: 0,
+            h: 0,
+            min_w: 1,
+            min_h: 1,
+            options: Vec::new(),
+            feeds: Vec::new(),
+            actions: Vec::new(),
+            hidden: false,
+        }
+    }
 }
 
 fn tw(kind: &str, x: u32, y: u32, w: u32, h: u32, options: Value) -> TemplateWidget {
@@ -173,66 +252,91 @@ pub fn builtin_templates() -> Vec<Template> {
     ]
 }
 
-fn opt(key: &str, kind: &str, values: &[&str], default: Value) -> OptionDef {
+fn opt(key: &str, kind: OptionKind, values: &[&str], default: Value) -> OptionDef {
     OptionDef {
         key: key.into(),
-        kind: kind.into(),
+        kind,
         values: values.iter().map(|s| s.to_string()).collect(),
         default,
+        ..OptionDef::default()
     }
 }
 
 const METRICS: [&str; 6] = ["cpu", "ram", "disk", "net_down", "net_up", "ping"];
 
-fn def(kind: &str, name: &str, w: u32, h: u32, options: Vec<OptionDef>) -> WidgetDef {
+fn def(
+    kind: &str,
+    name: &str,
+    category: &str,
+    (w, h): (u32, u32),
+    options: Vec<OptionDef>,
+) -> WidgetDef {
     WidgetDef {
         kind: kind.into(),
         name: name.into(),
+        category: category.into(),
         w,
         h,
         options,
+        ..WidgetDef::default()
     }
 }
 
-/// Catalogue of the MVP widget types.
+/// The widget catalogue (single source of truth for valid widget types).
 pub fn builtin_widget_defs() -> Vec<WidgetDef> {
+    use OptionKind::{Bool, Enum, Multi};
     vec![
         def(
             "clock",
             "Clock",
-            3,
-            2,
+            "Time",
+            (3, 2),
             vec![
-                opt("show_date", "bool", &[], json!(true)),
-                opt("show_seconds", "bool", &[], json!(false)),
-                opt("hour24", "bool", &[], json!(true)),
+                opt("show_date", Bool, &[], json!(true)),
+                opt("show_seconds", Bool, &[], json!(false)),
+                opt("hour24", Bool, &[], json!(true)),
             ],
         ),
         def(
             "stat",
             "Stat tile",
-            3,
-            2,
-            vec![opt("metric", "enum", &METRICS, json!("cpu"))],
+            "Computer",
+            (3, 2),
+            vec![opt("metric", Enum, &METRICS, json!("cpu"))],
         ),
         def(
             "gauge",
             "Gauge",
-            3,
-            3,
-            vec![opt("metric", "enum", &METRICS, json!("cpu"))],
+            "Computer",
+            (3, 3),
+            vec![opt("metric", Enum, &METRICS, json!("cpu"))],
         ),
         def(
             "chart",
             "Line chart",
-            6,
-            3,
-            vec![opt("metrics", "multi", &METRICS, json!(["cpu"]))],
+            "Computer",
+            (6, 3),
+            vec![opt("metrics", Multi, &METRICS, json!(["cpu"]))],
         ),
-        def("meters", "Meters", 4, 2, vec![]),
-        def("net", "Network", 4, 2, vec![]),
-        def("ping", "Ping", 3, 2, vec![]),
+        def("meters", "Meters", "Computer", (4, 2), vec![]),
+        def("net", "Network", "Computer", (4, 2), vec![]),
+        def("ping", "Ping", "Computer", (3, 2), vec![]),
+        WidgetDef {
+            desc: "Platform test widget: counter fed by the demo provider".into(),
+            feeds: vec!["demo".into()],
+            actions: vec!["demo.bump".into()],
+            hidden: true,
+            ..def("demo-counter", "Demo counter", "Layout", (3, 2), vec![])
+        },
     ]
+}
+
+/// Look up a catalogue entry by widget type.
+pub fn widget_def(type_: &str) -> Option<&'static WidgetDef> {
+    static DEFS: OnceLock<Vec<WidgetDef>> = OnceLock::new();
+    DEFS.get_or_init(builtin_widget_defs)
+        .iter()
+        .find(|d| d.kind == type_)
 }
 
 #[cfg(test)]
@@ -272,7 +376,10 @@ mod tests {
         let defs = builtin_widget_defs();
         for k in KNOWN_WIDGET_TYPES {
             assert!(defs.iter().any(|d| d.kind == k), "no def for {k}");
+            assert_eq!(widget_def(k).unwrap().kind, k);
         }
+        assert_eq!(defs.len(), KNOWN_WIDGET_TYPES.len());
+        assert!(widget_def("nope").is_none());
         for d in &defs {
             let j = serde_json::to_string(d).unwrap();
             assert_eq!(&serde_json::from_str::<WidgetDef>(&j).unwrap(), d);
@@ -281,6 +388,92 @@ mod tests {
         let v = serde_json::to_value(stat).unwrap();
         assert_eq!(v["options"][0]["kind"], "enum");
         assert_eq!(v["options"][0]["default"], "cpu");
+    }
+
+    #[test]
+    fn catalogue_v2_shape() {
+        let c = widget_def("clock").unwrap();
+        assert_eq!(c.category, "Time");
+        assert!(!c.hidden);
+        for t in ["stat", "gauge", "chart", "meters", "net", "ping"] {
+            assert_eq!(widget_def(t).unwrap().category, "Computer");
+        }
+        let d = widget_def("demo-counter").unwrap();
+        assert!(d.hidden);
+        assert_eq!(d.category, "Layout");
+        assert_eq!(d.feeds, ["demo"]);
+        assert_eq!(d.actions, ["demo.bump"]);
+        let v = serde_json::to_value(d).unwrap();
+        assert_eq!(v["min_w"], 1);
+        assert_eq!(v["hidden"], true);
+    }
+
+    #[test]
+    fn v1_samples_still_parse() {
+        let d: WidgetDef = serde_json::from_str(
+            r#"{"type":"stat","name":"Stat","w":3,"h":2,"options":
+            [{"key":"metric","kind":"enum","values":["cpu"],"default":"cpu"}]}"#,
+        )
+        .unwrap();
+        assert_eq!((d.min_w, d.min_h, d.hidden), (1, 1, false));
+        assert!(d.feeds.is_empty() && d.actions.is_empty() && d.category.is_empty());
+        assert_eq!(d.options[0].kind, OptionKind::Enum);
+        assert_eq!(d.options[0].label, None);
+        assert_eq!(d.options[0].when, None);
+    }
+
+    #[test]
+    fn option_kinds_wire_and_unknown() {
+        for (k, s) in [
+            (OptionKind::Enum, "enum"),
+            (OptionKind::Bool, "bool"),
+            (OptionKind::Multi, "multi"),
+            (OptionKind::Number, "number"),
+            (OptionKind::String, "string"),
+            (OptionKind::Text, "text"),
+            (OptionKind::Color, "color"),
+            (OptionKind::Secret, "secret"),
+            (OptionKind::Url, "url"),
+            (OptionKind::List, "list"),
+            (OptionKind::Time, "time"),
+            (OptionKind::Page, "page"),
+        ] {
+            assert_eq!(serde_json::to_value(k).unwrap(), s);
+            assert_eq!(serde_json::from_value::<OptionKind>(json!(s)).unwrap(), k);
+        }
+        let o: OptionDef = serde_json::from_str(r#"{"key":"x","kind":"hologram"}"#).unwrap();
+        assert_eq!(o.kind, OptionKind::Unknown);
+    }
+
+    #[test]
+    fn full_option_def_round_trip() {
+        let o = OptionDef {
+            key: "n".into(),
+            label: Some("N".into()),
+            kind: OptionKind::Number,
+            default: json!(5),
+            help: Some("h".into()),
+            min: Some(0.0),
+            max: Some(100.0),
+            step: Some(0.5),
+            when: Some(OptionWhen {
+                key: "mode".into(),
+                eq: json!("custom"),
+            }),
+            ..OptionDef::default()
+        };
+        let j = serde_json::to_string(&o).unwrap();
+        assert_eq!(serde_json::from_str::<OptionDef>(&j).unwrap(), o);
+        let w = WidgetDef {
+            kind: "x".into(),
+            options: vec![o],
+            feeds: vec!["a:{n}".into()],
+            actions: vec!["a.b".into()],
+            hidden: true,
+            ..WidgetDef::default()
+        };
+        let j = serde_json::to_string(&w).unwrap();
+        assert_eq!(serde_json::from_str::<WidgetDef>(&j).unwrap(), w);
     }
 
     #[test]

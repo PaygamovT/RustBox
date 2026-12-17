@@ -5,7 +5,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Config;
+use crate::feed::FeedEvent;
 use crate::info::Info;
+use crate::platform::WidgetDataEvent;
 use crate::state::State;
 
 /// `page` event payload.
@@ -22,6 +24,8 @@ pub enum SseEvent {
     Stats(State),
     Config(Config),
     Page(PageEvent),
+    Feed(FeedEvent),
+    WidgetData(WidgetDataEvent),
 }
 
 impl SseEvent {
@@ -32,6 +36,8 @@ impl SseEvent {
             SseEvent::Stats(_) => "stats",
             SseEvent::Config(_) => "config",
             SseEvent::Page(_) => "page",
+            SseEvent::Feed(_) => "feed",
+            SseEvent::WidgetData(_) => "widget_data",
         }
     }
 
@@ -42,6 +48,8 @@ impl SseEvent {
             SseEvent::Stats(v) => serde_json::to_string(v),
             SseEvent::Config(v) => serde_json::to_string(v),
             SseEvent::Page(v) => serde_json::to_string(v),
+            SseEvent::Feed(v) => serde_json::to_string(v),
+            SseEvent::WidgetData(v) => serde_json::to_string(v),
         };
         r.expect("protocol types always serialize")
     }
@@ -86,6 +94,8 @@ pub fn parse_sse_event(name: &str, data: &str) -> Result<SseEvent, SseError> {
         "stats" => SseEvent::Stats(serde_json::from_str(data)?),
         "config" => SseEvent::Config(serde_json::from_str(data)?),
         "page" => SseEvent::Page(serde_json::from_str(data)?),
+        "feed" => SseEvent::Feed(serde_json::from_str(data)?),
+        "widget_data" => SseEvent::WidgetData(serde_json::from_str(data)?),
         other => return Err(SseError::UnknownEvent(other.to_string())),
     })
 }
@@ -199,6 +209,20 @@ mod tests {
             SseEvent::Page(PageEvent {
                 page: "home".into(),
             }),
+            SseEvent::Feed(FeedEvent {
+                id: "weather:Paris".into(),
+                rev: 12,
+                t: 1_760_000_000_000,
+                ok: true,
+                error: None,
+                data: serde_json::json!({"temp": 7.5}),
+            }),
+            SseEvent::WidgetData(WidgetDataEvent {
+                page: "home".into(),
+                widget: "w1".into(),
+                rev: 2,
+                data: serde_json::json!({"items": ["a"]}),
+            }),
         ]
     }
 
@@ -211,6 +235,36 @@ mod tests {
             e.to_sse_string(),
             "event: page\ndata: {\"page\":\"home\"}\n\n"
         );
+    }
+
+    #[test]
+    fn feed_and_widget_data_format() {
+        let e = SseEvent::Feed(FeedEvent {
+            id: "demo".into(),
+            rev: 1,
+            t: 5,
+            ok: false,
+            error: Some("boom".into()),
+            data: serde_json::Value::Null,
+        });
+        assert_eq!(
+            e.to_sse_string(),
+            "event: feed\ndata: {\"id\":\"demo\",\"rev\":1,\"t\":5,\"ok\":false,\"error\":\"boom\",\"data\":null}\n\n"
+        );
+        let w = SseEvent::WidgetData(WidgetDataEvent {
+            page: "p".into(),
+            widget: "w".into(),
+            rev: 3,
+            data: serde_json::json!({}),
+        });
+        assert_eq!(
+            w.to_sse_string(),
+            "event: widget_data\ndata: {\"page\":\"p\",\"widget\":\"w\",\"rev\":3,\"data\":{}}\n\n"
+        );
+        assert!(matches!(
+            parse_sse_event("future_event", "{}"),
+            Err(SseError::UnknownEvent(_))
+        ));
     }
 
     #[test]

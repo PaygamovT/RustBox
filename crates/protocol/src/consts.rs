@@ -1,7 +1,7 @@
 //! Constants shared by agent and phone.
 
-/// Protocol version (`docs/PROTOCOL.md` v1).
-pub const PROTOCOL_VERSION: u32 = 1;
+/// Protocol version (`docs/PROTOCOL.md` v2).
+pub const PROTOCOL_VERSION: u32 = 2;
 /// Loopback HTTP listener (editor, pairing start).
 pub const DEFAULT_LOCAL_PORT: u16 = 8765;
 /// LAN HTTPS listener.

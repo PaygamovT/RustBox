@@ -610,7 +610,11 @@ mod tests {
         let r = rig("const");
         r.hub.set_demand(true);
         // Real catalogue: demo-counter -> feed `demo`, for which the test registry has no provider.
-        let mut cfg = Config::default();
+        // (No default pages: the default config has stat/chart tiles that have feeds of their own.)
+        let mut cfg = Config {
+            pages: vec![],
+            ..Config::default()
+        };
         cfg.pages.push(Page {
             id: "p".into(),
             title: "P".into(),
@@ -624,7 +628,10 @@ mod tests {
         assert!(r.hub.is_active("demo"));
         assert_eq!(r.hub.list()[0].error.as_deref(), Some("no provider"));
         let rev1 = r.hub.cached_active()[0].rev;
-        r.hub.set_config(&Config::default());
+        r.hub.set_config(&Config {
+            pages: vec![],
+            ..Config::default()
+        });
         assert!(!r.hub.is_active("demo"));
         assert!(r.hub.list().is_empty() && r.hub.cached_active().is_empty());
         assert!(r.hub.get("demo").await.is_none());

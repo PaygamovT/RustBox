@@ -201,3 +201,29 @@ Both are ignored by unknown clients. The 15 s keepalive and stall rules are unch
 ## 13. Phone-side widget contract
 
 The phone keeps a registry `type -> WidgetImpl` and draws unknown types as a placeholder card ("<type>: not supported on this phone"). A widget implementation declares which `State` parts and feeds it reads, draws into a rect with the Theme, and may emit actions (taps) and widget-data writes. The phone sends actions via `POST /api/action` with its key and shows failures as a toast.
+
+## 14. System feeds and actions (group `system`)
+
+All feeds are demand driven (section 8) and need no `State` change. Memory sizes are bytes, `null` = not available on this PC.
+
+| Feed | Interval | `data` |
+|---|---|---|
+| `sys-x` | 1 s | `{ swap: {used,total}\|null, cpu: {name, temp, power}, gpus: [Gpu], hist: { gpu, vram, swap, gputemp, hotspot, gpupower, gpuclock, cputemp, cpupower: [number] (<= 90 samples, oldest first, absent when the PC has no reading) } }` |
+| `sys-procs` | 2 s | `{ total, group_count, groups: [ {name, title, cpu, mem_mb, count, locked, inst: [ {pid, start, cpu, mem_mb} ]} ] }` (top groups by CPU and by memory, CPU 0..100 of the whole machine) |
+| `sys-docker` | 4 s | `{ available, error, containers: [ {id, name, image, project, state, health, status, cpu, mem, mem_bytes} ] }` |
+| `sys-battery` | 20 s | `{ devices: [ {name, kind, level, charging} ] }` |
+| `sys-apps` | 60 s | `{ supported, can_open, apps: [ {id, name} ] }` |
+| `sys-ctime` | 30 s | `{ supported, enabled, today: {sec, apps: [{name, sec}]}, week: {...}, days: [ {date, sec} x7 ] }` |
+
+`Gpu` = `{ name, vendor, integrated, util, vram_used, vram_total, shared_used, shared_total, temp, hot_spot, mem_temp, power, power_limit, clock, mem_clock, fan, fan_rpm, driver, source }`.
+
+Actions (all declared in the widgets' `actions`; handlers re-check everything):
+
+| Action | Widget types | Args | Rules |
+|---|---|---|---|
+| `sys.kill` | `processes` | `{pid, start, all}` | `allowKill` must not be `false`; `(pid, start)` must be in the last `sys-procs` snapshot and match the live process; never the agent itself, never a protected system process; `all` ends every listed instance of the group |
+| `sys.docker` | `docker` | `{id, op: start\|stop\|restart}` | widget option `control` must be `true`; `id` must be in the last container list |
+| `sys.open` | `apps` | `{id}` | `id` must come from the agent's own app scan |
+| `sys.ctime` | `computer-time` | `{enable}` | switches tracking on/off, persisted in `<data_dir>/computer-time.json` |
+
+`State` is unchanged (no additive fields were needed). The catalogue entries of `stat`, `gauge`, `chart`, `meters` moved from the core definitions to `catalogue/system.json` (full option sets; the MVP metric names `disk`, `net_down`, `net_up` stay valid).

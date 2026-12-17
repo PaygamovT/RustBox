@@ -211,3 +211,8 @@ Known gaps (honest list):
 - `topprocs`: tapping a row shows its instances but ending processes is only offered by `processes` (the original lets any process widget end them when one allows it).
 - Option labels: the editor shows option *values* (`gputemp`), not the original's human labels, and `showWhen includesAny` is not expressible in `OptionWhen` yet (the `details` and `netMinKBps` options are always shown).
 - Charts use the last 60 samples (1 Hz), the original keeps 90 s.
+
+### Status log: wave 1 (partial)
+- Merged into main: w1-time (16), w1-weather-personal (17), w1-system (12). Full check on main: fmt, clippy -D warnings, test, `cargo ndk` check all pass.
+- Verified live on Flip 3 (USB): clock, weather (Open-Meteo, Seoul), gauge, gpu, calendar, moon, processes, analog, pomodoro, note, docker (engine down message), topprocs. forecast/air show the "set a location" hint until `location` is set.
+- Remaining in wave 1: media-input group (media, volume, spectrum, lyrics, shortcuts, button, trackpad, clipboard, command, app-console), then layout (stack, pagebuttons) + templates.

@@ -371,6 +371,12 @@ pub fn shape_guba(raw: &Value, code: &str, count: usize) -> Result<Value> {
     Ok(json!({ "code": code, "posts": posts }))
 }
 
+/// The JSON object after `article_list=` in an East Money list page.
+pub fn embedded_list(html: &str) -> Option<Value> {
+    let at = html.find("article_list=")? + "article_list=".len();
+    serde_json::Deserializer::from_str(&html[at..]).into_iter::<Value>().next()?.ok()
+}
+
 impl Provider for Guba {
     fn name(&self) -> &'static str {
         "guba"
@@ -385,8 +391,25 @@ impl Provider for Guba {
             bail!("the stock code must have six digits");
         }
         let count = it.next().and_then(|c| c.trim().parse::<usize>().ok()).unwrap_or(10).clamp(1, 15);
+        // the list page embeds `article_list={"re":[...]}` and is rarely rate limited; the JSON API
+        // ("system busy" answers with an empty list) is the fallback
+        let page = format!("{}list,{code},f.html", self.ep.guba_page);
+        let from_page = ctx
+            .http
+            .get_text(&page, &[("User-Agent", BROWSER_UA)])
+            .ok()
+            .and_then(|html| embedded_list(&html))
+            .and_then(|raw| shape_guba(&raw, code, count).ok())
+            .filter(|d| !d["posts"].as_array().is_some_and(Vec::is_empty));
+        if let Some(d) = from_page {
+            return Ok(d);
+        }
         let url = format!("{}?code={}&type=0&ps={}", self.ep.guba, url_encode(code), count + 5);
-        shape_guba(&ctx.http.get_json(&url, UA)?, code, count)
+        let d = shape_guba(&ctx.http.get_json(&url, UA)?, code, count)?;
+        if d["posts"].as_array().is_some_and(Vec::is_empty) {
+            bail!("the forum answered with no posts (rate limited?)");
+        }
+        Ok(d)
     }
 }
 
@@ -479,6 +502,29 @@ mod tests {
     }
 
     #[test]
+    fn guba_prefers_the_page_and_falls_back_to_the_api() {
+        let html = r#"<html><script>var x=1;article_list={"re":[{"post_id":5,"post_title":"from page"}],"count":1};var y=2;</script>"#;
+        let base = serve(move |p, _| {
+            if p.starts_with("/page/list,002317,f.html") {
+                (200, "text/html", html.as_bytes().to_vec())
+            } else if p.starts_with("/page/list,000001") {
+                (200, "text/html", b"<html>captcha</html>".to_vec())
+            } else if p.contains("code=000001") {
+                (200, "application/json", json!({"re": [{"post_id": 6, "post_title": "from api"}]}).to_string().into_bytes())
+            } else {
+                (200, "application/json", json!({"re": [], "me": "busy"}).to_string().into_bytes())
+            }
+        });
+        let ep = Endpoints { guba: format!("{base}/api"), guba_page: format!("{base}/page/"), ..Endpoints::default() };
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        assert_eq!(Guba { ep: ep.clone() }.sample(&c, Some("002317|5")).unwrap()["posts"][0]["title"], "from page");
+        assert_eq!(Guba { ep: ep.clone() }.sample(&c, Some("000001|5")).unwrap()["posts"][0]["title"], "from api");
+        assert!(Guba { ep }.sample(&c, Some("000002|5")).is_err(), "busy and empty is an error, not an empty list");
+        assert_eq!(embedded_list("nothing"), None);
+    }
+
+    #[test]
     fn guba_and_hn_providers_use_the_endpoints() {
         let base = serve(|p, _| {
             if p.starts_with("/hn") {
@@ -488,7 +534,7 @@ mod tests {
                 (200, "application/json", json!({"re": [{"post_id": 1, "post_title": "x"}]}).to_string().into_bytes())
             }
         });
-        let ep = Endpoints { algolia: format!("{base}/hn"), guba: format!("{base}/guba"), ..Endpoints::default() };
+        let ep = Endpoints { algolia: format!("{base}/hn"), guba: format!("{base}/guba"), guba_page: format!("{base}/nopage/"), ..Endpoints::default() };
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
         assert_eq!(HackerNews { ep: ep.clone() }.sample(&c, None).unwrap()["stories"][0]["id"], "9");

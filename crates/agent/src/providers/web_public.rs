@@ -55,6 +55,8 @@ pub struct Endpoints {
     pub cbr: String,
     pub algolia: String,
     pub guba: String,
+    /// East Money list page (`<base>list,<code>,f.html`), the primary source of `guba`.
+    pub guba_page: String,
 }
 
 impl Default for Endpoints {
@@ -68,6 +70,7 @@ impl Default for Endpoints {
             cbr: "https://www.cbr-xml-daily.ru/daily_json.js".into(),
             algolia: "https://hn.algolia.com".into(),
             guba: "https://gbapi.eastmoney.com/webarticlelist/api/Article/Articlelist".into(),
+            guba_page: "https://guba.eastmoney.com/".into(),
         }
     }
 }

@@ -75,14 +75,15 @@ pub fn parse_yahoo(v: &Value, symbol: &str) -> Result<Value> {
 }
 
 /// Parse one `v_sh600519="1~name~code~price~prev~..."` line of qt.gtimg.cn (the body is GBK; the
-/// name is dropped when it is not readable as UTF-8).
+/// name is dropped when it does not decode to readable text).
 pub fn parse_tencent(text: &str, symbol: &str) -> Result<Value> {
     let start = text.find("=\"").ok_or_else(|| anyhow!("unknown symbol"))? + 2;
     let end = text[start..].find('"').map_or(text.len(), |e| start + e);
     let f: Vec<&str> = text[start..end].split('~').collect();
     let num = |i: usize| f.get(i).and_then(|s| s.trim().parse::<f64>().ok());
     let price = num(3).filter(|p| *p > 0.0).ok_or_else(|| anyhow!("no price"))?;
-    let name = f.get(1).copied().filter(|n| !n.is_empty() && !n.contains('\u{FFFD}')).unwrap_or(symbol);
+    let readable = |n: &str| !n.is_empty() && n.chars().all(|c| c.is_ascii_graphic() || c == ' ' || (c as u32 >= 0x3000 && c != '\u{FFFD}'));
+    let name = f.get(1).copied().filter(|n| readable(n)).unwrap_or(symbol);
     let currency = if symbol.to_ascii_lowercase().starts_with("hk") { "HKD" } else { "CNY" };
     Ok(quote(symbol, name, price, num(4), currency, "", Vec::new()))
 }

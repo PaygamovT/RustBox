@@ -211,7 +211,8 @@ pub fn draw_entries(cx: &DrawCtx, r: Rect, entries: &[Entry], lines: usize, page
             } else {
                 line.clone()
             };
-            cx.fonts.draw(&shown, tx, y + size + k as f32 * (size + 3.0), size, Weight::Regular, cx.fg());
+            // one unbreakable word (CJK text has no spaces) is cut instead of running out of the card
+            cx.fonts.draw_aligned(&shown, tx, y + size + k as f32 * (size + 3.0), tw, size, Align::Left, Weight::Regular, cx.fg());
         }
         y += wrapped.len() as f32 * (size + 3.0);
         if has_meta {

@@ -7,7 +7,8 @@ use super::util::{
     change_color, draw_feed_state, feed_of, fmt_pct, fmt_price, line_chart, rise_fall, series, Feed, Pager,
 };
 use crate::core::layout::Rect;
-use crate::ui::shapes::{arrow, rounded_rect, with_alpha};
+use crate::core::model::mix;
+use crate::ui::shapes::{arrow, color, rounded_rect};
 use crate::ui::text::{Align, Weight};
 use crate::widgets::{Action, DrawCtx, SwipeDir, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 
@@ -177,7 +178,7 @@ fn draw_tiles(cx: &DrawCtx, r: Rect, rows: &[Row], grid: (usize, usize), rf: (Co
     let (cw, ch) = ((r.w - gap * (gc - 1) as f32) / gc as f32, (r.h - gap * (gr - 1) as f32) / gr as f32);
     for (i, row) in rows.iter().take(gr * gc).enumerate() {
         let tile = Rect::new(r.x + (i % gc) as f32 * (cw + gap), r.y + (i / gc) as f32 * (ch + gap), cw, ch);
-        rounded_rect(tile, 6.0, with_alpha([128, 128, 128], 0.14));
+        rounded_rect(tile, 6.0, color(mix(cx.pal.card(), cx.pal.fg, 0.1)));
         let t = tile.inset(6.0);
         let col = change_color(cx, row.pct, rf);
         cx.fonts.draw_aligned(&row.label, t.x, t.y + 12.0, t.w * 0.55, 12.0, Align::Left, Weight::Bold, cx.fg());

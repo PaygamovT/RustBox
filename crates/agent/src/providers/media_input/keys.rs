@@ -100,6 +100,9 @@ impl Combo {
         if s.is_empty() {
             bail!("empty key combination");
         }
+        if s.ends_with('+') && !s.ends_with("++") && s != "+" {
+            bail!("a combination cannot end with '+'");
+        }
         // "ctrl++" means ctrl and the plus key
         let (head, tail_plus) = match s.strip_suffix("++") {
             Some(h) => (h.to_string(), true),

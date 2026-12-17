@@ -316,7 +316,8 @@ impl App {
         };
 
         // --- input (paused while a widget's text editor is open: it takes the touches)
-        let modal = crate::widgets::weather_personal::textinput::is_open();
+        let modal = crate::widgets::weather_personal::textinput::is_open()
+            || crate::widgets::media_input::capture::active();
         let now_ms = (get_time() * 1000.0) as f32;
         let (mx, my) = mouse_position();
         if modal {
@@ -327,6 +328,13 @@ impl App {
             if let Some((x, y)) = self.gesture.poll_long_press(now_ms, &self.gcfg) {
                 self.press_widget(Press::Long, x, y, &geom);
             }
+        }
+        // actions queued by dragging widgets (volume slider, trackpad)
+        for req in crate::widgets::media_input::capture::take_actions() {
+            self.dispatch(TapOutcome {
+                action: Some(req),
+                ..Default::default()
+            });
         }
         let strip = layout_page(
             &self.config.pages.first().cloned().unwrap_or_default(),

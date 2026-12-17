@@ -51,7 +51,7 @@ pub fn window_conf(opts: &AppOptions) -> Conf {
         window_height: h,
         high_dpi: true,
         fullscreen: opts.android,
-        sample_count: 4,
+        sample_count: if opts.android { 1 } else { 4 },
         ..Default::default()
     }
 }

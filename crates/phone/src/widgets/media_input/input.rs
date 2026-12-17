@@ -146,7 +146,7 @@ impl WidgetImpl for Trackpad {
         rounded_rect(r, 14.0, cx.track());
         let bar = bar_rect(r, w);
         if let Some(b) = bar {
-            rounded_rect(b, 12.0, crate::ui::shapes::with_alpha(w.pal.fg, 0.08));
+            rounded_rect(b, (b.w / 2.0).min(12.0), crate::ui::shapes::with_alpha(w.pal.fg, 0.08));
             for i in 0..3 {
                 let y = b.y + b.h / 2.0 + (i as f32 - 1.0) * 14.0;
                 crate::ui::shapes::line(b.x + b.w * 0.3, y, b.x + b.w * 0.7, y, 2.0, cx.muted());

@@ -112,9 +112,9 @@ fn vol_layout(r: Rect) -> VolLayout {
         let hit = Rect::new(r.x, top - 8.0, r.w, bar.h + 16.0);
         VolLayout { vertical, mute, hit, bar, label }
     } else {
-        let btn = (r.h * 0.7).min(52.0);
+        let btn = (r.h * 0.7).min(r.w * 0.2).min(52.0);
         let mute = Rect::new(r.x, r.y + (r.h - btn) / 2.0, btn, btn);
-        let label = Rect::new(r.right() - 48.0, r.y, 48.0, r.h);
+        let label = Rect::new(r.right() - 40.0, r.y, 40.0, r.h);
         let bx = mute.right() + 10.0;
         let bar_h = (r.h * 0.22).clamp(10.0, 24.0);
         let bar = Rect::new(bx, r.y + (r.h - bar_h) / 2.0, (label.x - 8.0 - bx).max(20.0), bar_h);
@@ -450,7 +450,7 @@ impl WidgetImpl for Spectrum {
             let x = area.x + i as f32 * (bw + gap);
             let lv = self.player.level[i].clamp(0.0, 1.0);
             if seg {
-                let lit = (lv * nseg).round() as i32;
+                let lit = ((lv * nseg).round() as i32).max(1);
                 for s in 0..lit {
                     let f = s as f32 / nseg;
                     let y = area.bottom() - (s as f32 + 1.0) * seg_h;

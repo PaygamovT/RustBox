@@ -103,6 +103,7 @@ impl Hub {
 
     pub fn info(&self) -> Info {
         Info {
+            protocol: rustbox_protocol::PROTOCOL_VERSION,
             version: env!("CARGO_PKG_VERSION").to_string(),
             os: std::env::consts::OS.to_string(),
             pc: self.pc.clone(),

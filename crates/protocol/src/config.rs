@@ -5,11 +5,20 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::template::builtin_templates;
+use crate::template::{builtin_templates, widget_def, OptionDef, OptionKind};
 
-/// Widget types accepted by the MVP.
-pub const KNOWN_WIDGET_TYPES: [&str; 7] =
-    ["clock", "stat", "gauge", "chart", "meters", "net", "ping"];
+/// Widget types of the built-in catalogue. Prefer [`widget_def`], which is the
+/// source of truth; a test keeps this list in step with the catalogue.
+pub const KNOWN_WIDGET_TYPES: [&str; 8] = [
+    "clock",
+    "stat",
+    "gauge",
+    "chart",
+    "meters",
+    "net",
+    "ping",
+    "demo-counter",
+];
 /// Upper bound for `grid.cols`.
 pub const MAX_GRID_COLS: u32 = 24;
 /// Upper bound for `grid.rows`.
@@ -147,8 +156,17 @@ impl Config {
                 } else if !widget_ids.insert(w.id.as_str()) {
                     errs.push(format!("{name}: duplicate widget id"));
                 }
-                if !KNOWN_WIDGET_TYPES.contains(&w.kind.as_str()) {
-                    errs.push(format!("{name}: unknown widget type '{}'", w.kind));
+                match widget_def(&w.kind) {
+                    None => errs.push(format!("{name}: unknown widget type '{}'", w.kind)),
+                    Some(def) => {
+                        for od in &def.options {
+                            if let Some(v) = w.options.get(&od.key) {
+                                if let Err(e) = check_option(od, v) {
+                                    errs.push(format!("{name} option '{}': {e}", od.key));
+                                }
+                            }
+                        }
+                    }
                 }
                 if w.w == 0 || w.h == 0 {
                     errs.push(format!("{name}: size must be at least 1x1"));
@@ -178,6 +196,67 @@ impl Config {
             Err(errs)
         }
     }
+}
+
+fn check_option(od: &OptionDef, v: &Value) -> Result<(), String> {
+    let strings = |v: &Value| -> Option<Vec<String>> {
+        v.as_array()?
+            .iter()
+            .map(|x| x.as_str().map(str::to_string))
+            .collect()
+    };
+    match od.kind {
+        OptionKind::Bool => {
+            if !v.is_boolean() {
+                return Err("expected a boolean".into());
+            }
+        }
+        OptionKind::Number => {
+            let n = v.as_f64().ok_or("expected a number")?;
+            if let Some(min) = od.min {
+                if n < min {
+                    return Err(format!("expected a number >= {min}"));
+                }
+            }
+            if let Some(max) = od.max {
+                if n > max {
+                    return Err(format!("expected a number <= {max}"));
+                }
+            }
+        }
+        OptionKind::String
+        | OptionKind::Text
+        | OptionKind::Color
+        | OptionKind::Secret
+        | OptionKind::Url
+        | OptionKind::Time
+        | OptionKind::Page => {
+            if !v.is_string() {
+                return Err("expected a string".into());
+            }
+        }
+        OptionKind::List => {
+            if strings(v).is_none() {
+                return Err("expected a list of strings".into());
+            }
+        }
+        OptionKind::Enum => {
+            if !v.as_str().is_some_and(|s| od.values.iter().any(|x| x == s)) {
+                return Err(format!("expected one of {}", od.values.join(", ")));
+            }
+        }
+        OptionKind::Multi => {
+            let ok = strings(v).is_some_and(|l| l.iter().all(|s| od.values.contains(s)));
+            if !ok {
+                return Err(format!(
+                    "expected a list with values from {}",
+                    od.values.join(", ")
+                ));
+            }
+        }
+        OptionKind::Unknown => {}
+    }
+    Ok(())
 }
 
 fn overlaps(a: &Widget, b: &Widget) -> bool {
@@ -328,6 +407,86 @@ mod tests {
         for (i, t) in KNOWN_WIDGET_TYPES.iter().enumerate() {
             assert!(cfg(vec![w("a", t, i as u32, 0, 1, 1)]).validate().is_ok());
         }
+    }
+
+    #[test]
+    fn known_types_match_catalogue() {
+        let defs = crate::template::builtin_widget_defs();
+        assert_eq!(defs.len(), KNOWN_WIDGET_TYPES.len());
+        for t in KNOWN_WIDGET_TYPES {
+            assert!(widget_def(t).is_some(), "{t}");
+        }
+    }
+
+    fn with_opts(kind: &str, opts: Value) -> Config {
+        let mut wd = w("w1", kind, 0, 0, 1, 1);
+        wd.options = opts.as_object().cloned().unwrap();
+        let mut c = cfg(vec![wd]);
+        c.pages[0].id = "home".into();
+        c
+    }
+
+    #[test]
+    fn option_validation_enum_multi_bool() {
+        use serde_json::json;
+        assert!(with_opts("stat", json!({"metric": "ram"}))
+            .validate()
+            .is_ok());
+        let e = errs(&with_opts("stat", json!({"metric": "bogus"})));
+        assert!(e.starts_with("page 'home' widget 'w1' option 'metric': expected one of cpu, ram"));
+        assert!(errs(&with_opts("stat", json!({"metric": 3}))).contains("expected one of"));
+        assert!(with_opts("chart", json!({"metrics": ["cpu", "ram"]}))
+            .validate()
+            .is_ok());
+        assert!(errs(&with_opts("chart", json!({"metrics": ["cpu", "x"]})))
+            .contains("option 'metrics'"));
+        assert!(errs(&with_opts("chart", json!({"metrics": "cpu"}))).contains("option 'metrics'"));
+        assert!(with_opts("clock", json!({"hour24": false}))
+            .validate()
+            .is_ok());
+        assert!(errs(&with_opts("clock", json!({"hour24": "yes"}))).contains("expected a boolean"));
+        // unknown keys are allowed
+        assert!(with_opts("clock", json!({"future": [1]}))
+            .validate()
+            .is_ok());
+    }
+
+    #[test]
+    fn option_validation_other_kinds() {
+        use serde_json::json;
+        let mk = |kind, min, max| OptionDef {
+            key: "k".into(),
+            kind,
+            min,
+            max,
+            ..OptionDef::default()
+        };
+        let n = mk(OptionKind::Number, Some(1.0), Some(5.0));
+        assert!(check_option(&n, &json!(3)).is_ok());
+        assert!(check_option(&n, &json!(2.5)).is_ok());
+        assert!(check_option(&n, &json!(0)).unwrap_err().contains(">= 1"));
+        assert!(check_option(&n, &json!(6)).unwrap_err().contains("<= 5"));
+        assert!(check_option(&n, &json!("3")).is_err());
+        for k in [
+            OptionKind::String,
+            OptionKind::Text,
+            OptionKind::Color,
+            OptionKind::Secret,
+            OptionKind::Url,
+            OptionKind::Time,
+            OptionKind::Page,
+        ] {
+            let d = mk(k, None, None);
+            assert!(check_option(&d, &json!("x")).is_ok());
+            assert!(check_option(&d, &json!(1)).is_err());
+            assert!(check_option(&d, &Value::Null).is_err());
+        }
+        let l = mk(OptionKind::List, None, None);
+        assert!(check_option(&l, &json!(["a", "b"])).is_ok());
+        assert!(check_option(&l, &json!([])).is_ok());
+        assert!(check_option(&l, &json!(["a", 1])).is_err());
+        assert!(check_option(&l, &json!("a")).is_err());
+        assert!(check_option(&mk(OptionKind::Unknown, None, None), &json!(1)).is_ok());
     }
 
     #[test]

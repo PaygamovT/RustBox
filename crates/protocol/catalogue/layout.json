@@ -1,0 +1,33 @@
+[
+  {
+    "type": "stack", "name": "Smart Stack", "category": "Layout", "icon": "🗂️",
+    "desc": "Cycle through several widgets in one slot: swipe up/down, tap the dots, or let it rotate.",
+    "w": 6, "h": 4, "min_w": 3, "min_h": 2,
+    "options": [
+      { "key": "widgets", "label": "Widgets in the stack", "kind": "stack-widgets",
+        "help": "List of { type, enabled, options }. A stack cannot hold another stack.",
+        "default": [
+          { "type": "clock", "enabled": true },
+          { "type": "weather", "enabled": true, "options": { "location": "Berlin" } },
+          { "type": "stat", "enabled": true, "options": { "metric": "cpu" } }
+        ] },
+      { "key": "interval", "label": "Rotate every (seconds, 0 = only when swiped)", "kind": "number",
+        "default": 10, "min": 0, "max": 600 },
+      { "key": "showDots", "label": "Indicator dots", "kind": "bool", "default": true }
+    ],
+    "feeds": [], "actions": []
+  },
+  {
+    "type": "pagebuttons", "name": "Page buttons", "category": "Layout", "icon": "🧭",
+    "desc": "Buttons that open your pages; the page you are on is highlighted.",
+    "w": 6, "h": 2, "min_w": 1, "min_h": 1,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "ids", "label": "Pages (none = all)", "kind": "pages", "default": [],
+        "help": "Page ids to show, in order." },
+      { "key": "labels", "label": "Button titles", "kind": "list", "default": [],
+        "help": "One per line as page=title, e.g. home=Start." }
+    ],
+    "feeds": [], "actions": []
+  }
+]

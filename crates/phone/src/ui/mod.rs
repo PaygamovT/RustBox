@@ -20,7 +20,7 @@ use crate::core::paging::{Gesture, GestureConfig, GestureEvent, Pager};
 use crate::core::pairform::PairForm;
 use crate::core::storage::{FileStorage, MemStorage, Storage};
 use crate::core::toast::Toasts;
-use crate::widgets::{Press, TapOutcome, WidgetHost, WidgetRegistry, WidgetView};
+use crate::widgets::{Press, SwipeDir, TapOutcome, WidgetHost, WidgetRegistry, WidgetView};
 use shapes::{color, rounded_rect};
 use text::{Fonts, Weight};
 
@@ -306,6 +306,7 @@ impl App {
         let gap = theme.gap as f32;
         let page_count = self.config.pages.len();
         self.pager.set_count(page_count);
+        crate::widgets::layout::set_page_context(&self.config.pages, self.pager.current());
         let geom = FrameGeom {
             size: (w, h),
             insets,
@@ -343,6 +344,10 @@ impl App {
                     self.pager.apply_swipe(s);
                 }
                 Some(GestureEvent::Tap { x, y }) => self.on_tap(x, y, strip, &geom),
+                Some(GestureEvent::VSwipe { x, y, up }) => {
+                    let dir = if up { SwipeDir::Up } else { SwipeDir::Down };
+                    self.press_widget(Press::Swipe(dir), x, y, &geom);
+                }
                 _ => {}
             }
         }
@@ -426,6 +431,20 @@ impl App {
             crate::widgets::weather_personal::textinput::frame(&self.fonts, pal, w, h)
         {
             if let Some(h) = &self.handle {
+                // a widget inside a stack (`<stack>.<n>`) keeps its data in the stack's document
+                let (page, widget, data) = match widget.rsplit_once('.') {
+                    Some((stack, _)) => {
+                        let mut doc = self
+                            .snap
+                            .widget_data
+                            .get(&(page.clone(), stack.to_string()))
+                            .and_then(|d| d.data.as_object().cloned())
+                            .unwrap_or_default();
+                        doc.insert(widget.clone(), data);
+                        (page, stack.to_string(), serde_json::Value::Object(doc))
+                    }
+                    None => (page, widget, data),
+                };
                 h.put_widget_data(&page, &widget, data);
             }
         }
@@ -469,6 +488,9 @@ impl App {
 
     fn dispatch(&mut self, out: TapOutcome) {
         let now = get_time();
+        if let Some(id) = &out.goto_page {
+            self.pager.goto_id(&self.config.pages, id);
+        }
         for t in out.toasts {
             self.toasts.push(t, now);
         }

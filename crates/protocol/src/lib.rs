@@ -14,13 +14,15 @@ pub mod template;
 
 pub use config::{Config, Grid, LanConfig, Page, Theme, Widget, MAX_GRID_COLS, MAX_GRID_ROWS};
 pub use consts::*;
-pub use feed::{active_feed_ids, resolve_feed_ids, split_feed_id, FeedEvent, FeedInfo};
+pub use feed::{
+    active_feed_ids, resolve_feed_ids, split_feed_id, stack_children, FeedEvent, FeedInfo,
+};
 pub use info::Info;
 pub use pair::{check_string, PairClaimRequest, PairClaimResponse, PairData, PairStart};
 pub use platform::{ActionRequest, ActionResponse, SecretPut, SecretsList, WidgetDataEvent};
 pub use sse::{parse_sse_event, PageEvent, RawSseEvent, SseError, SseEvent, SseParser, KEEPALIVE};
 pub use state::{Cpu, Disk, Net, NetIface, Ping, Ram, State};
 pub use template::{
-    builtin_templates, builtin_widget_defs, catalogue_groups, known_widget_types, widget_def,
-    OptionDef, OptionKind, OptionWhen, Template, TemplateWidget, WidgetDef,
+    builtin_templates, builtin_widget_defs, catalogue_groups, known_widget_types, template_groups,
+    widget_def, OptionDef, OptionKind, OptionWhen, Template, TemplateWidget, WidgetDef,
 };

@@ -1,0 +1,176 @@
+[
+ {
+  "id": "audio-deck",
+  "title": "Audio deck",
+  "icon": "🔊",
+  "desc": "Mixer, microphone and media remote.",
+  "widgets": [
+   {
+    "type": "audio-mixer",
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 6
+   },
+   {
+    "type": "microphone",
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 3
+   },
+   {
+    "type": "media-remote",
+    "x": 6,
+    "y": 3,
+    "w": 6,
+    "h": 3
+   }
+  ]
+ },
+ {
+  "id": "stream-deck",
+  "title": "Streaming deck",
+  "icon": "📺",
+  "desc": "OBS scenes, mixer and recording.",
+  "widgets": [
+   {
+    "type": "obs-scenes",
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 6
+   },
+   {
+    "type": "obs-mixer",
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 3
+   },
+   {
+    "type": "obs-recording",
+    "x": 6,
+    "y": 3,
+    "w": 6,
+    "h": 3
+   }
+  ]
+ },
+ {
+  "id": "meeting-deck",
+  "title": "Meeting deck",
+  "icon": "🎥",
+  "desc": "Meeting controls, status and timer.",
+  "widgets": [
+   {
+    "type": "meeting-controls",
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 6
+   },
+   {
+    "type": "meeting-status",
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 3
+   },
+   {
+    "type": "meeting-timer",
+    "x": 6,
+    "y": 3,
+    "w": 6,
+    "h": 3
+   }
+  ]
+ },
+ {
+  "id": "development-deck",
+  "title": "Development deck",
+  "icon": "👨‍💻",
+  "desc": "Task runner, dev servers and Docker.",
+  "widgets": [
+   {
+    "type": "task-runner",
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 6
+   },
+   {
+    "type": "dev-servers",
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 3
+   },
+   {
+    "type": "docker",
+    "x": 6,
+    "y": 3,
+    "w": 6,
+    "h": 3
+   }
+  ]
+ },
+ {
+  "id": "music-deck",
+  "title": "Music deck",
+  "icon": "🎧",
+  "desc": "Media remote, queue and soundboard.",
+  "widgets": [
+   {
+    "type": "media-remote",
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 6
+   },
+   {
+    "type": "media-queue",
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 3
+   },
+   {
+    "type": "soundboard",
+    "x": 6,
+    "y": 3,
+    "w": 6,
+    "h": 3
+   }
+  ]
+ },
+ {
+  "id": "system-deck",
+  "title": "Computer controls",
+  "icon": "🖥️",
+  "desc": "App dock, brightness and audio profiles.",
+  "widgets": [
+   {
+    "type": "app-dock",
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 6
+   },
+   {
+    "type": "brightness",
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 3
+   },
+   {
+    "type": "audio-profiles",
+    "x": 6,
+    "y": 3,
+    "w": 6,
+    "h": 3
+   }
+  ]
+ }
+]

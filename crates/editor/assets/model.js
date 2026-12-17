@@ -142,11 +142,14 @@ export function resolveFeedIds(def, options) {
   return out;
 }
 
-export function pageFromTemplate(cfg, tpl) {
+/** Widgets of a template whose type is not in the catalogue of this agent (`pending_types`) are left out. */
+export function pageFromTemplate(cfg, tpl, defs = null) {
+  const pending = new Set(tpl.pending_types ?? []);
+  if (defs) for (const t of tpl.widgets) if (!defs.some((d) => d.type === t.type)) pending.add(t.type);
   return {
     id: uniquePageId(cfg, tpl.title),
     title: tpl.title,
-    widgets: tpl.widgets.map((t, i) => ({
+    widgets: tpl.widgets.filter((t) => !pending.has(t.type)).map((t, i) => ({
       id: `w${i + 1}`, type: t.type, x: t.x, y: t.y, w: t.w, h: t.h, options: clone(t.options ?? {}),
     })),
   };

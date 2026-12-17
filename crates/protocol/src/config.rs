@@ -188,7 +188,7 @@ impl Config {
     }
 }
 
-fn check_option(od: &OptionDef, v: &Value) -> Result<(), String> {
+pub(crate) fn check_option(od: &OptionDef, v: &Value) -> Result<(), String> {
     let strings = |v: &Value| -> Option<Vec<String>> {
         v.as_array()?
             .iter()
@@ -225,7 +225,7 @@ fn check_option(od: &OptionDef, v: &Value) -> Result<(), String> {
                 return Err("expected a string".into());
             }
         }
-        OptionKind::List => {
+        OptionKind::List | OptionKind::Pages => {
             if strings(v).is_none() {
                 return Err("expected a list of strings".into());
             }
@@ -242,6 +242,15 @@ fn check_option(od: &OptionDef, v: &Value) -> Result<(), String> {
                     "expected a list with values from {}",
                     od.values.join(", ")
                 ));
+            }
+        }
+        OptionKind::StackWidgets => {
+            let ok = v.as_array().is_some_and(|l| {
+                l.iter()
+                    .all(|e| e.get("type").is_some_and(Value::is_string))
+            });
+            if !ok {
+                return Err("expected a list of { type, enabled, options } objects".into());
             }
         }
         OptionKind::Unknown => {}

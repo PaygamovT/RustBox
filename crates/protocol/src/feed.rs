@@ -74,13 +74,51 @@ fn fill_template(tpl: &str, widget: &Widget) -> Option<String> {
 }
 
 /// Concrete feed ids of one widget (templates with unresolved options are skipped).
+///
+/// A `stack` has no feeds of its own: it contributes those of its enabled child widgets (see
+/// [`stack_children`]).
 pub fn resolve_feed_ids(widget: &Widget) -> Vec<String> {
+    if widget.kind == "stack" {
+        return stack_children(widget)
+            .iter()
+            .filter(|c| c.kind != "stack")
+            .flat_map(resolve_feed_ids)
+            .collect();
+    }
     let Some(def) = widget_def(&widget.kind) else {
         return Vec::new();
     };
     def.feeds
         .iter()
         .filter_map(|t| fill_template(t, widget))
+        .collect()
+}
+
+/// The enabled children of a `stack` widget (option `widgets`: `[{type, enabled?, options?}]`) as
+/// widgets with ids `<stack id>.<index>` (the index counts every entry, enabled or not, so ids stay
+/// stable when one is toggled). Entries without a string `type` are skipped.
+pub fn stack_children(stack: &Widget) -> Vec<Widget> {
+    let Some(list) = stack.options.get("widgets").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    list.iter()
+        .enumerate()
+        .filter(|(_, e)| e.get("enabled").and_then(Value::as_bool).unwrap_or(true))
+        .filter_map(|(i, e)| {
+            Some(Widget {
+                id: format!("{}.{i}", stack.id),
+                kind: e.get("type")?.as_str()?.to_string(),
+                x: stack.x,
+                y: stack.y,
+                w: stack.w,
+                h: stack.h,
+                options: e
+                    .get("options")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default(),
+            })
+        })
         .collect()
 }
 
@@ -126,6 +164,25 @@ mod tests {
         );
         assert!(resolve_feed_ids(&widget("clock", json!({}))).is_empty());
         assert!(resolve_feed_ids(&widget("nope", json!({}))).is_empty());
+    }
+
+    #[test]
+    fn stack_contributes_the_feeds_of_its_children() {
+        let mut stack = widget(
+            "stack",
+            json!({"widgets": [
+                {"type": "demo-counter"},
+                {"type": "clock", "enabled": true},
+                {"type": "demo-counter", "enabled": false},
+                {"type": "stack", "options": {}},
+                {"nope": 1}
+            ]}),
+        );
+        stack.id = "s".into();
+        assert_eq!(resolve_feed_ids(&stack), ["demo"]);
+        let kids = stack_children(&stack);
+        assert_eq!(kids.len(), 3);
+        assert_eq!(kids[1].id, "s.1");
     }
 
     #[test]

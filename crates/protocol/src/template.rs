@@ -41,17 +41,93 @@ pub struct Template {
     pub icon: String,
     pub desc: String,
     pub widgets: Vec<TemplateWidget>,
+    /// Widget types of this template that are not in the catalogue of this build (yet). Filled
+    /// when the template is loaded; such widgets are left out by [`Template::to_page`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pending_types: Vec<String>,
 }
 
 impl Template {
-    /// Instantiate as a page; widgets get ids `w1`, `w2`, ...
+    /// Fill `pending_types` from the catalogue (sorted, unique).
+    pub fn mark_pending(&mut self) {
+        let known = known_widget_types();
+        let mut p: Vec<String> = self
+            .widgets
+            .iter()
+            .map(|w| w.kind.clone())
+            .filter(|k| !known.contains(&k.as_str()))
+            .collect();
+        p.sort();
+        p.dedup();
+        self.pending_types = p;
+    }
+
+    /// Check a template: non-empty id/title, widgets inside a `cols` x `rows` grid without
+    /// overlap, known widgets with valid options. Widgets whose type is listed in
+    /// `pending_types` (not in the catalogue yet) are tolerated; any other unknown type is an error.
+    pub fn validate(&self, cols: u32, rows: u32) -> Result<(), Vec<String>> {
+        let mut errs = Vec::new();
+        if self.id.is_empty() || self.title.is_empty() {
+            errs.push("template needs an id and a title".to_string());
+        }
+        if self.widgets.is_empty() {
+            errs.push(format!("{}: no widgets", self.id));
+        }
+        for (i, w) in self.widgets.iter().enumerate() {
+            let name = format!("{}: widget {} ({})", self.id, i + 1, w.kind);
+            if w.w == 0 || w.h == 0 || w.x + w.w > cols || w.y + w.h > rows {
+                errs.push(format!("{name}: outside the {cols}x{rows} grid"));
+            }
+            for o in &self.widgets[..i] {
+                if w.x < o.x + o.w && o.x < w.x + w.w && w.y < o.y + o.h && o.y < w.y + w.h {
+                    errs.push(format!("{name}: overlaps {}", o.kind));
+                }
+            }
+            match widget_def(&w.kind) {
+                Some(def) => {
+                    if w.w < def.min_w || w.h < def.min_h {
+                        errs.push(format!(
+                            "{name}: smaller than the minimum {}x{}",
+                            def.min_w, def.min_h
+                        ));
+                    }
+                    for (k, v) in &w.options {
+                        if let Some(od) = def.options.iter().find(|o| &o.key == k) {
+                            if let Err(e) = crate::config::check_option(od, v) {
+                                errs.push(format!("{name}: option '{k}': {e}"));
+                            }
+                        }
+                    }
+                }
+                None if self.pending_types.contains(&w.kind) => {}
+                None => errs.push(format!(
+                    "{name}: unknown widget type (not in pending_types)"
+                )),
+            }
+        }
+        for p in &self.pending_types {
+            if known_widget_types().contains(&p.as_str()) {
+                errs.push(format!("{}: pending type '{p}' exists now", self.id));
+            }
+        }
+        if errs.is_empty() {
+            Ok(())
+        } else {
+            Err(errs)
+        }
+    }
+
+    /// Instantiate as a page; widgets get ids `w1`, `w2`, ... Widgets of pending (not yet
+    /// implemented) types are left out, so the page always passes `Config::validate`.
     pub fn to_page(&self, page_id: &str) -> Page {
+        let known = known_widget_types();
         Page {
             id: page_id.into(),
             title: self.title.clone(),
             widgets: self
                 .widgets
                 .iter()
+                .filter(|t| known.contains(&t.kind.as_str()))
                 .enumerate()
                 .map(|(i, t)| Widget {
                     id: format!("w{}", i + 1),
@@ -89,6 +165,11 @@ pub enum OptionKind {
     Time,
     /// A page id.
     Page,
+    /// Array of page ids (`pagebuttons`).
+    Pages,
+    /// Array of `{ type, enabled, options }` objects (`stack`).
+    #[serde(rename = "stack-widgets")]
+    StackWidgets,
     /// Any kind this build does not know; never fails parsing.
     #[serde(other)]
     Unknown,
@@ -186,12 +267,44 @@ fn tpl(id: &str, title: &str, icon: &str, desc: &str, widgets: Vec<TemplateWidge
         icon: icon.into(),
         desc: desc.into(),
         widgets,
+        pending_types: Vec::new(),
     }
 }
 
-/// Built-in page templates: Home, System, Network, Minimal.
-/// The first entry (Home) is also the default config's page.
+mod generated_templates {
+    include!(concat!(env!("OUT_DIR"), "/template_files.rs"));
+}
+
+/// Template groups loaded from `templates/*.json` as `(file name, templates)`, `pending_types`
+/// filled. Panics (so tests fail loudly) when a file is malformed.
+pub fn template_groups() -> Vec<(&'static str, Vec<Template>)> {
+    generated_templates::TEMPLATE_FILES
+        .iter()
+        .map(|(name, text)| {
+            let mut list: Vec<Template> =
+                serde_json::from_str(text).unwrap_or_else(|e| panic!("templates/{name}.json: {e}"));
+            list.iter_mut().for_each(Template::mark_pending);
+            (*name, list)
+        })
+        .collect()
+}
+
+/// Built-in page templates: the four core ones (Home, System, Network, Minimal) followed by every
+/// group file in `templates/` (an id defined twice keeps the first). The first entry (Home) is
+/// also the default config's page.
 pub fn builtin_templates() -> Vec<Template> {
+    let mut all = core_templates();
+    for (_, list) in template_groups() {
+        for t in list {
+            if !all.iter().any(|x| x.id == t.id) {
+                all.push(t);
+            }
+        }
+    }
+    all
+}
+
+fn core_templates() -> Vec<Template> {
     vec![
         tpl(
             "home",
@@ -451,6 +564,94 @@ mod tests {
             };
             assert!(c.validate().is_ok(), "{}: {:?}", tpl.id, c.validate());
         }
+    }
+
+    #[test]
+    fn template_groups_are_valid_and_complete() {
+        let mut ids = std::collections::BTreeSet::new();
+        let mut n = 0;
+        for t in core_templates() {
+            ids.insert(t.id);
+        }
+        for (file, list) in template_groups() {
+            for t in list {
+                n += 1;
+                assert!(
+                    ids.insert(t.id.clone()),
+                    "{file}: duplicate template id {}",
+                    t.id
+                );
+                if let Err(e) = t.validate(12, 6) {
+                    panic!("{file}/{}: {e:?}", t.id);
+                }
+            }
+        }
+        assert_eq!(n, 34, "the original ships 34 templates");
+    }
+
+    #[test]
+    fn validation_tolerates_only_declared_pending_types() {
+        let mut t = tpl(
+            "x",
+            "X",
+            "",
+            "",
+            vec![tw("not-a-widget", 0, 0, 2, 2, json!({}))],
+        );
+        assert!(t.validate(12, 6).is_err(), "undeclared unknown type");
+        t.pending_types = vec!["not-a-widget".into()];
+        assert!(t.validate(12, 6).is_ok());
+        // applying skips the pending widget, keeps the page valid
+        assert!(t.to_page("p").widgets.is_empty());
+        t.pending_types = vec!["clock".into()];
+        assert!(t.validate(12, 6).is_err(), "'clock' is not pending");
+        let bad = tpl(
+            "y",
+            "Y",
+            "",
+            "",
+            vec![tw("stat", 0, 0, 3, 2, json!({"metric": "nope"}))],
+        );
+        assert!(bad.validate(12, 6).is_err(), "bad option value");
+        let overlap = tpl(
+            "z",
+            "Z",
+            "",
+            "",
+            vec![
+                tw("clock", 0, 0, 3, 2, json!({})),
+                tw("ping", 2, 1, 3, 2, json!({})),
+            ],
+        );
+        assert!(overlap.validate(12, 6).is_err());
+    }
+
+    /// Lists which templates still wait for widgets (run with `--nocapture`). The set shrinks as
+    /// groups land; the test only checks that the marking is consistent with the catalogue.
+    #[test]
+    fn pending_templates_are_listed() {
+        let known = known_widget_types();
+        let mut report = Vec::new();
+        for t in builtin_templates() {
+            let want: std::collections::BTreeSet<_> = t
+                .widgets
+                .iter()
+                .map(|w| w.kind.as_str())
+                .filter(|k| !known.contains(k))
+                .collect();
+            let have: std::collections::BTreeSet<_> =
+                t.pending_types.iter().map(String::as_str).collect();
+            assert_eq!(want, have, "{}", t.id);
+            if !have.is_empty() {
+                report.push(format!("{}: {}", t.id, t.pending_types.join(", ")));
+            }
+        }
+        println!(
+            "templates with pending widget types:\n{}",
+            report.join("\n")
+        );
+        // the layout widgets exist, so `stack`/`pagebuttons` are never pending
+        assert!(known.contains(&"stack") && known.contains(&"pagebuttons"));
     }
 
     #[test]

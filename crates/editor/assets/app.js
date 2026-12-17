@@ -3,7 +3,7 @@ import {
   clone, validate, sameConfig, canPlace, clampRect, findFreeSlot, nextId, uniquePageId,
   defaultOptions, pageFromTemplate, minSize, groupDefs, optionVisible, checkOption, resolveFeedIds,
 } from '/editor/model.js';
-import { renderPage } from '/editor/render.js';
+import { renderPage, optionControlFor } from '/editor/render.js';
 
 const $ = (sel) => document.querySelector(sel);
 const DEV = new URLSearchParams(location.search).get('dev') === '1';
@@ -185,7 +185,7 @@ function tplChips(t) {
   const counts = new Map();
   for (const w of t.widgets) counts.set(w.type, (counts.get(w.type) ?? 0) + 1);
   return h('div', { class: 'tchips' }, [...counts].map(([type, n]) => h('span', {
-    class: 'tchip', dataset: { type }, text: `${defOf(type)?.name ?? type}${n > 1 ? ` \u00d7${n}` : ''}`,
+    class: `tchip${defOf(type) ? '' : ' pending'}`, dataset: { type }, text: `${defOf(type)?.name ?? type}${n > 1 ? ` \u00d7${n}` : ''}`,
   })));
 }
 
@@ -198,8 +198,12 @@ function openTemplateDialog() {
   };
   list.replaceChildren(
     ...S.templates.map((t) => h('button', {
-      class: 'tpl', type: 'button', dataset: { tpl: t.id }, onclick: () => add(pageFromTemplate(S.draft, t)),
-    }, h('div', { class: 'ic', text: t.icon }), h('b', { text: t.title }), h('small', { text: t.desc }), tplChips(t))),
+      class: 'tpl', type: 'button', dataset: { tpl: t.id }, onclick: () => {
+        add(pageFromTemplate(S.draft, t, S.defs));
+        if (t.pending_types?.length) toast(`Left out (not available yet): ${t.pending_types.join(', ')}`, 'ok');
+      },
+    }, h('div', { class: 'ic', text: t.icon }), h('b', { text: t.title }), h('small', { text: t.desc }), tplChips(t),
+    t.pending_types?.length ? h('small', { class: 'tpl-pending', text: `${t.pending_types.length} widget type(s) not available yet` }) : null)),
     h('button', {
       class: 'tpl', type: 'button', dataset: { tpl: 'blank' },
       onclick: () => add({ id: uniquePageId(S.draft, 'page'), title: 'New page', widgets: [] }),
@@ -534,8 +538,11 @@ function optionControl(w, def, od, cur, set, redraw) {
       return h('input', { type: 'text', inputmode: 'url', placeholder: 'https://', value: cur ?? '', dataset: { opt: k }, oninput: (e) => set(e.target.value) });
     case 'string':
       return h('input', { type: 'text', value: cur ?? '', dataset: { opt: k }, oninput: (e) => set(e.target.value) });
-    default:
+    default: {
+      const custom = optionControlFor(od.kind);
+      if (custom) return custom({ h, od, cur, set, redraw, pages: S.draft.pages, defs: S.defs, widget: w });
       return h('p', { class: 'hint', text: 'Option kind not supported by this editor version.' });
+    }
   }
 }
 

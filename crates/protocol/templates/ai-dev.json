@@ -1,0 +1,309 @@
+[
+ {
+  "id": "ai",
+  "title": "AI quotas",
+  "icon": "🤖",
+  "desc": "Usage limits of your AI providers, rotating.",
+  "widgets": [
+   {
+    "type": "quotas",
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 6,
+    "options": {
+     "rotate": true,
+     "pageSize": 2,
+     "rotateInterval": 8
+    }
+   }
+  ]
+ },
+ {
+  "id": "codexbar",
+  "title": "CodexBar",
+  "icon": "📈",
+  "desc": "Provider quotas, reset times and burn rates.",
+  "widgets": [
+   {
+    "type": "quotas",
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 6,
+    "options": {
+     "rotate": true,
+     "pageSize": 2,
+     "rotateInterval": 8
+    }
+   }
+  ]
+ },
+ {
+  "id": "work",
+  "title": "Sessions",
+  "icon": "💻",
+  "desc": "AI coding sessions next to your GitHub activity.",
+  "widgets": [
+   {
+    "type": "sessions",
+    "x": 0,
+    "y": 0,
+    "w": 7,
+    "h": 6
+   },
+   {
+    "type": "github",
+    "x": 7,
+    "y": 0,
+    "w": 5,
+    "h": 6
+   }
+  ]
+ },
+ {
+  "id": "devops",
+  "title": "DevOps",
+  "icon": "🛠️",
+  "desc": "Command read-outs, two gauges, sessions and GitHub.",
+  "widgets": [
+   {
+    "type": "command",
+    "x": 0,
+    "y": 0,
+    "w": 4,
+    "h": 2,
+    "options": {
+     "title": "Docker containers",
+     "command": "(docker ps -q 2>$null | Measure-Object).Count",
+     "commandUnix": "docker ps -q 2>/dev/null | wc -l | tr -d ' '",
+     "interval": 30
+    }
+   },
+   {
+    "type": "command",
+    "x": 4,
+    "y": 0,
+    "w": 4,
+    "h": 2,
+    "options": {
+     "title": "Free disk space",
+     "command": "'{0:N0} GB' -f ((Get-PSDrive C).Free / 1GB)",
+     "commandUnix": "df -h / | awk 'NR==2{print $4}'",
+     "interval": 120
+    }
+   },
+   {
+    "type": "gauge",
+    "x": 8,
+    "y": 0,
+    "w": 2,
+    "h": 2,
+    "options": {
+     "metric": "cpu"
+    }
+   },
+   {
+    "type": "gauge",
+    "x": 10,
+    "y": 0,
+    "w": 2,
+    "h": 2,
+    "options": {
+     "metric": "ram"
+    }
+   },
+   {
+    "type": "sessions",
+    "x": 0,
+    "y": 2,
+    "w": 7,
+    "h": 4
+   },
+   {
+    "type": "github",
+    "x": 7,
+    "y": 2,
+    "w": 5,
+    "h": 4
+   }
+  ]
+ },
+ {
+  "id": "feeds",
+  "title": "Feeds",
+  "icon": "📡",
+  "desc": "Values and alerts pushed in from scripts through the webhook API.",
+  "widgets": [
+   {
+    "type": "push",
+    "x": 0,
+    "y": 0,
+    "w": 3,
+    "h": 2,
+    "options": {
+     "key": "temperature",
+     "title": "Room",
+     "unit": "°C"
+    }
+   },
+   {
+    "type": "push",
+    "x": 3,
+    "y": 0,
+    "w": 3,
+    "h": 2,
+    "options": {
+     "key": "build",
+     "title": "Build"
+    }
+   },
+   {
+    "type": "push",
+    "x": 6,
+    "y": 0,
+    "w": 3,
+    "h": 2,
+    "options": {
+     "key": "deploy",
+     "title": "Deploy"
+    }
+   },
+   {
+    "type": "push",
+    "x": 9,
+    "y": 0,
+    "w": 3,
+    "h": 2,
+    "options": {
+     "key": "progress",
+     "title": "Progress",
+     "style": "gauge",
+     "unit": "%"
+    }
+   },
+   {
+    "type": "push",
+    "x": 0,
+    "y": 2,
+    "w": 6,
+    "h": 4,
+    "options": {
+     "key": "todo",
+     "title": "To do",
+     "style": "list"
+    }
+   },
+   {
+    "type": "inbox",
+    "x": 6,
+    "y": 2,
+    "w": 6,
+    "h": 4
+   }
+  ]
+ },
+ {
+  "id": "automation",
+  "title": "Automation",
+  "icon": "🔁",
+  "desc": "Your rules, the on-air sign, pushed values and the inbox.",
+  "widgets": [
+   {
+    "type": "rules",
+    "x": 0,
+    "y": 0,
+    "w": 4,
+    "h": 6
+   },
+   {
+    "type": "onair",
+    "x": 4,
+    "y": 0,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "type": "push",
+    "x": 4,
+    "y": 2,
+    "w": 2,
+    "h": 2,
+    "options": {
+     "key": "temperature",
+     "title": "Temperature",
+     "unit": "°C"
+    }
+   },
+   {
+    "type": "push",
+    "x": 6,
+    "y": 2,
+    "w": 2,
+    "h": 2,
+    "options": {
+     "key": "build",
+     "title": "Build"
+    }
+   },
+   {
+    "type": "batteries",
+    "x": 4,
+    "y": 4,
+    "w": 4,
+    "h": 2
+   },
+   {
+    "type": "inbox",
+    "x": 8,
+    "y": 0,
+    "w": 4,
+    "h": 6
+   }
+  ]
+ },
+ {
+  "id": "hermes",
+  "title": "Hermes",
+  "icon": "🪽",
+  "desc": "Hermes agents and their kanban: who works, tokens, done and blocked.",
+  "widgets": [
+   {
+    "type": "hermes-office",
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 6
+   }
+  ]
+ },
+ {
+  "id": "markets",
+  "title": "Markets",
+  "icon": "💹",
+  "desc": "Exchange rates, crypto prices and the Hacker News front page.",
+  "widgets": [
+   {
+    "type": "exchange",
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 3
+   },
+   {
+    "type": "crypto",
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 3
+   },
+   {
+    "type": "hackernews",
+    "x": 0,
+    "y": 3,
+    "w": 12,
+    "h": 3
+   }
+  ]
+ }
+]

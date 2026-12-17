@@ -58,6 +58,20 @@ impl HttpClient {
         resp.body_mut().read_to_string().context("cannot read body")
     }
 
+    /// GET a binary body of at most `max` bytes (errors when it is larger).
+    pub fn get_bytes(&self, url: &str, headers: &[(&str, &str)], max: u64) -> Result<Vec<u8>> {
+        let mut req = self.agent.get(url);
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let mut resp = req.call().map_err(|e| anyhow::anyhow!("GET failed: {e}"))?;
+        resp.body_mut()
+            .with_config()
+            .limit(max)
+            .read_to_vec()
+            .context("cannot read body")
+    }
+
     /// POST a JSON body and parse a JSON response.
     pub fn post_json(&self, url: &str, body: &Value, headers: &[(&str, &str)]) -> Result<Value> {
         let mut req = self.agent.post(url);

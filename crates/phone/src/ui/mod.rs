@@ -315,10 +315,12 @@ impl App {
             theme: theme.clone(),
         };
 
-        // --- input
+        // --- input (paused while a widget's text editor is open: it takes the touches)
+        let modal = crate::widgets::weather_personal::textinput::is_open();
         let now_ms = (get_time() * 1000.0) as f32;
         let (mx, my) = mouse_position();
-        if is_mouse_button_pressed(MouseButton::Left) {
+        if modal {
+        } else if is_mouse_button_pressed(MouseButton::Left) {
             self.gesture.on_down(mx, my, now_ms);
         } else if is_mouse_button_down(MouseButton::Left) {
             self.gesture.on_move(mx, my);
@@ -335,7 +337,7 @@ impl App {
             dots_h,
         )
         .dots;
-        if is_mouse_button_released(MouseButton::Left) {
+        if !modal && is_mouse_button_released(MouseButton::Left) {
             match self.gesture.on_up(mx, my, now_ms, w, &self.gcfg) {
                 Some(GestureEvent::Swipe(s)) => {
                     self.pager.apply_swipe(s);
@@ -344,10 +346,11 @@ impl App {
                 _ => {}
             }
         }
-        if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::PageDown) {
+        if modal {
+        } else if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::PageDown) {
             self.pager.step(1);
         }
-        if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::PageUp) {
+        if !modal && (is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::PageUp)) {
             self.pager.step(-1);
         }
 
@@ -418,6 +421,14 @@ impl App {
         self.footer(strip, pal);
         self.draw_banner(w, pal);
         self.draw_toasts(w, h, pal);
+        // the full-screen text editor of widgets (note, checklist, ...) covers everything else
+        if let Some((page, widget, data)) =
+            crate::widgets::weather_personal::textinput::frame(&self.fonts, pal, w, h)
+        {
+            if let Some(h) = &self.handle {
+                h.put_widget_data(&page, &widget, data);
+            }
+        }
     }
 
     /// Hit-test the current page and deliver a tap / long press to the widget under it.

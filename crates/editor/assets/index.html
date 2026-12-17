@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RustBox editor</title>
+  <link rel="stylesheet" href="/editor/style.css">
+</head>
+<body>
+  <header id="topbar">
+    <div class="brand"><span class="logo">R</span> RustBox <small>editor</small></div>
+    <div id="chips" class="chips" aria-label="Status"></div>
+    <div class="spacer"></div>
+    <span id="dirty" class="dirty" hidden>&#9679; Unsaved changes</span>
+    <button id="btn-revert" class="btn" disabled>Revert</button>
+    <button id="btn-save" class="btn primary" disabled>Save</button>
+  </header>
+  <div id="banner" class="banner" hidden></div>
+  <main id="app">
+    <aside id="left">
+      <section class="panel" id="pages-panel">
+        <h2>Pages <button id="btn-add-page" class="btn small" title="Add page">+ Add</button></h2>
+        <ul id="pages" class="pages"></ul>
+      </section>
+      <section class="panel" id="palette-panel">
+        <h2>Widgets</h2>
+        <p class="hint">Click to add, or drag onto the grid.</p>
+        <div id="palette" class="palette"></div>
+      </section>
+    </aside>
+    <section id="center">
+      <section class="panel">
+        <h2>Layout <span id="page-title" class="muted"></span></h2>
+        <div id="canvas-wrap"><div id="canvas" class="canvas" tabindex="0" aria-label="Layout grid"></div></div>
+        <p class="hint">Drag to move, drag the corner to resize, arrow keys nudge (Shift resizes), Delete removes.</p>
+      </section>
+      <section class="panel">
+        <h2>Live preview <span id="live-state" class="muted"></span></h2>
+        <div id="preview-wrap"><div id="preview" class="pv-grid"></div></div>
+      </section>
+    </section>
+    <aside id="right">
+      <section class="panel" id="widget-panel"></section>
+      <section class="panel" id="theme-panel"></section>
+      <section class="panel" id="general-panel"></section>
+      <section class="panel" id="wifi-panel"></section>
+    </aside>
+  </main>
+
+  <dialog id="tpl-dialog">
+    <form method="dialog">
+      <h3>Add a page</h3>
+      <div id="tpl-list" class="tpl-list"></div>
+      <div class="dlg-actions"><button class="btn" value="cancel">Cancel</button></div>
+    </form>
+  </dialog>
+  <dialog id="pair-dialog">
+    <div id="pair-body"></div>
+    <div class="dlg-actions"><button id="pair-close" class="btn">Close</button></div>
+  </dialog>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script type="module" src="/editor/app.js"></script>
+</body>
+</html>

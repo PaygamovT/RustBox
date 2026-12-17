@@ -326,20 +326,37 @@ pub fn known_widget_types() -> Vec<&'static str> {
         .clone()
 }
 
+const CLOCK_PROVIDERS: [&str; 13] = [
+    "claude", "codex", "antigravity", "grok", "ollama", "opencode", "opencodego", "zai", "minimax",
+    "commandcode", "vibe", "kiro", "kimi",
+];
+
 fn core_widget_defs() -> Vec<WidgetDef> {
     use OptionKind::{Bool, Enum, Multi};
     vec![
-        def(
-            "clock",
-            "Clock",
-            "Time",
-            (3, 2),
-            vec![
-                opt("show_date", Bool, &[], json!(true)),
-                opt("show_seconds", Bool, &[], json!(false)),
-                opt("hour24", Bool, &[], json!(true)),
-            ],
-        ),
+        WidgetDef {
+            desc: "Big clock and date; optional status line and current weather.".into(),
+            feeds: vec!["weather:{location}".into()],
+            ..def(
+                "clock",
+                "Clock",
+                "Time",
+                (3, 2),
+                vec![
+                    opt("show_date", Bool, &[], json!(true)),
+                    opt("show_seconds", Bool, &[], json!(false)),
+                    opt("hour24", Bool, &[], json!(true)),
+                    // options of the original clock (widgets.json)
+                    opt("status", Bool, &[], json!(true)),
+                    opt("providers", Multi, &CLOCK_PROVIDERS, json!(["claude", "codex", "antigravity", "grok", "vibe"])),
+                    opt("weather", Bool, &[], json!(true)),
+                    opt("date", Bool, &[], json!(true)),
+                    opt("blinkColon", Bool, &[], json!(true)),
+                    opt("align", Enum, &["start", "center"], json!("center")),
+                    opt("location", OptionKind::String, &[], json!("")),
+                ],
+            )
+        },
         def(
             "stat",
             "Stat tile",

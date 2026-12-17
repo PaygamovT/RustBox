@@ -394,8 +394,9 @@ mod tests {
 
     #[test]
     fn all_known_types_accepted() {
-        for (i, t) in known_widget_types().iter().enumerate() {
-            assert!(cfg(vec![w("a", t, i as u32, 0, 1, 1)]).validate().is_ok());
+        for t in known_widget_types() {
+            // one widget per config, so the test never outgrows the 12 x 6 grid as the catalogue grows
+            assert!(cfg(vec![w("a", t, 0, 0, 1, 1)]).validate().is_ok());
         }
     }
 

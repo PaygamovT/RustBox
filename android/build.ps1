@@ -90,10 +90,15 @@ if (-not (Test-Path $So)) { throw "missing $So" }
 
 # ---- 2. Java glue (miniquad's activity, package + library name filled in) --
 Step 'java sources from miniquad'
-$meta = & cargo metadata --format-version 1 --manifest-path (Join-Path $Root 'Cargo.toml') | ConvertFrom-Json
-$mq = $meta.packages | Where-Object { $_.name -eq 'miniquad' } | Select-Object -First 1
+# JavaScriptSerializer is case-sensitive; ConvertFrom-Json in Windows PowerShell 5.1 chokes on feature keys like 'USB'/'usb'.
+Add-Type -AssemblyName System.Web.Extensions
+$json = (& cargo metadata --format-version 1 --manifest-path (Join-Path $Root 'Cargo.toml')) -join "`n"
+$ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+$ser.MaxJsonLength = [int]::MaxValue
+$meta = $ser.DeserializeObject($json)
+$mq = $meta['packages'] | Where-Object { $_['name'] -eq 'miniquad' } | Select-Object -First 1
 if (-not $mq) { throw 'miniquad is not in the dependency graph' }
-$MqJava = Join-Path (Split-Path $mq.manifest_path) 'java'
+$MqJava = Join-Path (Split-Path $mq['manifest_path']) 'java'
 $JavaDir = Join-Path $Build 'java'
 $PkgDir = Join-Path $JavaDir ($Package -replace '\.', '\')
 Remove-Item $JavaDir -Recurse -Force -ErrorAction SilentlyContinue

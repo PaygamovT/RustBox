@@ -62,5 +62,10 @@ cargo run -p rustbox-agent --example stats_dump   # print real stats as JSON
 
 ## Status
 
-Verified on Windows: agent, editor, desktop phone preview against a live agent, APK builds and verifies with apksigner.
-Not verified: running the APK on a real device or emulator, Linux/macOS agents.
+Verified on Windows with a real phone (Samsung SM-F721N, Android 16, arm64-v8a):
+- the APK builds, installs and runs; live CPU/RAM/disk/network/ping/clock over USB (`adb reverse`);
+- pairing over Wi-Fi with the on-screen keypad (pinned certificate, check string shown), then live data over Wi-Fi;
+- connection drop and recovery on both transports; layout/theme changes made through the editor API reach the phone live.
+
+Not verified: Linux/macOS agents, Ctrl-C shutdown of the agent, resize/palette drag in the editor (browser), Tailscale.
+Bandwidth fields (`*_bps`) are bytes per second.

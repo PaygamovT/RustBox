@@ -416,7 +416,9 @@ impl App {
         self.draw_banner(w, pal);
         self.draw_toasts(w, h, pal);
         // the full-screen text editor of widgets (note, checklist, ...) covers everything else
-        if let Some((page, widget, data)) = crate::widgets::weather_personal::textinput::frame(&self.fonts, pal, w, h) {
+        if let Some((page, widget, data)) =
+            crate::widgets::weather_personal::textinput::frame(&self.fonts, pal, w, h)
+        {
             if let Some(h) = &self.handle {
                 h.put_widget_data(&page, &widget, data);
             }

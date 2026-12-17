@@ -45,17 +45,17 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 1 | Layout | `pagebuttons` | Page buttons | todo |
 | 1 | Layout | `stack` | Smart Stack | todo |
 | 1 | Personal | `agenda` | Agenda | todo |
-| 1 | Personal | `battery` | Phone battery | todo |
-| 1 | Personal | `breathe` | Breathe | todo |
-| 1 | Personal | `checklist` | Checklist | todo |
-| 1 | Personal | `counter` | Counter | todo |
-| 1 | Personal | `label` | Title | todo |
-| 1 | Personal | `note` | Note | todo |
-| 1 | Personal | `pcswitch` | Computers | todo |
-| 1 | Personal | `pet` | Pet | todo |
-| 1 | Personal | `phoneapps` | Apps (this device) | todo |
-| 1 | Personal | `photos` | Photo frame | todo |
-| 1 | Personal | `quote` | Quote | todo |
+| 1 | Personal | `battery` | Phone battery | done |
+| 1 | Personal | `breathe` | Breathe | done |
+| 1 | Personal | `checklist` | Checklist | done |
+| 1 | Personal | `counter` | Counter | done |
+| 1 | Personal | `label` | Title | done |
+| 1 | Personal | `note` | Note | done |
+| 1 | Personal | `pcswitch` | Computers | basic (placeholder; needs multi-PC pairing in the phone manager) |
+| 1 | Personal | `pet` | Pet | basic (own slime; no sprite folders, AI/CI/music reactions) |
+| 1 | Personal | `phoneapps` | Apps (this device) | basic (UI + filter/search; app list and launch need Android JNI, blocked) |
+| 1 | Personal | `photos` | Photo frame | done (PC folder + Immich; not verified live against Immich) |
+| 1 | Personal | `quote` | Quote | done |
 | 1 | Time | `alarm` | Next alarm | todo |
 | 1 | Time | `analog` | Analog clock | todo |
 | 1 | Time | `calendar` | Calendar | todo |
@@ -71,11 +71,11 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 1 | Time | `water-intake` | Water intake | todo |
 | 1 | Time | `wordclock` | Word clock | todo |
 | 1 | Time | `worldclock` | World clocks | todo |
-| 1 | Weather & sky | `air` | Air quality | todo |
-| 1 | Weather & sky | `forecast` | Forecast | todo |
-| 1 | Weather & sky | `moon` | Moon | todo |
-| 1 | Weather & sky | `sun` | Sun & moon | todo |
-| 1 | Weather & sky | `weather` | Weather | todo |
+| 1 | Weather & sky | `air` | Air quality | done |
+| 1 | Weather & sky | `forecast` | Forecast | done |
+| 1 | Weather & sky | `moon` | Moon | done |
+| 1 | Weather & sky | `sun` | Sun & moon | done |
+| 1 | Weather & sky | `weather` | Weather | done |
 | 2 | Computer | `chart` | Chart | done (basic) |
 | 2 | Computer | `dictate` | Dictation | todo |
 | 2 | Computer | `discord` | Discord | todo |

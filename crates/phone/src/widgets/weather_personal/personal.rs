@@ -55,7 +55,8 @@ impl WidgetImpl for Note {
         let mut chosen = (9.0, cx.fonts.wrap(&text, 9.0, r.w, Weight::Regular));
         for size in [26.0, 22.0, 18.0, 15.0, 13.0, 11.0, 9.0] {
             let lines = cx.fonts.wrap(&text, size, r.w, Weight::Regular);
-            if lines.len() as f32 * size * 1.25 <= r.h {
+            let widest = lines.iter().map(|l| cx.fonts.width(l, size, Weight::Regular)).fold(0.0, f32::max);
+            if lines.len() as f32 * size * 1.25 <= r.h && widest <= r.w {
                 chosen = (size, lines);
                 break;
             }
@@ -418,7 +419,7 @@ impl WidgetImpl for Quote {
         }
         let secs = chrono::Utc::now().timestamp().max(0) as u64;
         let (text, author) = &list[quote_index(secs, w.opt_f64("minutes", 30.0).max(1.0) as u64, self.offset, list.len())];
-        cx.fonts.draw_icon("❝", r.x + 8.0, r.y + 10.0, 22.0, cx.track());
+        cx.fonts.draw("“", r.x, r.y + 30.0, 44.0, Weight::Bold, cx.track());
         let author_h = if author.is_empty() { 0.0 } else { 18.0 };
         let avail = Rect::new(r.x + 4.0, r.y, r.w - 8.0, r.h - author_h);
         let mut size = 22.0;
@@ -426,7 +427,8 @@ impl WidgetImpl for Quote {
         for s in [22.0, 19.0, 17.0, 15.0, 13.0, 11.0] {
             size = s;
             lines = cx.fonts.wrap(text, s, avail.w, Weight::Regular);
-            if lines.len() as f32 * s * 1.25 <= avail.h {
+            let widest = lines.iter().map(|l| cx.fonts.width(l, s, Weight::Regular)).fold(0.0, f32::max);
+            if lines.len() as f32 * s * 1.25 <= avail.h && widest <= avail.w {
                 break;
             }
         }
@@ -614,5 +616,78 @@ mod tests {
         assert_eq!(breathe_at(&p, 16.5).0, "Inhale", "cycle repeats");
         assert_eq!(pattern("relax").len(), 3);
         assert_eq!(pattern("calm").len(), 2);
+    }
+
+    // ---- tap behaviour (no GL needed)
+    use crate::core::model::{ClockTime, Histories, Palette};
+    use rustbox_protocol::{Theme, Widget};
+    use std::collections::HashMap;
+
+    fn with_view<R>(kind: &str, options: Value, f: impl FnOnce(&WidgetView) -> R) -> R {
+        let theme = Theme::default();
+        let (feeds, hist) = (HashMap::new(), Histories::default());
+        let widget = Widget { id: "w1".into(), kind: kind.into(), options: options.as_object().cloned().unwrap_or_default(), ..Widget::default() };
+        let view = WidgetView {
+            page: "home",
+            widget: &widget,
+            state: None,
+            feeds: &feeds,
+            data: None,
+            theme: &theme,
+            pal: Palette::from_theme(&theme),
+            history: &hist,
+            now: ClockTime { year: 2026, month: 12, day: 18, weekday: 4, hour: 10, minute: 0, second: 0 },
+            time: 5.0,
+        };
+        f(&view)
+    }
+
+    #[test]
+    fn counter_taps_accumulate_before_the_agent_echoes() {
+        with_view("counter", json!({"step": 5}), |view| {
+            let mut c = Counter::default();
+            let rect = Rect::new(0.0, 0.0, 200.0, 150.0);
+            let r = Rect::new(8.0, 8.0, 184.0, 134.0);
+            let (_, minus, plus) = counter_layout(r);
+            let mut cx = TapCtx::new(view);
+            c.on_tap(&mut cx, rect, Vec2::new(plus.x + 3.0, plus.y + 3.0));
+            c.on_tap(&mut cx, rect, Vec2::new(plus.x + 3.0, plus.y + 3.0));
+            c.on_tap(&mut cx, rect, Vec2::new(minus.x + 3.0, minus.y + 3.0));
+            assert_eq!(cx.data_write.as_ref().unwrap()["n"], 5, "+5 +5 -5");
+            assert_eq!(cx.data_write.as_ref().unwrap()["day"], "2026-12-18");
+            c.on_tap(&mut cx, rect, Vec2::new(r.right() - 10.0, r.y + 4.0));
+            assert_eq!(cx.data_write.unwrap()["n"], 0, "reset");
+        });
+    }
+
+    #[test]
+    fn checklist_tap_toggles_rows_and_edit_opens_the_editor() {
+        with_view("checklist", json!({"items": ["a", "b", "c"]}), |view| {
+            let mut c = Checklist::default();
+            let rect = Rect::new(0.0, 0.0, 240.0, 200.0);
+            let r = Rect::new(8.0, 8.0, 224.0, 184.0);
+            let g = cl_geom(r, 3, 0);
+            let mut cx = TapCtx::new(view);
+            c.on_tap(&mut cx, rect, Vec2::new(g.rows[1].x + 5.0, g.rows[1].y + 5.0));
+            c.on_tap(&mut cx, rect, Vec2::new(g.rows[2].x + 5.0, g.rows[2].y + 5.0));
+            assert_eq!(cx.data_write.as_ref().unwrap()["done"], json!([1, 2]));
+            c.on_tap(&mut cx, rect, Vec2::new(g.rows[1].x + 5.0, g.rows[1].y + 5.0));
+            assert_eq!(cx.data_write.as_ref().unwrap()["done"], json!([2]));
+            assert!(!textinput::is_open());
+            c.on_tap(&mut cx, rect, Vec2::new(g.edit.x + 5.0, g.edit.y + 5.0));
+            assert!(textinput::is_open());
+            textinput::close();
+        });
+    }
+
+    #[test]
+    fn note_tap_opens_the_editor_with_the_current_text() {
+        with_view("note", json!({"text": "hello"}), |view| {
+            let mut cx = TapCtx::new(view);
+            Note.on_tap(&mut cx, Rect::new(0.0, 0.0, 100.0, 100.0), Vec2::new(5.0, 5.0));
+            assert!(textinput::is_open());
+            textinput::close();
+            assert!(!textinput::is_open());
+        });
     }
 }

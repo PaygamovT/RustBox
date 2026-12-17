@@ -187,13 +187,33 @@ pub fn close() {
     SESSION.with(|s| *s.borrow_mut() = None);
 }
 
+/// Debug builds only: `RUSTBOX_TEXTINPUT_DEMO=1` opens the editor once at start-up (for screenshots).
+#[cfg(debug_assertions)]
+fn demo_open() {
+    thread_local! {
+        static DONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if std::env::var_os("RUSTBOX_TEXTINPUT_DEMO").is_some() && !DONE.with(|d| d.replace(true)) {
+        open(Request {
+            page: String::new(),
+            widget: String::new(),
+            title: "Note".into(),
+            text: "Buy milk\nCall mom".into(),
+            multiline: true,
+            max_len: 2000,
+            finish: Box::new(|t| serde_json::json!({ "text": t })),
+        });
+    }
+}
+
 /// Frame geometry: `(top bar, text area, keyboard)`.
 pub fn regions(w: f32, h: f32) -> (Rect, Rect, Rect) {
     let m = 6.0;
     let bar = Rect::new(m, m, w - 2.0 * m, 34.0);
     let text_h = (h * 0.26).clamp(52.0, 130.0);
     let text = Rect::new(m, bar.bottom() + m, w - 2.0 * m, text_h);
-    let kb = Rect::new(m, text.bottom() + m, w - 2.0 * m, (h - text.bottom() - 2.0 * m).max(60.0));
+    let kb_h = (h - text.bottom() - 2.0 * m).clamp(60.0, 5.0 * 54.0 + 16.0);
+    let kb = Rect::new(m, h - m - kb_h, w - 2.0 * m, kb_h);
     (bar, text, kb)
 }
 
@@ -207,6 +227,8 @@ fn bar_buttons(bar: Rect) -> (Rect, Rect) {
 
 /// Draw the editor and handle input. Returns the data to store when the user saved.
 pub fn frame(fonts: &Fonts, pal: Palette, w: f32, h: f32) -> Option<(String, String, Value)> {
+    #[cfg(debug_assertions)]
+    demo_open();
     let finished = SESSION.with(|cell| {
         let mut slot = cell.borrow_mut();
         let sess = slot.as_mut()?;
@@ -248,8 +270,7 @@ pub fn frame(fonts: &Fonts, pal: Palette, w: f32, h: f32) -> Option<(String, Str
 
         // --- drawing
         let (bg, fg, muted, accent) = (color(pal.bg), color(pal.fg), color(pal.muted()), color(pal.accent));
-        draw_rectangle(0.0, 0.0, w, h, with_alpha(pal.bg, 0.98));
-        let _ = bg;
+        draw_rectangle(0.0, 0.0, w, h, bg);
         fonts.draw_aligned(&sess.req.title, bar.x + 4.0, bar.y + 23.0, bar.w - 2.0 * 130.0, 16.0, Align::Left, Weight::Bold, fg);
         for (r, label, primary) in [(cancel_r, "Cancel", false), (save_r, "Save", true)] {
             let hot = down && r.contains(mx, my);

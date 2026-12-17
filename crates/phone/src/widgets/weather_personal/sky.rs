@@ -63,35 +63,52 @@ impl WidgetImpl for Weather {
         let f = fahrenheit(w);
         let code = c["weather_code"].as_i64().unwrap_or(-1);
         let night = c["is_day"].as_i64() == Some(0);
-        let icon = (r.h.min(r.w * 0.38) * 0.95).max(24.0);
-        icons::draw(icons::classify(code), night, r.x + icon / 2.0, r.y + r.h / 2.0, icon, card_bg(cx));
-        let tx = r.x + icon + 10.0;
-        let tw = (r.right() - tx).max(10.0);
-        let big = (r.h * 0.42).clamp(18.0, 56.0);
-        let temp = format!("{}°", deg(c["temperature_2m"].as_f64().unwrap_or(0.0), f));
-        let compact = r.h < 52.0;
-        let base = if compact { r.y + r.h * 0.5 + big * 0.3 } else { r.y + r.h * 0.42 };
-        cx.fonts.draw_fit(&temp, tx, base, big, tw, 0.0, Weight::Bold, cx.fg());
-        if compact {
-            return;
-        }
-        let small = (r.h * 0.15).clamp(11.0, 16.0);
+        let narrow = r.w < 170.0 && r.h > r.w * 0.8;
         let city = d["city"].as_str().unwrap_or("");
+        let temp = format!("{}°", deg(c["temperature_2m"].as_f64().unwrap_or(0.0), f));
         let desc = format!("{} · {}", icons::describe(code), city);
-        cx.fonts.draw_aligned(&desc, tx, base + small + 6.0, tw, small, Align::Left, Weight::Regular, cx.fg());
+        let (tx, tw, base, small, align, ax);
+        if narrow {
+            let icon = (r.w * 0.5).min(r.h * 0.3).max(24.0);
+            icons::draw(icons::classify(code), night, r.x + r.w / 2.0, r.y + icon * 0.55, icon, card_bg(cx));
+            let big = (r.h * 0.2).clamp(18.0, 44.0);
+            base = r.y + icon * 1.1 + big;
+            cx.fonts.draw_fit(&temp, r.x + r.w / 2.0, base, big, r.w, 0.5, Weight::Bold, cx.fg());
+            (tx, tw, small, align, ax) = (r.x, r.w, 12.0, Align::Center, 0.5);
+        } else {
+            let icon = (r.h.min(r.w * 0.38) * 0.95).max(24.0);
+            icons::draw(icons::classify(code), night, r.x + icon / 2.0, r.y + r.h / 2.0, icon, card_bg(cx));
+            (tx, tw) = (r.x + icon + 10.0, (r.right() - r.x - icon - 10.0).max(10.0));
+            let big = (r.h * 0.42).clamp(18.0, 56.0);
+            let compact = r.h < 52.0;
+            base = if compact { r.y + r.h * 0.5 + big * 0.3 } else { r.y + r.h * 0.42 };
+            cx.fonts.draw_fit(&temp, tx, base, big, tw, 0.0, Weight::Bold, cx.fg());
+            if compact {
+                return;
+            }
+            (small, align, ax) = ((r.h * 0.15).clamp(11.0, 16.0), Align::Left, 0.0);
+        }
+        let _ = ax;
+        cx.fonts.draw_aligned(&desc, tx, base + small + 6.0, tw, small, align, Weight::Regular, cx.fg());
         let day = &d["daily"];
         let mut range = String::new();
         if let (Some(hi), Some(lo)) = (day["temperature_2m_max"][0].as_f64(), day["temperature_2m_min"][0].as_f64()) {
-            range = format!("↑{}° ↓{}° · ", deg(hi, f), deg(lo, f));
+            range = format!("High {}°  Low {}°", deg(hi, f), deg(lo, f));
         }
-        range += &format!("Feels like {}°", deg(c["apparent_temperature"].as_f64().unwrap_or(0.0), f));
+        let mut feels = format!("Feels like {}°", deg(c["apparent_temperature"].as_f64().unwrap_or(0.0), f));
         if w.opt_bool("humidity", false) {
             if let Some(rh) = c["relative_humidity_2m"].as_f64() {
-                range += &format!(" · {}% humidity", rh.round());
+                feels += &format!(" · {}% humidity", rh.round());
             }
         }
-        cx.fonts
-            .draw_aligned(&range, tx, base + 2.0 * small + 10.0, tw, small - 1.0, Align::Left, Weight::Regular, cx.muted());
+        let line_y = base + 2.0 * small + 10.0;
+        if r.h >= 76.0 {
+            cx.fonts.draw_aligned(&range, tx, line_y, tw, small - 1.0, align, Weight::Regular, cx.muted());
+            cx.fonts.draw_aligned(&feels, tx, line_y + small + 3.0, tw, small - 1.0, align, Weight::Regular, cx.muted());
+        } else {
+            let both = if range.is_empty() { feels } else { format!("{range} · {feels}") };
+            cx.fonts.draw_aligned(&both, tx, line_y, tw, small - 1.0, align, Weight::Regular, cx.muted());
+        }
     }
 }
 
@@ -276,9 +293,11 @@ impl WidgetImpl for SunMoon {
         let p = astro::phase(chrono::Utc::now().timestamp_millis() as f64);
         let compact = r.h < 110.0;
         let moon_h = if compact { 0.0 } else { 22.0 };
-        let text_h = 18.0;
+        let narrow = r.w < 230.0;
+        let text_h = if narrow { 46.0 } else { 18.0 };
         let arc_area = Rect::new(r.x, r.y + 22.0, r.w, (r.h - 22.0 - text_h - moon_h - 4.0).max(24.0));
-        let (a, b) = ((arc_area.w * 0.46).min(arc_area.h * 1.6), arc_area.h - 8.0);
+        let a = (arc_area.w * 0.46).min(arc_area.h * 1.6);
+        let b = (arc_area.h - 8.0).min(a * 0.8);
         let (mx, base) = (arc_area.x + arc_area.w / 2.0, arc_area.bottom() - 2.0);
         let pts = |t0: f32, t1: f32| -> Vec<(f32, f32)> {
             (0..=48)
@@ -309,7 +328,8 @@ impl WidgetImpl for SunMoon {
         } else {
             format!("{} of light left", dur_text((set - now).num_minutes()))
         };
-        cx.fonts.draw_aligned(&mid_text, r.x, ty, r.w, 13.0, Align::Center, Weight::Bold, cx.fg());
+        let mid_y = if narrow { ty + 13.0 } else { ty };
+        cx.fonts.draw_aligned(&mid_text, r.x, mid_y, r.w, 13.0, Align::Center, Weight::Bold, cx.fg());
         if !compact {
             let my = r.bottom() - 9.0;
             moon_disc(cx, (r.x + 9.0, my - 2.0), 8.0, p);

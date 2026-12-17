@@ -91,7 +91,7 @@ impl WidgetImpl for Battery {
                 }
                 let size = (radius * 0.7).clamp(14.0, 34.0);
                 cx.fonts.draw_aligned(&format!("{}%", b.level), mx - radius, my + size * 0.35, radius * 2.0, size, Align::Center, Weight::Bold, cx.fg());
-                let mut sub = if b.plugged { "⚡ Charging".to_string() } else { "On battery".to_string() };
+                let mut sub = if b.plugged { "Charging".to_string() } else { "On battery".to_string() };
                 if let Some(t) = b.temp_c.filter(|t| *t > 0.0) {
                     sub += &format!(" · {t:.0}°C");
                 }
@@ -297,7 +297,7 @@ impl WidgetImpl for PcSwitch {
         rounded_rect(chip, 10.0, cx.accent());
         cx.fonts.draw_aligned("This computer", chip.x, chip.y + 21.0, chip.w, 13.0, Align::Center, Weight::Bold, color(cx.pal.bg));
         cx.fonts.draw_aligned(
-            "Switching needs a second paired computer (not available yet)",
+            "Needs a second paired computer",
             r.x,
             chip.bottom() + 16.0,
             r.w,

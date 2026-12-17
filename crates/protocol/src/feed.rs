@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::config::{Config, Widget};
-use crate::template::widget_def;
+use crate::template::{widget_def, WidgetDef};
 
 /// SSE `feed` payload and `GET /api/feed/<id>` body.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -52,12 +52,22 @@ fn option_text(v: &Value) -> Option<String> {
         Value::String(s) if !s.is_empty() => Some(s.clone()),
         Value::Number(n) => Some(n.to_string()),
         Value::Bool(b) => Some(b.to_string()),
+        // `multi` / `list` options: the non-empty strings joined by commas
+        Value::Array(items) => {
+            let parts: Vec<&str> = items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+            (!parts.is_empty()).then(|| parts.join(","))
+        }
         _ => None,
     }
 }
 
 /// Substitute `{key}` placeholders; `None` when any option is missing/empty/null.
-fn fill_template(tpl: &str, widget: &Widget) -> Option<String> {
+fn fill_template(tpl: &str, widget: &Widget, def: &WidgetDef) -> Option<String> {
     let mut out = String::new();
     let mut rest = tpl;
     while let Some(open) = rest.find('{') {
@@ -66,7 +76,14 @@ fn fill_template(tpl: &str, widget: &Widget) -> Option<String> {
         };
         out.push_str(&rest[..open]);
         let key = &rest[open + 1..open + len];
-        out.push_str(&option_text(widget.options.get(key)?)?);
+        // an option the widget does not carry yet falls back to the catalogue default
+        let value = widget.options.get(key).or_else(|| {
+            def.options
+                .iter()
+                .find(|o| o.key == key)
+                .map(|o| &o.default)
+        })?;
+        out.push_str(&option_text(value)?);
         rest = &rest[open + len + 1..];
     }
     out.push_str(rest);
@@ -90,7 +107,7 @@ pub fn resolve_feed_ids(widget: &Widget) -> Vec<String> {
     };
     def.feeds
         .iter()
-        .filter_map(|t| fill_template(t, widget))
+        .filter_map(|t| fill_template(t, widget, &def))
         .collect()
 }
 
@@ -162,7 +179,15 @@ mod tests {
             resolve_feed_ids(&widget("demo-counter", json!({}))),
             ["demo"]
         );
-        assert!(resolve_feed_ids(&widget("clock", json!({}))).is_empty());
+        // the clock only has the quota line by default (weather needs a location)
+        assert_eq!(
+            resolve_feed_ids(&widget("clock", json!({}))),
+            ["quotas:claude,codex,antigravity,grok,vibe|true"]
+        );
+        assert!(
+            resolve_feed_ids(&widget("clock", json!({"status": false})))
+                == ["quotas:claude,codex,antigravity,grok,vibe|false"]
+        );
         assert!(resolve_feed_ids(&widget("nope", json!({}))).is_empty());
     }
 
@@ -179,7 +204,10 @@ mod tests {
             ]}),
         );
         stack.id = "s".into();
-        assert_eq!(resolve_feed_ids(&stack), ["demo"]);
+        assert_eq!(
+            resolve_feed_ids(&stack),
+            ["demo", "quotas:claude,codex,antigravity,grok,vibe|true"]
+        );
         let kids = stack_children(&stack);
         assert_eq!(kids.len(), 3);
         assert_eq!(kids[1].id, "s.1");
@@ -187,7 +215,21 @@ mod tests {
 
     #[test]
     fn templates() {
-        let f = |t: &str, o: Value| fill_template(t, &widget("x", o));
+        let def = WidgetDef {
+            options: vec![crate::template::OptionDef {
+                key: "dflt".into(),
+                default: json!("D"),
+                ..Default::default()
+            }],
+            ..WidgetDef::default()
+        };
+        let f = |t: &str, o: Value| fill_template(t, &widget("x", o), &def);
+        assert_eq!(f("p:{dflt}", json!({})).unwrap(), "p:D");
+        assert_eq!(
+            f("p:{l}", json!({"l": ["a", " ", "b/c"]})).unwrap(),
+            "p:a,b/c"
+        );
+        assert!(f("p:{l}", json!({"l": []})).is_none());
         assert_eq!(
             f("weather:{location}", json!({"location": "Paris"})).unwrap(),
             "weather:Paris"

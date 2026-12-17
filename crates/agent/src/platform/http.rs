@@ -23,12 +23,24 @@ impl HttpClient {
     /// `timeout` bounds the whole request (keep it below the 10 s sample timeout).
     #[allow(deprecated)] // ring provider without post-quantum groups is all we need
     pub fn new(timeout: Duration) -> HttpClient {
+        Self::with_redirects(timeout, 10)
+    }
+
+    /// Like [`HttpClient::new`] but never follows a redirect, for requests that carry a token to
+    /// a server the user named (the token must not travel on to another host).
+    pub fn without_redirects(timeout: Duration) -> HttpClient {
+        Self::with_redirects(timeout, 0)
+    }
+
+    #[allow(deprecated)]
+    fn with_redirects(timeout: Duration, max_redirects: u32) -> HttpClient {
         let tls = ureq::tls::TlsConfig::builder()
             .provider(ureq::tls::TlsProvider::Rustls)
             .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
             .build();
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(timeout))
+            .max_redirects(max_redirects)
             .tls_config(tls)
             .user_agent("rustbox-agent")
             .build()

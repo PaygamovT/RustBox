@@ -458,7 +458,11 @@ fn core_widget_defs() -> Vec<WidgetDef> {
     vec![
         WidgetDef {
             desc: "Big clock and date; optional status line and current weather.".into(),
-            feeds: vec!["weather:{location}".into()],
+            // second feed: provider quota line (group ai-code); `|false` makes it a no-op on the agent
+            feeds: vec![
+                "weather:{location}".into(),
+                "quotas:{providers}|{status}".into(),
+            ],
             ..def(
                 "clock",
                 "Clock",

@@ -208,8 +208,15 @@ enum Command {
     Claim(ClaimRequest),
     Forget,
     Action(ActionRequest),
-    PutData { page: String, widget: String, data: Value },
-    FetchData { page: String, widget: String },
+    PutData {
+        page: String,
+        widget: String,
+        data: Value,
+    },
+    FetchData {
+        page: String,
+        widget: String,
+    },
 }
 
 type Toasts = Arc<Mutex<VecDeque<String>>>;
@@ -311,14 +318,7 @@ fn build(
         link: None,
         toasts: toasts.clone(),
     };
-    (
-        Handle {
-            shared,
-            tx,
-            toasts,
-        },
-        mgr.run(),
-    )
+    (Handle { shared, tx, toasts }, mgr.run())
 }
 
 // ---------------------------------------------------------------------------
@@ -399,8 +399,7 @@ impl Endpoint {
         body: Option<&str>,
     ) -> Result<Vec<u8>, HttpError> {
         let stream = self.connect(t).await?;
-        let req =
-            http::build_request(method, path, &self.host_header(), &Self::headers(key), body);
+        let req = http::build_request(method, path, &self.host_header(), &Self::headers(key), body);
         http::request(stream, &req, t.request).await
     }
 
@@ -751,7 +750,8 @@ impl Manager {
                 rev,
                 data,
             }) => {
-                s.widget_data.insert((page, widget), WidgetData { rev, data });
+                s.widget_data
+                    .insert((page, widget), WidgetData { rev, data });
             }
         });
     }
@@ -814,7 +814,10 @@ impl Manager {
         tokio::spawn(async move {
             let body = serde_json::to_string(&req).unwrap_or_default();
             let fail = |why: String| push_toast(&toasts, format!("{}: {why}", req.action));
-            match ep.call(&t, "POST", "/api/action", Some(&key), Some(&body)).await {
+            match ep
+                .call(&t, "POST", "/api/action", Some(&key), Some(&body))
+                .await
+            {
                 Ok(bytes) => match serde_json::from_slice::<ActionResponse>(&bytes) {
                     Ok(r) if !r.ok => fail(r.error.unwrap_or_else(|| "failed".into())),
                     Ok(_) => {}
@@ -835,9 +838,17 @@ impl Manager {
 
     fn spawn_put(&self, page: String, widget: String, data: Value) {
         self.update(|s| {
-            let rev = s.widget_data.get(&(page.clone(), widget.clone())).map_or(0, |d| d.rev);
-            s.widget_data
-                .insert((page.clone(), widget.clone()), WidgetData { rev, data: data.clone() });
+            let rev = s
+                .widget_data
+                .get(&(page.clone(), widget.clone()))
+                .map_or(0, |d| d.rev);
+            s.widget_data.insert(
+                (page.clone(), widget.clone()),
+                WidgetData {
+                    rev,
+                    data: data.clone(),
+                },
+            );
         });
         let Some((ep, key)) = self.link.clone() else {
             push_toast(&self.toasts, "widget data: not connected".into());

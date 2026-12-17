@@ -14,5 +14,5 @@ pub mod paging;
 pub mod pairform;
 pub mod pairlink;
 pub mod storage;
-pub mod toast;
 pub mod tls;
+pub mod toast;

@@ -32,12 +32,15 @@ pub fn generate(dir: &Path) -> String {
     let mut out = String::new();
     let names = scan_groups(dir);
     for n in &names {
-        let path = dir.join(format!("{n}.rs")).to_string_lossy().replace('\\', "/");
+        let path = dir
+            .join(format!("{n}.rs"))
+            .to_string_lossy()
+            .replace('\\', "/");
         out.push_str(&format!("#[path = {path:?}]\npub mod {n};\n"));
     }
     out.push_str(
         "\n/// Registers every widget group found in `src/widgets/*.rs` (generated).\n\
-         pub fn register_all(reg: &mut super::WidgetRegistry) {\n",
+         pub fn register_all(reg: &mut crate::widgets::WidgetRegistry) {\n",
     );
     for n in &names {
         out.push_str(&format!("    {n}::register(reg);\n"));

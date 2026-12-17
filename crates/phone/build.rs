@@ -46,7 +46,10 @@ fn generate_widget_groups() {
     let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("src/widgets");
     println!("cargo:rerun-if-changed={}", dir.display());
     let src = widgets_scan::generate(&dir);
-    fs_write(&PathBuf::from(env::var("OUT_DIR").unwrap()).join("widget_groups.rs"), &src);
+    fs_write(
+        &PathBuf::from(env::var("OUT_DIR").unwrap()).join("widget_groups.rs"),
+        &src,
+    );
 }
 
 fn fs_write(path: &Path, text: &str) {

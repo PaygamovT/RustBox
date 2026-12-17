@@ -742,7 +742,10 @@ fn merge_feed_ignores_stale_and_duplicates_but_accepts_restarts() {
     assert!(!merge_feed(&mut m, ev(5, 100)), "duplicate");
     assert!(!merge_feed(&mut m, ev(4, 90)), "stale");
     assert!(merge_feed(&mut m, ev(6, 110)));
-    assert!(merge_feed(&mut m, ev(1, 500)), "agent restarted: newer time wins");
+    assert!(
+        merge_feed(&mut m, ev(1, 500)),
+        "agent restarted: newer time wins"
+    );
     assert_eq!(m["f"].rev, 1);
 }
 
@@ -855,11 +858,16 @@ async fn widget_data_round_trip() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     let (m, p, b) = agent.st.bodies.lock().unwrap()[0].clone();
-    assert_eq!((m.as_str(), p.as_str()), ("PUT", "/api/widget-data/home/w1"));
+    assert_eq!(
+        (m.as_str(), p.as_str()),
+        ("PUT", "/api/widget-data/home/w1")
+    );
     assert_eq!(b, r#"{"items":["a","b"]}"#);
     // A failed write reports a toast.
-    *agent.st.action_reply.lock().unwrap() =
-        ("413 Payload Too Large".into(), r#"{"error":"too big"}"#.into());
+    *agent.st.action_reply.lock().unwrap() = (
+        "413 Payload Too Large".into(),
+        r#"{"error":"too big"}"#.into(),
+    );
     h.put_widget_data("home", "w1", serde_json::json!({}));
     assert_eq!(wait_toast(&h).await, "widget data: too big");
 }

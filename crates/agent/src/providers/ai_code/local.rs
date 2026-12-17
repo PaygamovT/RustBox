@@ -28,11 +28,14 @@ pub fn loaded_models(models: &Value) -> Vec<String> {
         .collect()
 }
 
+/// `(requests, input tokens, output tokens, last request ms, tokens/s)` of today.
+type Activity = (i64, i64, i64, Option<i64>, Option<f64>);
+
 struct LlamaSwap;
 
 impl LlamaSwap {
     /// Today's request count, tokens and the newest generation speed from `/api/metrics/activity`.
-    fn activity(&self, ctx: &ProviderCtx, base: &str, start: &str) -> Option<(i64, i64, i64, Option<i64>, Option<f64>)> {
+    fn activity(&self, ctx: &ProviderCtx, base: &str, start: &str) -> Option<Activity> {
         let (mut requests, mut input, mut output) = (0i64, 0i64, 0i64);
         let mut last: Option<i64> = None;
         let mut tps: Option<f64> = None;
@@ -294,7 +297,7 @@ pub fn read_sessions(paths: &Paths, now: i64) -> Value {
     jsonl_files(&paths.claude_dir().join("projects"), 1, "", &mut files, now);
     // only the transcripts directly inside a project folder (sub-agent logs live deeper)
     files.retain(|(_, p)| p.parent().and_then(Path::parent).is_some_and(|g| g.ends_with("projects")));
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
     for (t, p) in files.into_iter().take(MAX_SESSIONS) {
         let Some(tail) = tail_text(&p, 128 * 1024) else { continue };
         let (state, cwd, branch) = claude_state(&tail, now - t);
@@ -309,7 +312,7 @@ pub fn read_sessions(paths: &Paths, now: i64) -> Value {
 
     let mut files = Vec::new();
     jsonl_files(&paths.codex_dir().join("sessions"), 5, "rollout-", &mut files, now);
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
     for (t, p) in files.into_iter().take(MAX_SESSIONS) {
         let Some(tail) = tail_text(&p, 128 * 1024) else { continue };
         let cwd = head_line(&p, 64 * 1024)

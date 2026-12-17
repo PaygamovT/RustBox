@@ -266,7 +266,7 @@ fn newest_rollouts(root: &Path, take: usize) -> Vec<(i64, PathBuf)> {
     }
     let mut v = Vec::new();
     walk(root, 0, &mut v);
-    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v.sort_by_key(|f| std::cmp::Reverse(f.0));
     v.truncate(take);
     v
 }

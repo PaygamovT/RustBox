@@ -62,6 +62,7 @@ fn explain(e: &anyhow::Error, what: &str) -> anyhow::Error {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn pr_json(repo: &str, number: i64, title: &str, author: Option<&str>, draft: bool, review: Option<&str>, ci: Option<&str>, updated: i64) -> Value {
     json!({ "repo": repo, "number": number, "title": title, "author": author,
             "draft": draft, "review": review, "ci": ci, "updated": updated })

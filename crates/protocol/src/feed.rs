@@ -107,7 +107,7 @@ pub fn resolve_feed_ids(widget: &Widget) -> Vec<String> {
     };
     def.feeds
         .iter()
-        .filter_map(|t| fill_template(t, widget, &def))
+        .filter_map(|t| fill_template(t, widget, def))
         .collect()
 }
 

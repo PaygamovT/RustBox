@@ -1,0 +1,15 @@
+//! Platform-independent core of the phone panel: connection manager, layout
+//! engine, paging and widget view models. Nothing in here touches the UI toolkit,
+//! so everything is unit-testable on any host.
+
+pub mod backoff;
+pub mod format;
+pub mod history;
+pub mod http;
+pub mod layout;
+pub mod manager;
+pub mod model;
+pub mod paging;
+pub mod pairlink;
+pub mod storage;
+pub mod tls;

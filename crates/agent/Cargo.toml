@@ -5,9 +5,38 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+anyhow = "1.0.105"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+clap = { version = "4.6.10", features = ["derive"] }
+dirs = "7.0.0"
+futures-util = "0.3.34"
+hex = "0.4.3"
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
+rand = "0.10.5"
+rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "ring", "pem"] }
+rustbox-protocol = { version = "0.1.0", path = "../protocol" }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11.3"
+subtle = "2.6.1"
 tokio = { workspace = true }
-rustbox-protocol = { workspace = true }
 sysinfo = { version = "0.40", default-features = false, features = ["system", "disk", "network"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+tokio-util = "0.7.20"
+tower-service = "0.3.3"
 
 [dev-dependencies]
-serde_json = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+tempfile = "3.27.0"
+
+[lib]
+name = "rustbox_agent"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rustbox-agent"
+path = "src/main.rs"

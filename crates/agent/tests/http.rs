@@ -1,0 +1,355 @@
+mod common;
+
+use common::*;
+use reqwest::StatusCode;
+use rustbox_protocol::{Config, Info, SseEvent, SseParser, State, KEY_HEADER};
+
+#[tokio::test]
+async fn info_and_misc_routes() {
+    let h = Harness::new(false).await;
+    let info: Info = h
+        .http
+        .get(h.local("/api/info"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(info.pc, "TEST-PC");
+    assert_eq!(info.usb_port, h.agent.usb_addr.port());
+    assert_eq!(info.config_rev, 1);
+
+    let t: serde_json::Value = h
+        .http
+        .get(h.local("/api/latency"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(t["t"], 1_700_000_000_000u64);
+    let tpl: Vec<rustbox_protocol::Template> = h
+        .http
+        .get(h.local("/api/templates"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!tpl.is_empty());
+    let w: Vec<rustbox_protocol::WidgetDef> = h
+        .http
+        .get(h.local("/api/widgets"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(!w.is_empty());
+    let root = h.http.get(h.local("/")).send().await.unwrap();
+    assert_eq!(root.status(), StatusCode::OK);
+    assert!(root.text().await.unwrap().contains("RustBox"));
+    h.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn state_returns_304_for_current_ev() {
+    let h = Harness::new(false).await;
+    let r = h.http.get(h.local("/api/state")).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let s: State = r.json().await.unwrap();
+    assert!(s.ev >= 1);
+    assert!(s.t > 0);
+    let r = h
+        .http
+        .get(h.local(&format!("/api/state?ev={}", s.ev)))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::NOT_MODIFIED);
+    let r = h
+        .http
+        .get(h.local(&format!("/api/state?ev={}", s.ev + 100)))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    h.agent.shutdown().await;
+}
+
+async fn read_events(resp: reqwest::Response, want: usize) -> Vec<SseEvent> {
+    let mut resp = resp;
+    let mut p = SseParser::new();
+    let mut out = Vec::new();
+    while out.len() < want {
+        let chunk = tokio::time::timeout(std::time::Duration::from_secs(5), resp.chunk())
+            .await
+            .expect("sse stalled")
+            .unwrap()
+            .expect("stream ended");
+        for raw in p.push(std::str::from_utf8(&chunk).unwrap()) {
+            out.push(raw.parse().unwrap());
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn sse_hello_config_stats_and_config_push() {
+    let h = Harness::new(false).await;
+    let resp = h.http.get(h.local("/api/stream")).send().await.unwrap();
+    assert_eq!(resp.headers()["content-type"], "text/event-stream");
+    let evs = read_events(resp, 3).await;
+    assert!(matches!(&evs[0], SseEvent::Hello(i) if i.pc == "TEST-PC"));
+    assert!(matches!(&evs[1], SseEvent::Config(c) if c.config_rev == 1));
+    assert!(matches!(&evs[2], SseEvent::Stats(s) if s.ev >= 1));
+    h.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn sse_receives_config_and_page_events() {
+    let h = Harness::new(false).await;
+    let mut resp = h.http.get(h.local("/api/stream")).send().await.unwrap();
+    let mut p = SseParser::new();
+    let mut seen = Vec::new();
+    // drain hello/config/stats first
+    while seen.len() < 3 {
+        let c = resp.chunk().await.unwrap().unwrap();
+        seen.extend(p.push(std::str::from_utf8(&c).unwrap()));
+    }
+    let mut cfg: Config = h
+        .http
+        .get(h.local("/api/config"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    cfg.ping_host = "9.9.9.9".into();
+    let r = h
+        .http
+        .put(h.local("/api/config"))
+        .json(&cfg)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    h.agent.send_page("home");
+    let mut got_cfg = false;
+    let mut got_page = false;
+    while !(got_cfg && got_page) {
+        let c = tokio::time::timeout(std::time::Duration::from_secs(5), resp.chunk())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        for raw in p.push(std::str::from_utf8(&c).unwrap()) {
+            match raw.parse().unwrap() {
+                SseEvent::Config(c) => {
+                    assert_eq!(c.config_rev, 2);
+                    assert_eq!(c.ping_host, "9.9.9.9");
+                    got_cfg = true;
+                }
+                SseEvent::Page(pg) => {
+                    assert_eq!(pg.page, "home");
+                    got_page = true;
+                }
+                _ => {}
+            }
+        }
+    }
+    h.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn sampler_runs_only_with_clients() {
+    let h = Harness::new(false).await;
+    sleep_ms(1500).await;
+    assert_eq!(h.stats.calls(), 0, "no sampling without clients");
+
+    let resp = h.http.get(h.local("/api/stream")).send().await.unwrap();
+    let _ = read_events(resp, 3).await; // dropped at end of call: client disconnects
+                                        // (the response is consumed by read_events and dropped on return)
+    sleep_ms(1800).await;
+    assert_eq!(h.agent.sse_clients(), 0);
+    let settled = h.stats.calls();
+    assert!(settled >= 1);
+    sleep_ms(2500).await;
+    assert_eq!(
+        h.stats.calls(),
+        settled,
+        "sampler paused after last client left"
+    );
+
+    // and it resumes at ~1 Hz with a client
+    let resp = h.http.get(h.local("/api/stream")).send().await.unwrap();
+    let _ = read_events(resp, 3).await;
+    h.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn usb_listener_requires_key() {
+    let h = Harness::new(false).await;
+    let r = h.http.get(h.usb("/api/info")).send().await.unwrap();
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+    let r = h
+        .http
+        .get(h.usb("/api/info"))
+        .header(KEY_HEADER, "00".repeat(32))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+
+    // USB handshake: no key needed, mints one.
+    let key = h.usb_key().await;
+    assert_eq!(key.len(), 64);
+    let r = h
+        .http
+        .get(h.usb("/api/info"))
+        .header(KEY_HEADER, &key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let r = h
+        .http
+        .get(h.usb("/api/stream"))
+        .header(KEY_HEADER, &key)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+
+    // local-only routes: 403 even with a key
+    for (m, p) in [
+        ("PUT", "/api/config"),
+        ("POST", "/api/pair/start"),
+        ("GET", "/api/pair/status"),
+        ("GET", "/"),
+    ] {
+        let r = h
+            .http
+            .request(m.parse().unwrap(), h.usb(p))
+            .header(KEY_HEADER, &key)
+            .json(&Config::default())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN, "{m} {p}");
+    }
+    // the key survives a restart (only its hash is on disk)
+    let raw = std::fs::read_to_string(h.dir.path().join("agent.json")).unwrap();
+    assert!(!raw.contains(&key));
+    h.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn config_put_validation_and_persistence() {
+    let h = Harness::new(false).await;
+    let key = h.usb_key().await;
+    let mut cfg: Config = h
+        .http
+        .get(h.local("/api/config"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    // invalid: widget outside the grid
+    let mut bad = cfg.clone();
+    bad.pages[0].widgets[0].x = 99;
+    let r = h
+        .http
+        .put(h.local("/api/config"))
+        .json(&bad)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+    let body: serde_json::Value = r.json().await.unwrap();
+    assert!(body["error"].as_str().unwrap().contains("grid"));
+    // malformed JSON
+    let r = h
+        .http
+        .put(h.local("/api/config"))
+        .body("{nope")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+
+    // valid, from USB: forbidden
+    let r = h
+        .http
+        .put(h.usb("/api/config"))
+        .header(KEY_HEADER, &key)
+        .json(&cfg)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+
+    cfg.ping_host = "8.8.8.8".into();
+    cfg.config_rev = 777; // ignored: the agent owns the revision
+    let r = h
+        .http
+        .put(h.local("/api/config"))
+        .json(&cfg)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let stored: Config = r.json().await.unwrap();
+    assert_eq!(stored.config_rev, 2);
+    let info: Info = h
+        .http
+        .get(h.local("/api/info"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(info.config_rev, 2);
+    let on_disk: Config =
+        serde_json::from_slice(&std::fs::read(h.dir.path().join("config.json")).unwrap()).unwrap();
+    assert_eq!(on_disk, stored);
+    h.agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn config_survives_restart() {
+    let h = Harness::new(false).await;
+    let mut cfg = h.agent.config();
+    cfg.ping_host = "example.org".into();
+    h.http
+        .put(h.local("/api/config"))
+        .json(&cfg)
+        .send()
+        .await
+        .unwrap();
+    let dir = h.dir.path().to_path_buf();
+    let fp = h.agent.fingerprint.clone();
+    h.agent.shutdown().await;
+
+    let mut o = rustbox_agent::server::AgentOptions::new(&dir);
+    o.local_port = 0;
+    o.usb_port = 0;
+    let a = rustbox_agent::server::start(
+        o,
+        std::sync::Arc::new(rustbox_agent::server::FakeStats::new()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(a.config().ping_host, "example.org");
+    assert_eq!(a.fingerprint, fp, "certificate is persisted");
+    a.shutdown().await;
+}

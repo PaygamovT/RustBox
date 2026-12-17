@@ -291,7 +291,7 @@ impl Endpoint {
             .map_err(|_| HttpError::Timeout)?
     }
 
-    fn headers<'a>(key: Option<&'a str>) -> Vec<(&'static str, &'a str)> {
+    fn headers(key: Option<&str>) -> Vec<(&'static str, &str)> {
         key.map(|k| vec![(KEY_HEADER, k)]).unwrap_or_default()
     }
 

@@ -216,9 +216,11 @@ mod tests {
 
     #[test]
     fn explicit_port() {
-        let mut f = PairForm::default();
-        f.host = "10.0.0.2:9000".into();
-        f.code = "123456".into();
+        let mut f = PairForm {
+            host: "10.0.0.2:9000".into(),
+            code: "123456".into(),
+            ..PairForm::default()
+        };
         assert_eq!(f.request().unwrap().port, 9000);
         f.host = "10.0.0.2:".into();
         assert!(!f.can_submit());

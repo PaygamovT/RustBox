@@ -4,13 +4,14 @@ use rustbox_protocol::{builtin_templates, Config, Cpu, Disk, Net, NetIface, Ping
 
 /// Config with the first three built-in templates as pages.
 pub fn demo_config() -> Config {
-    let mut cfg = Config::default();
-    cfg.pages = builtin_templates()
-        .iter()
-        .take(3)
-        .map(|t| t.to_page(&t.id))
-        .collect();
-    cfg
+    Config {
+        pages: builtin_templates()
+            .iter()
+            .take(3)
+            .map(|t| t.to_page(&t.id))
+            .collect(),
+        ..Config::default()
+    }
 }
 
 /// A smoothly varying state at time `t` seconds; `ev` increments once per second.

@@ -341,7 +341,7 @@ const CLOCK_PROVIDERS: [&str; 13] = [
 ];
 
 fn core_widget_defs() -> Vec<WidgetDef> {
-    use OptionKind::Bool;
+    use OptionKind::{Bool, Enum, Multi};
     vec![
         WidgetDef {
             desc: "Big clock and date; optional status line and current weather.".into(),

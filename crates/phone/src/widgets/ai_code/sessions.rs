@@ -44,12 +44,10 @@ impl WidgetImpl for Sessions {
             return;
         }
         let (work, wait, idle) = counts(list);
-        let head = format!("{work} working · {wait} waiting · {idle} idle");
-        cx.fonts.draw_aligned(&head, r.x, r.y + 12.0, r.w, 12.0, Align::Left, Weight::Bold, cx.muted());
         let body = Rect::new(r.x, r.y + 20.0, r.w, r.h - 20.0);
         let now = unix_ms();
         let grid = w.opt_str("layout").unwrap_or("grid") != "list";
-        if grid {
+        let shown = if grid {
             let min_w = 150.0;
             let cols = ((body.w / min_w) as usize).clamp(1, 4);
             let gap = 6.0;
@@ -61,6 +59,7 @@ impl WidgetImpl for Sessions {
                 let cr = Rect::new(body.x + c as f32 * (cw + gap), body.y + rw as f32 * (ch + gap), cw, ch);
                 draw_tile(cx, cr, s, now);
             }
+            (cols * rows).min(list.len())
         } else {
             let rh = 30.0;
             for (i, s) in list.iter().enumerate() {
@@ -70,7 +69,13 @@ impl WidgetImpl for Sessions {
                 }
                 draw_row(cx, Rect::new(body.x, y, body.w, rh), s, now);
             }
+            ((body.h / rh) as usize).min(list.len())
+        };
+        let mut head = format!("{work} working · {wait} waiting · {idle} idle");
+        if shown < list.len() {
+            head.push_str(&format!("  (+{} more)", list.len() - shown));
         }
+        cx.fonts.draw_aligned(&head, r.x, r.y + 12.0, r.w, 12.0, Align::Left, Weight::Bold, cx.muted());
     }
 }
 

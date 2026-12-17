@@ -7,7 +7,7 @@
 //! | `ai-sessions` | 3 s | `{sessions: [{agent, id, title, branch, state: working\|waiting\|idle, updated}]}` |
 //! | `github:<secret>\|<notes>` | 3 min | `{user, notifications, review_requests: [Pr], my_prs: [Pr], notes: [Note]}` |
 //! | `gitea:<host>\|<secret>\|<notes>` | 3 min | same shape as `github` |
-//! | `stars:<repos csv>\|<secret>` | 10 min | `{repos: [{repo, stars, day, week, error}]}` (`day`/`week` = change, null without history) |
+//! | `stars:<repos csv>` | 10 min | `{repos: [{repo, stars, day, week, error}]}` (`day`/`week` = change, null without history) |
 //! | `llama-swap:<url>` | 5 s | `{connected, error, version, loaded, gen_tps, today_requests, today_input, today_output, last_request}` |
 //! | `hermes-office` | 5 s | `{online, agents: [{name, status, last_active}], boards: [{slug, name, icon}]}` |
 //!

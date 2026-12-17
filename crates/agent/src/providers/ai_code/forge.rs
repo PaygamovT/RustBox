@@ -1,4 +1,4 @@
-//! Feeds `github:<secret>|<notes>`, `gitea:<host>|<secret>|<notes>` and `stars:<repos>|<secret>`.
+//! Feeds `github:<secret>|<notes>`, `gitea:<host>|<secret>|<notes>` and `stars:<repos>`.
 //!
 //! Everything is read only. The token is the value of the named secret; it is sent in a header to
 //! `api.github.com` (GitHub) or to the Gitea host the user named (no redirects are followed, and
@@ -385,13 +385,14 @@ impl Provider for Stars {
         Duration::from_secs(600)
     }
     fn sample(&self, ctx: &ProviderCtx, param: Option<&str>) -> Result<Value> {
-        let (list, secret) = param.unwrap_or("").split_once('|').unwrap_or((param.unwrap_or(""), ""));
+        // an optional token (the secret `github_token`) only raises the rate limit
+        let list = param.unwrap_or("");
+        let secret = "github_token";
         let repos: Vec<&str> = list.split(',').map(str::trim).filter(|r| !r.is_empty()).take(MAX_STAR_REPOS).collect();
         if repos.is_empty() {
             bail!("Add at least one repository (owner/name)");
         }
-        // an optional token only raises the rate limit; a missing secret means anonymous
-        let auth = (!secret.is_empty()).then(|| ctx.secrets.get(secret)).flatten().map(|t| format!("Bearer {}", t.trim()));
+        let auth = ctx.secrets.get(secret).map(|t| format!("Bearer {}", t.trim()));
         let mut headers = vec![("Accept", "application/vnd.github+json")];
         if let Some(a) = &auth {
             headers.push(("Authorization", a.as_str()));
@@ -633,13 +634,13 @@ mod tests {
         let s = Stars { ep: Endpoints { github: url }, file: Mutex::new(()) };
         let secrets = Arc::new(MemSecretStore::new());
         let day1 = 1_777_000_000_000u64;
-        let d = s.sample(&ctx(dir.path(), secrets.clone(), day1), Some("o/r,o/missing,../x|")).unwrap();
+        let d = s.sample(&ctx(dir.path(), secrets.clone(), day1), Some("o/r,o/missing,../x")).unwrap();
         assert_eq!(d["repos"][0]["stars"], 50);
         assert!(d["repos"][0]["day"].is_null());
         assert_eq!(d["repos"][1]["error"], "repository not found");
         assert_eq!(d["repos"][2]["error"], "not owner/name");
         counts.store(57, std::sync::atomic::Ordering::SeqCst);
-        let d = s.sample(&ctx(dir.path(), secrets, day1 + 86_400_000), Some("o/r|")).unwrap();
+        let d = s.sample(&ctx(dir.path(), secrets, day1 + 86_400_000), Some("o/r")).unwrap();
         assert_eq!(d["repos"][0]["stars"], 57);
         assert_eq!(d["repos"][0]["day"], 7);
         assert_eq!(d["repos"][0]["week"], 7);

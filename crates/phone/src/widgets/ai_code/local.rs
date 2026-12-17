@@ -48,10 +48,13 @@ impl WidgetImpl for LlamaSwap {
             y += 24.0;
         }
         let stats_h = 4.0 * 20.0 + 6.0;
-        for m in loaded.iter() {
-            if y + 22.0 > r.bottom() - stats_h {
-                break;
-            }
+        let fit = (((r.bottom() - stats_h - y) / 24.0).floor().max(0.0)) as usize;
+        if !loaded.is_empty() && fit < loaded.len() {
+            // no room for one row per model: a single line with all names
+            cx.fonts.draw_aligned(&loaded.join(", "), r.x, y + 16.0, r.w, 12.0, Align::Left, Weight::Regular, cx.fg());
+            y += 24.0;
+        }
+        for m in loaded.iter().take(if fit >= loaded.len() { loaded.len() } else { 0 }) {
             let pill = Rect::new(r.x, y, r.w, 20.0);
             rounded_rect(pill, 10.0, tile_bg(cx));
             circle(pill.x + 10.0, pill.y + 10.0, 3.5, color(GOOD));
@@ -61,8 +64,8 @@ impl WidgetImpl for LlamaSwap {
         let now = unix_ms();
         let num = |k: &str| d[k].as_f64().map(fmt_count);
         let rows = [
-            ("Requests today", num("today_requests")),
-            ("Tokens in / out", d["today_input"].as_f64().zip(d["today_output"].as_f64()).map(|(i, o)| format!("{} / {}", fmt_count(i), fmt_count(o)))),
+            ("Requests", num("today_requests")),
+            ("Tokens in/out", d["today_input"].as_f64().zip(d["today_output"].as_f64()).map(|(i, o)| format!("{} / {}", fmt_count(i), fmt_count(o)))),
             ("Speed", d["gen_tps"].as_f64().map(|t| format!("{t:.1} tok/s"))),
             ("Last request", d["last_request"].as_i64().map(|t| format!("{} ago", fmt_ago(now, t)))),
         ];
@@ -112,7 +115,13 @@ impl WidgetImpl for Hermes {
         let online = d["online"].as_bool().unwrap_or(false);
         circle(r.x + 5.0, r.y + 9.0, 4.5, if online { color(GOOD) } else { color(WARN) });
         cx.fonts.draw("Hermes", r.x + 16.0, r.y + 14.0, 15.0, Weight::Bold, cx.fg());
-        cx.fonts.draw_aligned(if online { "gateway online" } else { "gateway offline" }, r.x, r.y + 13.0, r.w, 11.0, Align::Right, Weight::Regular, cx.muted());
+        let status = match (online, r.w > 230.0) {
+            (true, true) => "gateway online",
+            (false, true) => "gateway offline",
+            (true, false) => "online",
+            (false, false) => "offline",
+        };
+        cx.fonts.draw_aligned(status, r.x, r.y + 13.0, r.w, 11.0, Align::Right, Weight::Regular, cx.muted());
         let body = Rect::new(r.x, r.y + 24.0, r.w, r.h - 24.0);
         let show = w.opt_str("show").unwrap_or("both");
         let agents = d["agents"].as_array().map(|a| a.as_slice()).unwrap_or_default();

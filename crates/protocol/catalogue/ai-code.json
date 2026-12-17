@@ -343,7 +343,7 @@
   "name": "GitHub stars",
   "category": "AI & code",
   "icon": "⭐",
-  "desc": "The star counts of the public GitHub repositories you list, with the change since yesterday and over the last week.",
+  "desc": "The star counts of the public GitHub repositories you list, with the change since yesterday and over the last week. A secret named github_token, when stored, raises the rate limit.",
   "w": 4,
   "h": 3,
   "min_w": 2,
@@ -362,17 +362,10 @@
     "label": "Show the changes",
     "kind": "bool",
     "default": true
-   },
-   {
-    "key": "token",
-    "label": "Access token (optional)",
-    "kind": "secret",
-    "default": "github_token",
-    "help": "Optional secret name; without it GitHub allows 60 requests an hour."
    }
   ],
   "feeds": [
-   "stars:{repos}|{token}"
+   "stars:{repos}"
   ],
   "actions": []
  },

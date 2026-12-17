@@ -149,7 +149,7 @@ fn draw_card(cx: &DrawCtx, r: Rect, c: &Value, session: Option<&Value>, now: i64
     }
     let reserve = 14.0 * (usize::from(c["extra"].is_string()) + usize::from(err.is_some()) + usize::from(session.is_some_and(Value::is_object))) as f32;
     let avail = (p.bottom() - y - reserve).max(10.0);
-    let row_h = (avail / limits.len() as f32).clamp(22.0, 56.0);
+    let row_h = (avail / limits.len() as f32).clamp(30.0, 56.0);
     let detailed = row_h >= 40.0;
     for l in limits {
         if y + row_h > p.bottom() - reserve + 1.0 {

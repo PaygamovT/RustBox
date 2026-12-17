@@ -783,7 +783,7 @@ async fn wait_toast(h: &Handle) -> String {
         if let Some(t) = h.take_toasts().into_iter().next() {
             return t;
         }
-        // Refused connections on Windows take ~2 s each before commands are served.
+        // Generous: connect attempts to a dead port can take seconds on some hosts.
         assert!(start.elapsed() < Duration::from_secs(15), "no toast");
         tokio::time::sleep(Duration::from_millis(5)).await;
     }

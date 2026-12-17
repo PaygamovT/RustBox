@@ -146,11 +146,11 @@ pub fn clip_begin(r: Rect) -> bool {
     if x1 <= x0 || y1 <= y0 {
         return false;
     }
-    // GL scissor origin is the bottom-left corner.
+    // macroquad flips y itself: the rectangle is given from the top-left corner.
     let gl = unsafe { get_internal_gl() };
     gl.quad_gl.scissor(Some((
         x0 as i32,
-        (sh - y1) as i32,
+        y0 as i32,
         (x1 - x0) as i32,
         (y1 - y0) as i32,
     )));

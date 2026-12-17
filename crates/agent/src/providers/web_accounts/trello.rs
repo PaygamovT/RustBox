@@ -118,7 +118,9 @@ fn system_open(url: &str) -> Result<()> {
 }
 
 pub fn register(reg: &mut Registry) {
-    register_with(reg, "https://api.trello.com/1", Arc::new(system_open));
+    // `RUSTBOX_TRELLO_API` points the widget at a stand-in server (local testing only).
+    let base = std::env::var("RUSTBOX_TRELLO_API").unwrap_or_else(|_| "https://api.trello.com/1".into());
+    register_with(reg, &base, Arc::new(system_open));
 }
 
 fn register_with(reg: &mut Registry, base: &str, opener: Opener) {

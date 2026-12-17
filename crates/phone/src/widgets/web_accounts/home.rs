@@ -264,7 +264,6 @@ impl WidgetImpl for Mqtt {
         let r = cx.inner(rect);
         let connected = d["connected"].as_bool().unwrap_or(false);
         let mut y = r.y + title_row(cx, r, &title_of(w, "MQTT").to_uppercase(), if connected { "connected" } else { "offline" });
-        circle(r.right() - 4.0, r.y + 6.0, 3.5, if connected { good() } else { bad() });
         if let Some(e) = d["error"].as_str().filter(|_| !connected) {
             cx.fonts.draw_aligned(e, r.x, y + 12.0, r.w, 11.0, Align::Left, Weight::Regular, bad());
             y += 18.0;

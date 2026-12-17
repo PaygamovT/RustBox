@@ -265,6 +265,7 @@ mod tests {
 
     /// Fake broker: accepts any CONNECT, pushes two retained messages after SUBSCRIBE and records
     /// the PUBLISH packets it receives.
+    #[allow(clippy::type_complexity)]
     fn broker() -> (u16, Arc<Mutex<Vec<(String, String)>>>, Arc<Mutex<Vec<String>>>) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = l.local_addr().unwrap().port();

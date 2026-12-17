@@ -50,6 +50,9 @@ impl WidgetImpl for Printer {
         let r = cx.inner(rect);
         let name = w.opt_str("printer").map(str::trim).filter(|s| !s.is_empty()).unwrap_or(self.brand);
         let (label, active) = state_label(str_of(d, "state"));
+        let temps = if w.opt_bool("temps", true) { d["temps"].as_array().cloned().unwrap_or_default() } else { Vec::new() };
+        // the temperatures sit at the bottom; the other rows only use what is left above them
+        let limit = r.bottom() - if temps.is_empty() { 0.0 } else { 30.0 };
         let mut y = r.y + title_row(cx, r, &name.to_uppercase(), "");
         let dot = match label.as_str() {
             "Error" => bad(),
@@ -67,11 +70,11 @@ impl WidgetImpl for Printer {
         } else {
             y += 22.0;
         }
-        if w.opt_bool("file", true) && !str_of(d, "file").is_empty() {
+        if w.opt_bool("file", true) && !str_of(d, "file").is_empty() && y + 14.0 <= limit {
             cx.fonts.draw_aligned(str_of(d, "file"), r.x, y + 11.0, r.w, 12.0, Align::Left, Weight::Regular, cx.muted());
             y += 17.0;
         }
-        if active {
+        if active && y + 14.0 <= limit {
             if let Some(rem) = d["remaining_s"].as_f64() {
                 let fin = clock_after(w.now, rem);
                 cx.fonts.draw_aligned(&format!("{} left · done {fin}", left(rem)), r.x, y + 12.0, r.w, 12.0, Align::Left, Weight::Regular, cx.fg());
@@ -79,21 +82,17 @@ impl WidgetImpl for Printer {
             }
         }
         if let (Some(l), Some(t)) = (d["layer"].as_u64(), d["total_layers"].as_u64()) {
-            if t > 0 {
+            if t > 0 && y + 14.0 <= limit {
                 cx.fonts.draw_aligned(&format!("Layer {l}/{t}"), r.x, y + 12.0, r.w, 12.0, Align::Left, Weight::Regular, cx.muted());
-                y += 17.0;
             }
         }
-        if w.opt_bool("temps", true) {
-            let temps = d["temps"].as_array().cloned().unwrap_or_default();
-            if !temps.is_empty() && y + 26.0 <= r.bottom() + 1.0 {
-                let n = temps.len().min(4);
-                let cw = r.w / n as f32;
-                for (i, t) in temps.iter().take(n).enumerate() {
-                    let x = r.x + cw * i as f32;
-                    cx.fonts.draw_aligned(str_of(t, "label"), x, r.bottom() - 15.0, cw - 4.0, 10.0, Align::Left, Weight::Regular, cx.muted());
-                    cx.fonts.draw_aligned(&temp_text(t), x, r.bottom(), cw - 4.0, 13.0, Align::Left, Weight::Bold, cx.fg());
-                }
+        if !temps.is_empty() {
+            let n = temps.len().min(4);
+            let cw = r.w / n as f32;
+            for (i, t) in temps.iter().take(n).enumerate() {
+                let x = r.x + cw * i as f32;
+                cx.fonts.draw_aligned(str_of(t, "label"), x, r.bottom() - 15.0, cw - 4.0, 10.0, Align::Left, Weight::Regular, cx.muted());
+                cx.fonts.draw_fit(&temp_text(t), x, r.bottom(), 13.0, cw - 4.0, 0.0, Weight::Bold, cx.fg());
             }
         }
     }

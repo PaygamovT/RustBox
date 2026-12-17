@@ -103,7 +103,9 @@ impl Provider for Slack {
 }
 
 pub fn register(reg: &mut Registry) {
-    register_with(reg, "https://slack.com/api");
+    // `RUSTBOX_SLACK_API` points the widget at a stand-in server (local testing only).
+    let base = std::env::var("RUSTBOX_SLACK_API").unwrap_or_else(|_| "https://slack.com/api".into());
+    register_with(reg, &base);
 }
 
 pub fn register_with(reg: &mut Registry, base: &str) {

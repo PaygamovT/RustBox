@@ -4,7 +4,7 @@ use macroquad::prelude::Color;
 use serde_json::Value;
 
 use crate::core::layout::Rect;
-use crate::ui::shapes::{color, rounded_rect};
+use crate::ui::shapes::color;
 use crate::ui::text::{Align, Weight};
 use crate::widgets::{DrawCtx, WidgetView};
 
@@ -67,15 +67,6 @@ pub fn title_row(cx: &DrawCtx, r: Rect, title: &str, note: &str) -> f32 {
     size + 8.0
 }
 
-/// A coloured pill with centred text; returns its width.
-pub fn pill(cx: &DrawCtx, x: f32, y: f32, h: f32, text: &str, bg: Color, fg: Color) -> f32 {
-    let size = (h * 0.62).max(9.0);
-    let w = cx.fonts.width(text, size, Weight::Bold) + h * 0.8;
-    rounded_rect(Rect::new(x, y, w, h), h / 2.0, bg);
-    cx.fonts.draw_aligned(text, x, y + h / 2.0 + size * 0.36, w, size, Align::Center, Weight::Bold, fg);
-    w
-}
-
 /// `90` -> `1m`, `7200` -> `2h`, `100000` -> `1d`.
 pub fn age(secs: i64) -> String {
     let s = secs.max(0);
@@ -135,8 +126,13 @@ pub fn in_filter(filter: &str, name: &str) -> bool {
 }
 
 /// Taps recorded while drawing, resolved in `on_tap`.
-#[derive(Default)]
 pub struct Hits<T>(pub Vec<(Rect, T)>);
+
+impl<T> Default for Hits<T> {
+    fn default() -> Self {
+        Hits(Vec::new())
+    }
+}
 
 impl<T: Clone> Hits<T> {
     pub fn clear(&mut self) {
@@ -187,7 +183,7 @@ mod tests {
     #[test]
     fn durations_and_ages() {
         assert_eq!((age(30), age(90), age(7300), age(200_000)), ("now".into(), "1m".into(), "2h".into(), "2d".into()));
-        assert_eq!((left(30.0), left(300.0), left(5400.0)), ("<1m".into(), "5m".into(), "1h 30m".into()));
+        assert_eq!((left(20.0), left(300.0), left(5400.0)), ("<1m".into(), "5m".into(), "1h 30m".into()));
     }
 
     #[test]

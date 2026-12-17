@@ -526,6 +526,7 @@ impl Manager {
         let t = self.cfg.timings.clone();
         let mut backoff = Backoff::new(t.backoff_base, t.backoff_max);
         while self.alive {
+            self.drain_commands().await;
             let mut creds = self.load_creds();
             if creds.is_none() {
                 creds = self.fetch_usb_pair().await;
@@ -563,6 +564,7 @@ impl Manager {
             if let Some(c) = self.storage.load() {
                 self.poll_once(&c).await;
             }
+            self.drain_commands().await;
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 break;
@@ -752,6 +754,20 @@ impl Manager {
                 s.widget_data.insert((page, widget), WidgetData { rev, data });
             }
         });
+    }
+
+    /// Serve queued commands without waiting (connect attempts can take seconds).
+    async fn drain_commands(&mut self) {
+        loop {
+            match self.rx.try_recv() {
+                Ok(cmd) => self.on_command(Some(cmd)).await,
+                Err(mpsc::error::TryRecvError::Empty) => return,
+                Err(mpsc::error::TryRecvError::Disconnected) => {
+                    self.alive = false;
+                    return;
+                }
+            }
+        }
     }
 
     async fn sleep_or_command(&mut self, d: Duration) {

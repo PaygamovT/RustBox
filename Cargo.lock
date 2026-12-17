@@ -1634,6 +1634,7 @@ dependencies = [
  "hex",
  "hyper",
  "hyper-util",
+ "image",
  "qrcode",
  "rand",
  "rcgen 0.14.12",

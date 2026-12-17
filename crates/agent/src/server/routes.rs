@@ -66,6 +66,7 @@ pub fn router_with(hub: Arc<Hub>, kind: Kind, extra: Option<Router>) -> Router {
             get(get_widget_data).put(put_widget_data),
         )
         .route("/api/secrets", get(get_secrets).put(put_secrets))
+        .route("/api/push/{key}", post(post_push))
         .route("/api/pair", get(pair_usb))
         .route("/api/pair/start", post(pair_start))
         .route("/api/pair/cancel", post(pair_cancel))
@@ -502,6 +503,24 @@ async fn get_secrets(AxState(h): AxState<Arc<Hub>>) -> Json<SecretsList> {
     Json(SecretsList {
         keys: h.ctx.secrets.names(),
     })
+}
+
+/// `POST /api/push/<key>[?ttl=secs]`: the value of a `push` widget (JSON body, or plain text).
+async fn post_push(
+    AxState(h): AxState<Arc<Hub>>,
+    Path(key): Path<String>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    body: Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let ttl = q.get("ttl").and_then(|t| t.parse::<u64>().ok());
+    crate::providers::web_public::push::set(
+        &key,
+        crate::providers::web_public::push::parse_body(&body),
+        ttl,
+        h.clock.now_ms(),
+    )
+    .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, e.to_string()))?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn put_secrets(

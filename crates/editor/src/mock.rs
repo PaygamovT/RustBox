@@ -26,7 +26,7 @@ use futures_util::{stream, Stream, StreamExt};
 use rustbox_protocol::{
     active_feed_ids, builtin_templates, builtin_widget_defs, check_string, split_feed_id,
     widget_def, ActionRequest, ActionResponse, Config, Cpu, Disk, FeedEvent, FeedInfo, Info, Net,
-    NetIface, PairStart, Ping, Ram, SecretPut, SecretsList, State, WidgetDataEvent,
+    NetIface, PairStart, Ping, Ram, SecretPut, SecretsList, State, WidgetDataEvent, WidgetDef,
 };
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
@@ -160,6 +160,7 @@ struct Inner {
     feeds: Mutex<HashMap<String, FeedEvent>>,
     secrets: Mutex<BTreeMap<String, String>>,
     wdata: Mutex<HashMap<(String, String), (u64, Value)>>,
+    extra_defs: Vec<WidgetDef>,
 }
 
 /// Shared handle to the mock agent state.
@@ -174,6 +175,12 @@ impl Default for Mock {
 
 impl Mock {
     pub fn new(config: Config) -> Self {
+        Self::with_extra_defs(config, Vec::new())
+    }
+
+    /// Like [`Mock::new`], with extra catalogue entries served by `/api/widgets` (UI testing only:
+    /// `PUT /api/config` still validates against the protocol catalogue).
+    pub fn with_extra_defs(config: Config, extra_defs: Vec<WidgetDef>) -> Self {
         let (cfg_tx, _) = broadcast::channel(16);
         let (ev_tx, _) = broadcast::channel(64);
         Mock(Arc::new(Inner {
@@ -187,6 +194,7 @@ impl Mock {
             feeds: Mutex::new(HashMap::new()),
             secrets: Mutex::new(BTreeMap::new()),
             wdata: Mutex::new(HashMap::new()),
+            extra_defs,
         }))
     }
 
@@ -301,8 +309,10 @@ async fn get_templates() -> Json<Vec<rustbox_protocol::Template>> {
     Json(builtin_templates())
 }
 
-async fn get_widgets() -> Json<Vec<rustbox_protocol::WidgetDef>> {
-    Json(builtin_widget_defs())
+async fn get_widgets(AxState(m): AxState<Mock>) -> Json<Vec<WidgetDef>> {
+    let mut defs = builtin_widget_defs();
+    defs.extend(m.0.extra_defs.iter().cloned());
+    Json(defs)
 }
 
 async fn get_state(AxState(m): AxState<Mock>) -> Json<State> {

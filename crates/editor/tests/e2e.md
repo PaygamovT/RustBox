@@ -27,3 +27,34 @@ Start: `cargo run -p rustbox-editor --bin editor_dev` then open <http://127.0.0.
     dialog shows "Phone paired successfully". Close during countdown posts `/api/pair/cancel`.
 11. Reload with unsaved changes -> browser "Leave site?" prompt.
 12. Kill editor_dev -> chip turns to "Reconnecting..." / "Stream stalled"; restart -> recovers by itself.
+
+## Protocol v2 additions (wave 0)
+
+Start `EDITOR_DEV_KINDS=1 cargo run -p rustbox-editor --bin editor_dev` and open
+<http://127.0.0.1:8765/?dev=1> (the `?dev=1` flag shows `hidden` widgets such as `demo-counter`;
+`EDITOR_DEV_KINDS=1` adds a dev-only `kinds-demo` widget with one option of every kind; it can be
+edited but not saved, the protocol catalogue does not know it).
+
+13. Palette: widgets are grouped under the catalogue categories (Time, Computer, Layout, ...), each with icon,
+    name and description. Without `?dev=1` the Layout/demo-counter entry is absent. Typing in the search box
+    filters by name/type/description ("gau" -> only Gauge, "zzz" -> "No widget matches.").
+14. Min size: add `kinds-demo` (min 2x2) to a blank page; typing W=1 gives a toast and restores the value,
+    dragging the corner never shrinks it below 2x2, arrow keys with Shift likewise.
+15. Option kinds (`kinds-demo`): enum/bool/multi/number/text/color/url/time render the right controls;
+    `mode=custom` reveals "Custom text" (`when`), `simple` hides it; number 50 shows "expected a number <= 10",
+    empty shows "expected a number" (value not applied); list rows can be added, moved and removed; the `page`
+    dropdown lists current pages; labels and help text come from the definition.
+16. Secrets: in "API token" pick "New secret...", enter name + value, Save secret -> the dropdown now selects the
+    name, the password field is cleared, the value appears nowhere in the DOM or in `GET /api/secrets`
+    (names only). Delete (click twice) removes it and clears the option.
+17. demo-counter: on a blank page add "Demo counter" -> preview says it waits for feed "demo" and the panel
+    footer shows `demo waiting - save the config to start this feed`. Save: the preview counter shows `0` with
+    a rising `rev`, the footer says `ok`. "Test action: demo.bump" prints `{"ok": true, "data": {"n": 1}}` and the
+    preview number follows at once. Reload: the page and widget persist.
+18. Widget data: for widgets without options (or with `?dev=1`) a collapsed "Widget data (JSON)" box loads
+    `GET /api/widget-data/<page>/<widget>`; invalid JSON is rejected inline; a PUT from elsewhere (curl) updates the
+    box through the `widget_data` SSE event unless it has unsaved edits.
+19. Add page dialog lists every template with its widget types as chips ("Gauge x3", ...).
+20. New preview module: drop `assets/widgets/<group>.js` calling `registerPreview(type, fn)`, rebuild;
+    it appears in `/editor/widgets/index.json` and renders; widgets with no preview show a neutral placeholder.
+

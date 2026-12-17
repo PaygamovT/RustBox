@@ -1,0 +1,20 @@
+[
+  { "type": "kinds-demo", "name": "Option kinds demo", "category": "Layout", "icon": "🧪", "hidden": true,
+    "desc": "Dev-only widget that exercises every option kind (mock agent with EDITOR_DEV_KINDS=1; cannot be saved: the protocol catalogue does not know it).",
+    "w": 3, "h": 2, "min_w": 2, "min_h": 2,
+    "options": [
+      { "key": "mode", "label": "Mode", "kind": "enum", "values": ["simple", "custom"], "default": "simple", "help": "Choose custom to reveal the next row." },
+      { "key": "custom_text", "label": "Custom text", "kind": "string", "default": "", "when": { "key": "mode", "eq": "custom" } },
+      { "key": "flag", "kind": "bool", "default": true },
+      { "key": "tags", "kind": "multi", "values": ["a", "b", "c"], "default": ["a"] },
+      { "key": "size", "kind": "number", "min": 1, "max": 10, "step": 1, "default": 5, "help": "1 to 10" },
+      { "key": "notes", "kind": "text", "default": "" },
+      { "key": "tint", "kind": "color", "default": "#4da3ff" },
+      { "key": "token", "label": "API token", "kind": "secret", "default": "", "help": "Name of a secret; the value stays on the PC." },
+      { "key": "link", "kind": "url", "default": "" },
+      { "key": "items", "kind": "list", "default": ["one", "two"] },
+      { "key": "at", "label": "Alarm", "kind": "time", "default": "07:30" },
+      { "key": "target", "kind": "page", "default": "" }
+    ],
+    "feeds": [], "actions": [] }
+]

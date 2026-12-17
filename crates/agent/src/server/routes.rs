@@ -383,7 +383,20 @@ async fn post_action(AxState(h): AxState<Arc<Hub>>, headers: HeaderMap, body: By
             format!("unknown page '{}'", req.page),
         );
     };
-    let Some(widget) = page.widgets.iter().find(|w| w.id == req.widget) else {
+    // a `stack` forwards its children's actions as `<stack id>.<index>`
+    let found = page
+        .widgets
+        .iter()
+        .find(|w| w.id == req.widget)
+        .cloned()
+        .or_else(|| {
+            page.widgets
+                .iter()
+                .filter(|w| w.kind == "stack")
+                .flat_map(rustbox_protocol::stack_children)
+                .find(|c| c.id == req.widget && c.kind != "stack")
+        });
+    let Some(widget) = &found else {
         return action_error(
             StatusCode::BAD_REQUEST,
             format!("unknown widget '{}'", req.widget),

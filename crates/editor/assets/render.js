@@ -11,6 +11,16 @@ export function registerPreview(type, fn) {
   previews.set(type, fn);
 }
 
+const optionControls = new Map();
+
+/** Register an editor control for an option kind the core editor does not know (e.g. `pages`):
+ *  `fn({ h, od, cur, set, redraw, pages, defs, widget })` returns a DOM element (see widgets/README.md). */
+export function registerOptionControl(kind, fn) {
+  optionControls.set(kind, fn);
+}
+
+export const optionControlFor = (kind) => optionControls.get(kind);
+
 export const hasPreview = (type) => previews.has(type);
 
 /** HTML for one widget. Unknown types (or a throwing preview) render a neutral placeholder. */
@@ -57,7 +67,11 @@ export function renderPage(root, cfg, page, env) {
     el.style.height = `calc(${w.h} / ${rows} * 100%)`;
     const def = env.defOf(w.type);
     const feedIds = env.resolveFeedIds(def, w.options);
-    const ctx = { state: env.state, history: env.history, feeds: env.feeds, feedIds, feed: (id) => env.feeds[id] ?? null, def, esc };
+    const ctx = {
+      state: env.state, history: env.history, feeds: env.feeds, feedIds, feed: (id) => env.feeds[id] ?? null, def, esc,
+      // for composite widgets (stack, pagebuttons)
+      defOf: env.defOf, resolveFeedIds: env.resolveFeedIds, pages: cfg.pages, pageId: page.id,
+    };
     el.innerHTML = `<div class="pv-card">${widgetHtml(w, ctx)}</div>`;
   }
   for (const el of [...root.children]) if (!seen.has(el.dataset.id)) el.remove();

@@ -33,6 +33,9 @@ pub struct Action {
     /// Exact action name, e.g. `demo.bump` (must be listed in the widget's `WidgetDef.actions`).
     pub name: String,
     pub args: Value,
+    /// Widget id the action is addressed to when it is not the widget that returned it
+    /// (a `stack` forwards the actions of its children as `<stack id>.<index>`).
+    pub target: Option<String>,
 }
 
 impl Action {
@@ -41,6 +44,7 @@ impl Action {
         Action {
             name: name.into(),
             args: Value::Null,
+            target: None,
         }
     }
 
@@ -49,7 +53,14 @@ impl Action {
         Action {
             name: name.into(),
             args,
+            target: None,
         }
+    }
+
+    /// Address the action to another widget id on the same page.
+    pub fn to_widget(mut self, id: impl Into<String>) -> Self {
+        self.target = Some(id.into());
+        self
     }
 }
 
@@ -175,6 +186,7 @@ pub struct TapCtx<'a> {
     pub view: &'a WidgetView<'a>,
     pub(crate) toasts: Vec<String>,
     pub(crate) data_write: Option<Value>,
+    pub(crate) goto_page: Option<String>,
 }
 
 impl<'a> TapCtx<'a> {
@@ -183,11 +195,16 @@ impl<'a> TapCtx<'a> {
             view,
             toasts: Vec::new(),
             data_write: None,
+            goto_page: None,
         }
     }
     /// Show a toast.
     pub fn toast(&mut self, msg: impl Into<String>) {
         self.toasts.push(msg.into());
+    }
+    /// Switch the panel to the page with this id (`pagebuttons`).
+    pub fn goto_page(&mut self, id: impl Into<String>) {
+        self.goto_page = Some(id.into());
     }
     /// Replace this widget's user-data document (`PUT /api/widget-data/...`).
     pub fn put_data(&mut self, data: Value) {
@@ -210,6 +227,25 @@ pub trait WidgetImpl {
     fn on_long_press(&mut self, _cx: &mut TapCtx, _rect: Rect, _pos: Vec2) -> Option<Action> {
         None
     }
+
+    /// A vertical swipe that started at `pos` inside `rect` (horizontal swipes change the page).
+    fn on_swipe(
+        &mut self,
+        _cx: &mut TapCtx,
+        _rect: Rect,
+        _pos: Vec2,
+        _dir: SwipeDir,
+    ) -> Option<Action> {
+        None
+    }
+}
+
+/// Direction of a vertical swipe on a widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SwipeDir {
+    /// Finger moved up (reveals what is below).
+    Up,
+    Down,
 }
 
 /// Factory creating a fresh instance of a widget type.
@@ -258,8 +294,8 @@ impl WidgetRegistry {
 }
 
 /// Draws "`<type>`: not supported" for types this phone build does not know.
-struct Placeholder {
-    kind: String,
+pub(crate) struct Placeholder {
+    pub(crate) kind: String,
 }
 
 impl WidgetImpl for Placeholder {
@@ -286,6 +322,8 @@ pub struct TapOutcome {
     /// New user-data document for the widget (`page`, `widget`, json).
     pub data_write: Option<(String, String, Value)>,
     pub toasts: Vec<String>,
+    /// Page id to switch to.
+    pub goto_page: Option<String>,
 }
 
 /// Which gesture a widget is asked to handle.
@@ -293,6 +331,7 @@ pub struct TapOutcome {
 pub enum Press {
     Tap,
     Long,
+    Swipe(SwipeDir),
 }
 
 /// Owns the widget instances of the current config.
@@ -374,12 +413,14 @@ impl WidgetHost {
         let action = match press {
             Press::Tap => inst.on_tap(&mut cx, rect, pos),
             Press::Long => inst.on_long_press(&mut cx, rect, pos),
+            Press::Swipe(dir) => inst.on_swipe(&mut cx, rect, pos, dir),
         };
-        let (toasts, data_write) = (cx.toasts, cx.data_write);
+        let (toasts, data_write, goto_page) = (cx.toasts, cx.data_write, cx.goto_page);
         TapOutcome {
+            goto_page,
             action: action.map(|a| ActionRequest {
                 page: view.page.to_string(),
-                widget: view.widget.id.clone(),
+                widget: a.target.unwrap_or_else(|| view.widget.id.clone()),
                 action: a.name,
                 args: a.args,
             }),

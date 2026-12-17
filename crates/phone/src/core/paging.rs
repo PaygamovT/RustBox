@@ -133,6 +133,13 @@ pub enum GestureEvent {
         y: f32,
     },
     Swipe(Swipe),
+    /// A vertical swipe that started at `(x, y)` (`up`: the finger moved up). Page swipes are
+    /// horizontal, so widgets such as the stack use vertical ones.
+    VSwipe {
+        x: f32,
+        y: f32,
+        up: bool,
+    },
     /// Finger lifted without tap or swipe (drag that should snap back).
     Cancelled,
 }
@@ -206,6 +213,13 @@ impl Gesture {
         }
         Some(match classify_swipe(dx, dy, dt, screen_width, cfg) {
             Some(s) => GestureEvent::Swipe(s),
+            None if dy.abs() >= cfg.flick_min_px && dy.abs() >= cfg.axis_ratio * dx.abs() => {
+                GestureEvent::VSwipe {
+                    x: sx,
+                    y: sy,
+                    up: dy < 0.0,
+                }
+            }
             None => GestureEvent::Cancelled,
         })
     }
@@ -249,6 +263,45 @@ mod tests {
         assert_eq!(
             g.on_up(6.0, 5.0, 1100.0, 800.0, &cfg),
             Some(GestureEvent::Tap { x: 6.0, y: 5.0 })
+        );
+    }
+
+    #[test]
+    fn vertical_drags_are_vswipes() {
+        let cfg = GestureConfig::default();
+        let mut g = Gesture::default();
+        g.on_down(100.0, 300.0, 0.0);
+        assert_eq!(
+            g.on_up(110.0, 200.0, 200.0, 800.0, &cfg),
+            Some(GestureEvent::VSwipe {
+                x: 100.0,
+                y: 300.0,
+                up: true
+            })
+        );
+        g.on_down(100.0, 100.0, 0.0);
+        assert_eq!(
+            g.on_up(100.0, 30.0, 200.0, 800.0, &cfg),
+            Some(GestureEvent::VSwipe {
+                x: 100.0,
+                y: 100.0,
+                up: true
+            })
+        );
+        g.on_down(100.0, 100.0, 0.0);
+        assert_eq!(
+            g.on_up(100.0, 180.0, 200.0, 800.0, &cfg),
+            Some(GestureEvent::VSwipe {
+                x: 100.0,
+                y: 100.0,
+                up: false
+            })
+        );
+        // too short: still cancelled
+        g.on_down(100.0, 100.0, 0.0);
+        assert_eq!(
+            g.on_up(100.0, 125.0, 200.0, 800.0, &cfg),
+            Some(GestureEvent::Cancelled)
         );
     }
 

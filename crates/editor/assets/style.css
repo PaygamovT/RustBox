@@ -161,3 +161,6 @@ textarea { resize: vertical; }
 .pv-placeholder .pv-icon { font-size: min(28cqh, 20cqw); opacity: .7; }
 .pv-sub.bad { color: var(--bad); opacity: 1; }
 .dlg-scroll { max-height: 70vh; overflow-y: auto; }
+.tpl-pending { color: var(--muted); font-style: italic; margin-top: 4px; }
+.tchip.pending { opacity: .55; text-decoration: line-through; }
+.stack-row select { max-width: 120px; } .stack-row .stack-opts { flex: 1; min-width: 0; } .stack-opts.bad { border-color: var(--bad); }

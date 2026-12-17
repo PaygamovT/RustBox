@@ -1,5 +1,5 @@
 //! "On air" signals: is the microphone or camera in use (feed `onair`), and the in-memory pushed
-//! values (feed `push:<key>`) that rules switch.
+//! values (feed `rulepush:<key>`) that rules switch.
 //!
 //! Windows reads the privacy consent store (`CapabilityAccessManager`): an app that is using the
 //! device has `LastUsedTimeStart` set and `LastUsedTimeStop` = 0. Linux reads ALSA capture
@@ -162,7 +162,7 @@ pub struct PushFeed;
 
 impl Provider for PushFeed {
     fn name(&self) -> &'static str {
-        "push"
+        "rulepush"
     }
     fn interval(&self, _param: Option<&str>) -> Duration {
         Duration::from_secs(1)

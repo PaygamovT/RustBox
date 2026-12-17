@@ -232,3 +232,8 @@ Shared edits outside the group: `HttpClient::post_form` in `crates/agent/src/pla
 - Shared edits outside the group: feed templates fill missing options from the catalogue default and join list options with commas (`protocol/src/feed.rs`); `clock` got the feed `quotas:{providers}|{status}` (`protocol/src/template.rs`) and its status line shows it (`phone/.../time/clocks.rs`); `HttpClient::without_redirects` (`agent/src/platform/http.rs`); the platform integration test ignores the clock's quota feed.
 - Development overrides (agent env): `RUSTBOX_AI_HOME` (fake home with `.claude`, `.codex`, `.hermes`), `RUSTBOX_GITHUB_API`, `RUSTBOX_CLAUDE_USAGE_URL`, `RUSTBOX_OLLAMA_URL`, `RUSTBOX_ZAI_URL`.
 - Missing: hooks and permission prompts (Allow/Deny), CodexBar cost overview, the remaining quota providers, Hermes tasks/tokens (SQLite), llama-swap in-flight list.
+
+### Status log: waves 1-3 merged
+- Wave 1 complete (time, weather-personal, system, media-input, layout+templates), wave 2 (web-public, web-accounts, computer-apps) and wave 3 (ai-code) merged on main. Post-merge fix: feed name clash `push` (web-public vs onair rules) -> onair now uses `rulepush`.
+- Everything beyond the earlier live checks is verified only against fixtures/stub servers; real accounts/devices (IMAP, Slack, OBS, Discord, Steam, printers, Home Assistant, GitHub, quotas) are not verified live.
+- Remaining: wave 4 (Control Deck, 65 widgets), wave 5 (platform), pending templates (see `pending_templates_are_listed` test).

@@ -6,7 +6,7 @@
 //! | `discord:<id secret>\|<secret secret>` | 2 s | `{state, error, muted, deafened, channel: {id,name,guild_id,users:[{id,name,muted,deaf}]}\|null, guilds: [{id,name,channels:[{id,name}]}], notifications: [{t,id,channel_id,title,body,author}]}`; `state` is `ok`, `starting`, `no_credentials`, `no_app`, `needs_approval`, `declined` or `error` |
 //! | `obs:<ws url>\|<password secret>` | 2 s | `{connected, error, version, streaming, stream_ms, recording, paused, record_ms, scene, scenes, mic: {name, muted}\|null}` |
 //! | `onair` | 2 s | `{mic: {supported, active, apps}, camera: {...}}` |
-//! | `push:<key>` | 1 s | `{key, on}` (values set by rules) |
+//! | `rulepush:<key>` | 1 s | `{key, on}` (values set by rules) |
 //! | `rules:<rules text>` | 2 s | `{rules: [{name, text, active, error}], events: [{t, text}], paused_until}` |
 //! | `steam:<key secret>\|<id>` | 30 s | `{friends: [{id,name,state,status,game,last_logoff}], online, total}` |
 //! | `steam-activity:<key secret>\|<id>` | 30 s | `{events: [{t,id,name,kind,text}], friends}` |

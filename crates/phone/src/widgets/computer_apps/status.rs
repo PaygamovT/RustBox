@@ -24,7 +24,7 @@ impl WidgetImpl for OnAir {
         let od = feed_data(w, "onair");
         let on = |k: &str| od.is_some_and(|d| d[k]["active"] == true);
         let obs = feed_data(w, "obs").is_some_and(|d| d["recording"] == true || d["streaming"] == true);
-        let push = feed_data(w, "push").is_some_and(|d| d["on"] == true);
+        let push = feed_data(w, "rulepush").is_some_and(|d| d["on"] == true);
         let lit = onair_on(source, on("mic"), on("camera"), obs, push);
         let r = rect.inset(4.0);
         // the light pulses a little while on

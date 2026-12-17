@@ -113,7 +113,7 @@
       { "key": "url", "label": "OBS WebSocket address (for the OBS source)", "kind": "url", "default": "ws://127.0.0.1:4455" },
       { "key": "password", "label": "OBS WebSocket password (secret name)", "kind": "secret", "default": "obs_password" }
     ],
-    "feeds": ["onair", "obs:{url}|{password}", "push:{key}"],
+    "feeds": ["onair", "obs:{url}|{password}", "rulepush:{key}"],
     "actions": []
   },
   {

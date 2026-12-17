@@ -1,16 +1,19 @@
 //! In-memory mock of the agent API, for developing and testing the editor without the agent.
 //!
 //! Mirrors the local-listener routes of `docs/PROTOCOL.md`: info, config (GET/PUT with
-//! `Config::validate`), templates, widgets, state, SSE stream, latency and fake pairing.
+//! `Config::validate`), templates, widgets, state, SSE stream, latency and fake pairing, plus the
+//! protocol v2 platform endpoints: feeds (only the `demo` provider exists), actions (`demo.bump`),
+//! widget data and secrets (in memory), and the `feed` / `widget_data` SSE events.
 
 use std::{
+    collections::{BTreeMap, HashMap},
     convert::Infallible,
     sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use axum::{
-    extract::State as AxState,
+    extract::{Path, State as AxState},
     http::StatusCode,
     response::{
         sse::{Event, KeepAlive, Sse},
@@ -21,8 +24,9 @@ use axum::{
 };
 use futures_util::{stream, Stream, StreamExt};
 use rustbox_protocol::{
-    builtin_templates, builtin_widget_defs, check_string, Config, Cpu, Disk, Info, Net, NetIface,
-    PairStart, Ping, Ram, State,
+    active_feed_ids, builtin_templates, builtin_widget_defs, check_string, split_feed_id,
+    widget_def, ActionRequest, ActionResponse, Config, Cpu, Disk, FeedEvent, FeedInfo, Info, Net,
+    NetIface, PairStart, Ping, Ram, SecretPut, SecretsList, State, WidgetDataEvent,
 };
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
@@ -30,6 +34,9 @@ use tokio_stream::wrappers::{BroadcastStream, IntervalStream};
 
 const PC_NAME: &str = "MOCK-PC";
 const PAIR_TTL_MS: u64 = 120_000;
+/// Largest accepted widget-data body (protocol section 10).
+const MAX_WIDGET_DATA: usize = 64 * 1024;
+const DEMO_INTERVAL_MS: u64 = 1000;
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -147,6 +154,12 @@ struct Inner {
     pairing: Mutex<Option<Pairing>>,
     attempts: Mutex<u32>,
     cfg_tx: broadcast::Sender<Config>,
+    /// `(event name, JSON payload)` for `feed` and `widget_data`.
+    ev_tx: broadcast::Sender<(String, String)>,
+    demo_n: Mutex<u64>,
+    feeds: Mutex<HashMap<String, FeedEvent>>,
+    secrets: Mutex<BTreeMap<String, String>>,
+    wdata: Mutex<HashMap<(String, String), (u64, Value)>>,
 }
 
 /// Shared handle to the mock agent state.
@@ -162,13 +175,70 @@ impl Default for Mock {
 impl Mock {
     pub fn new(config: Config) -> Self {
         let (cfg_tx, _) = broadcast::channel(16);
+        let (ev_tx, _) = broadcast::channel(64);
         Mock(Arc::new(Inner {
             config: Mutex::new(config),
             sim: Mutex::new(Sim::default()),
             pairing: Mutex::new(None),
             attempts: Mutex::new(0),
             cfg_tx,
+            ev_tx,
+            demo_n: Mutex::new(0),
+            feeds: Mutex::new(HashMap::new()),
+            secrets: Mutex::new(BTreeMap::new()),
+            wdata: Mutex::new(HashMap::new()),
         }))
+    }
+
+    fn emit<T: serde::Serialize>(&self, name: &str, data: &T) {
+        let _ = self
+            .0
+            .ev_tx
+            .send((name.into(), serde_json::to_string(data).unwrap_or_default()));
+    }
+
+    /// Sample every active feed that is due (all of them when `force`), broadcasting changes.
+    /// Only the `demo` provider exists in the mock.
+    fn refresh_feeds(&self, force: bool) {
+        let now = now_ms();
+        let active = active_feed_ids(&self.config());
+        let n = *self.0.demo_n.lock().unwrap();
+        let mut fresh = Vec::new();
+        {
+            let mut feeds = self.0.feeds.lock().unwrap();
+            feeds.retain(|id, _| active.contains(id));
+            for id in &active {
+                if split_feed_id(id).0 != "demo" {
+                    continue;
+                }
+                let prev = feeds.get(id);
+                let due = prev.is_none_or(|e| {
+                    force || now.saturating_sub(e.t as u64) >= DEMO_INTERVAL_MS - 100
+                });
+                if !due {
+                    continue;
+                }
+                let ev = FeedEvent {
+                    id: id.clone(),
+                    rev: prev.map_or(1, |e| e.rev + 1),
+                    t: now as i64,
+                    ok: true,
+                    error: None,
+                    data: json!({ "n": n, "t": now }),
+                };
+                feeds.insert(id.clone(), ev.clone());
+                fresh.push(ev);
+            }
+        }
+        for ev in fresh {
+            self.emit("feed", &ev);
+        }
+    }
+
+    fn cached_feeds(&self) -> Vec<FeedEvent> {
+        let mut v: Vec<FeedEvent> = self.0.feeds.lock().unwrap().values().cloned().collect();
+        v.sort_by(|a, b| a.id.cmp(&b.id));
+        v
     }
 
     fn info(&self) -> Info {
@@ -239,6 +309,176 @@ async fn get_state(AxState(m): AxState<Mock>) -> Json<State> {
     Json(m.next_state())
 }
 
+async fn get_feed(AxState(m): AxState<Mock>, Path(id): Path<String>) -> Response {
+    m.refresh_feeds(false);
+    match m.0.feeds.lock().unwrap().get(&id) {
+        Some(e) => Json(e.clone()).into_response(),
+        None => err(StatusCode::NOT_FOUND, format!("no feed '{id}'")),
+    }
+}
+
+async fn get_feeds(AxState(m): AxState<Mock>) -> Json<Vec<FeedInfo>> {
+    m.refresh_feeds(false);
+    let feeds = m.0.feeds.lock().unwrap();
+    let list = active_feed_ids(&m.config())
+        .into_iter()
+        .map(|id| {
+            let provider = split_feed_id(&id).0.to_string();
+            match feeds.get(&id) {
+                Some(e) => FeedInfo {
+                    interval_ms: DEMO_INTERVAL_MS,
+                    last_t: Some(e.t),
+                    ok: e.ok,
+                    error: e.error.clone(),
+                    id,
+                    provider,
+                },
+                None => FeedInfo {
+                    interval_ms: 0,
+                    last_t: None,
+                    ok: false,
+                    error: Some(format!("no provider '{provider}' in the mock agent")),
+                    id,
+                    provider,
+                },
+            }
+        })
+        .collect();
+    Json(list)
+}
+
+async fn post_action(AxState(m): AxState<Mock>, body: axum::body::Bytes) -> Response {
+    let req: ActionRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return err(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")),
+    };
+    let cfg = m.config();
+    let Some(w) = cfg
+        .pages
+        .iter()
+        .find(|p| p.id == req.page)
+        .and_then(|p| p.widgets.iter().find(|w| w.id == req.widget))
+    else {
+        return err(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "unknown widget '{}/{}' (save the config first)",
+                req.page, req.widget
+            ),
+        );
+    };
+    if !widget_def(&w.kind).is_some_and(|d| d.actions.contains(&req.action)) {
+        return err(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "widget type '{}' does not declare action '{}'",
+                w.kind, req.action
+            ),
+        );
+    }
+    if req.action != "demo.bump" {
+        return err(
+            StatusCode::NOT_FOUND,
+            format!("no handler for action '{}' in the mock agent", req.action),
+        );
+    }
+    let n = {
+        let mut n = m.0.demo_n.lock().unwrap();
+        *n += 1;
+        *n
+    };
+    m.refresh_feeds(true);
+    Json(ActionResponse {
+        ok: true,
+        data: Some(json!({ "n": n })),
+        error: None,
+    })
+    .into_response()
+}
+
+async fn get_widget_data(
+    AxState(m): AxState<Mock>,
+    Path((page, widget)): Path<(String, String)>,
+) -> Json<Value> {
+    let data =
+        m.0.wdata
+            .lock()
+            .unwrap()
+            .get(&(page, widget))
+            .map_or_else(|| json!({}), |(_, d)| d.clone());
+    Json(data)
+}
+
+async fn put_widget_data(
+    AxState(m): AxState<Mock>,
+    Path((page, widget)): Path<(String, String)>,
+    body: axum::body::Bytes,
+) -> Response {
+    if body.len() > MAX_WIDGET_DATA {
+        return err(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "widget data is limited to 64 KiB",
+        );
+    }
+    let data: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(e) => return err(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")),
+    };
+    let rev = {
+        let mut map = m.0.wdata.lock().unwrap();
+        let rev = map
+            .get(&(page.clone(), widget.clone()))
+            .map_or(1, |(r, _)| r + 1);
+        map.insert((page.clone(), widget.clone()), (rev, data.clone()));
+        rev
+    };
+    m.emit(
+        "widget_data",
+        &WidgetDataEvent {
+            page,
+            widget,
+            rev,
+            data,
+        },
+    );
+    Json(json!({ "ok": true, "rev": rev })).into_response()
+}
+
+fn valid_secret_name(n: &str) -> bool {
+    !n.is_empty()
+        && n.len() <= 64
+        && n.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
+}
+
+async fn get_secrets(AxState(m): AxState<Mock>) -> Json<SecretsList> {
+    Json(SecretsList {
+        keys: m.0.secrets.lock().unwrap().keys().cloned().collect(),
+    })
+}
+
+async fn put_secret(AxState(m): AxState<Mock>, body: axum::body::Bytes) -> Response {
+    let req: SecretPut = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(_) => return err(StatusCode::BAD_REQUEST, "invalid JSON body"),
+    };
+    if !valid_secret_name(&req.name) {
+        return err(
+            StatusCode::BAD_REQUEST,
+            "secret name must be 1-64 characters of letters, digits, '_', '-' or '.'",
+        );
+    }
+    let mut map = m.0.secrets.lock().unwrap();
+    match req.value {
+        Some(v) => map.insert(req.name, v),
+        None => map.remove(&req.name),
+    };
+    Json(SecretsList {
+        keys: map.keys().cloned().collect(),
+    })
+    .into_response()
+}
+
 async fn get_latency() -> Json<Value> {
     Json(json!({ "t": now_ms() }))
 }
@@ -252,17 +492,30 @@ fn event<T: serde::Serialize>(name: &str, data: &T) -> Result<Event, Infallible>
 async fn stream_handler(
     AxState(m): AxState<Mock>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let head = stream::iter(vec![
-        event("hello", &m.info()),
-        event("config", &m.config()),
-    ]);
+    m.refresh_feeds(false);
+    let mut head = vec![event("hello", &m.info()), event("config", &m.config())];
+    head.extend(m.cached_feeds().iter().map(|f| event("feed", f)));
     let m2 = m.clone();
     let stats = IntervalStream::new(tokio::time::interval(Duration::from_secs(1)))
-        .map(move |_| event("stats", &m2.next_state()));
+        .map(move |_| event("stats", &m2.next_state()))
+        .boxed();
     let cfgs = BroadcastStream::new(m.0.cfg_tx.subscribe())
         .filter_map(|r| async move { r.ok() })
-        .map(|c| event("config", &c));
-    let body = head.chain(stream::select(stats, cfgs));
+        .map(|c| event("config", &c))
+        .boxed();
+    let evs = BroadcastStream::new(m.0.ev_tx.subscribe())
+        .filter_map(|r| async move { r.ok() })
+        .map(|(name, data)| Ok(Event::default().event(name).data(data)))
+        .boxed();
+    // Drives the demo provider; its output reaches clients through `evs`.
+    let m3 = m.clone();
+    let tick = IntervalStream::new(tokio::time::interval(Duration::from_secs(1)))
+        .filter_map(move |_| {
+            m3.refresh_feeds(false);
+            async { None::<Result<Event, Infallible>> }
+        })
+        .boxed();
+    let body = stream::iter(head).chain(stream::select_all(vec![stats, cfgs, evs, tick]));
     Sse::new(body).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
 }
 
@@ -373,6 +626,14 @@ pub fn api_router(mock: Mock) -> Router {
         .route("/api/templates", get(get_templates))
         .route("/api/widgets", get(get_widgets))
         .route("/api/state", get(get_state))
+        .route("/api/feed/{id}", get(get_feed))
+        .route("/api/feeds", get(get_feeds))
+        .route("/api/action", post(post_action))
+        .route(
+            "/api/widget-data/{page}/{widget}",
+            get(get_widget_data).put(put_widget_data),
+        )
+        .route("/api/secrets", get(get_secrets).put(put_secret))
         .route("/api/latency", get(get_latency))
         .route("/api/stream", get(stream_handler))
         .route("/api/pair/start", post(pair_start))
@@ -418,7 +679,12 @@ mod tests {
         )
         .await;
         assert_eq!(s, 200);
-        assert_eq!(v.as_array().unwrap().len(), 8);
+        assert_eq!(v.as_array().unwrap().len(), builtin_widget_defs().len());
+        assert!(v
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["type"] == "demo-counter"));
         let (s, v) = call(&app, Request::get("/api/info").body(Body::empty()).unwrap()).await;
         assert_eq!(s, 200);
         assert_eq!(v["pc"], PC_NAME);
@@ -546,5 +812,181 @@ mod tests {
         assert!(hello < cfg);
         assert!(text.contains("text/event-stream"));
         assert!(text.contains("event: stats"));
+    }
+
+    fn req(method: &str, uri: &str, body: Option<Value>) -> Request<Body> {
+        let b = Request::builder().method(method).uri(uri);
+        match body {
+            Some(v) => b
+                .header("content-type", "application/json")
+                .body(Body::from(v.to_string()))
+                .unwrap(),
+            None => b.body(Body::empty()).unwrap(),
+        }
+    }
+
+    /// Mock with a saved config holding a demo-counter widget `w9` on page `home`.
+    async fn app_with_demo() -> Router {
+        let app = api_router(Mock::default());
+        let (_, mut cfg) = call(&app, req("GET", "/api/config", None)).await;
+        cfg["pages"][0]["widgets"] = json!([
+            {"id": "w9", "type": "demo-counter", "x": 0, "y": 0, "w": 3, "h": 2, "options": {}}
+        ]);
+        assert_eq!(call(&app, put(&cfg)).await.0, 200);
+        app
+    }
+
+    #[tokio::test]
+    async fn info_declares_protocol_2_and_catalogue_has_v2_fields() {
+        let app = api_router(Mock::default());
+        let (_, v) = call(&app, req("GET", "/api/info", None)).await;
+        assert_eq!(v["protocol"], 2);
+        let (_, v) = call(&app, req("GET", "/api/widgets", None)).await;
+        let d = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["type"] == "demo-counter")
+            .unwrap();
+        assert_eq!(d["hidden"], true);
+        assert_eq!(d["actions"], json!(["demo.bump"]));
+        assert_eq!(d["feeds"], json!(["demo"]));
+    }
+
+    #[tokio::test]
+    async fn feeds_demo_and_actions() {
+        let app = app_with_demo().await;
+        let (s, f) = call(&app, req("GET", "/api/feed/demo", None)).await;
+        assert_eq!(s, 200);
+        assert_eq!(f["id"], "demo");
+        assert_eq!(f["data"]["n"], 0);
+        assert_eq!(f["ok"], true);
+        let (s, list) = call(&app, req("GET", "/api/feeds", None)).await;
+        assert_eq!(s, 200);
+        assert_eq!(list[0]["id"], "demo");
+        assert_eq!(list[0]["provider"], "demo");
+        assert_eq!(list[0]["ok"], true);
+        assert_eq!(call(&app, req("GET", "/api/feed/nope", None)).await.0, 404);
+
+        let bump = |action: &str, widget: &str| {
+            req(
+                "POST",
+                "/api/action",
+                Some(json!({"page": "home", "widget": widget, "action": action, "args": {}})),
+            )
+        };
+        let (s, r) = call(&app, bump("demo.bump", "w9")).await;
+        assert_eq!(
+            (s, r["ok"].clone(), r["data"]["n"].clone()),
+            (StatusCode::OK, json!(true), json!(1))
+        );
+        let (_, f2) = call(&app, req("GET", "/api/feed/demo", None)).await;
+        assert_eq!(f2["data"]["n"], 1);
+        assert!(f2["rev"].as_u64() > f["rev"].as_u64());
+        // undeclared action / unknown widget are 400
+        assert_eq!(call(&app, bump("x.y", "w9")).await.0, 400);
+        assert_eq!(call(&app, bump("demo.bump", "nope")).await.0, 400);
+    }
+
+    #[tokio::test]
+    async fn feeds_without_active_widgets_are_empty() {
+        let app = api_router(Mock::default());
+        let (_, list) = call(&app, req("GET", "/api/feeds", None)).await;
+        assert_eq!(list, json!([]));
+        assert_eq!(call(&app, req("GET", "/api/feed/demo", None)).await.0, 404);
+    }
+
+    #[tokio::test]
+    async fn widget_data_round_trip_and_limit() {
+        let app = api_router(Mock::default());
+        let url = "/api/widget-data/home/w1";
+        assert_eq!(
+            call(&app, req("GET", url, None)).await,
+            (StatusCode::OK, json!({}))
+        );
+        let (s, r) = call(&app, req("PUT", url, Some(json!({"items": ["a"]})))).await;
+        assert_eq!((s, r["rev"].clone()), (StatusCode::OK, json!(1)));
+        assert_eq!(
+            call(&app, req("GET", url, None)).await.1,
+            json!({"items": ["a"]})
+        );
+        let (_, r) = call(&app, req("PUT", url, Some(json!({"items": []})))).await;
+        assert_eq!(r["rev"], 2);
+        let big = json!({"blob": "x".repeat(MAX_WIDGET_DATA)});
+        assert_eq!(call(&app, req("PUT", url, Some(big))).await.0, 413);
+        let bad = Request::put(url).body(Body::from("{nope")).unwrap();
+        assert_eq!(call(&app, bad).await.0, 400);
+    }
+
+    #[tokio::test]
+    async fn secrets_store_names_only() {
+        let app = api_router(Mock::default());
+        assert_eq!(
+            call(&app, req("GET", "/api/secrets", None)).await.1,
+            json!({"keys": []})
+        );
+        let put_secret = |name: &str, value: Value| {
+            req(
+                "PUT",
+                "/api/secrets",
+                Some(json!({"name": name, "value": value})),
+            )
+        };
+        let (s, v) = call(&app, put_secret("slack_token", json!("xoxb-very-secret"))).await;
+        assert_eq!(
+            (s, v.clone()),
+            (StatusCode::OK, json!({"keys": ["slack_token"]}))
+        );
+        let (_, v) = call(&app, req("GET", "/api/secrets", None)).await;
+        assert_eq!(v, json!({"keys": ["slack_token"]}));
+        assert!(!v.to_string().contains("xoxb"));
+        assert_eq!(call(&app, put_secret("bad name!", json!("v"))).await.0, 400);
+        let (_, v) = call(&app, put_secret("slack_token", Value::Null)).await;
+        assert_eq!(v, json!({"keys": []}));
+    }
+
+    #[tokio::test]
+    async fn stream_replays_feed_and_pushes_widget_data() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let app = app_with_demo().await;
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let srv = tokio::spawn(async move { axum::serve(l, app).await });
+        let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+        s.write_all(b"GET /api/stream HTTP/1.1\r\nHost: x\r\nAccept: text/event-stream\r\n\r\n")
+            .await
+            .unwrap();
+        let mut c = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let body = r#"{"a":1}"#;
+        c.write_all(
+            format!(
+                "PUT /api/widget-data/home/w9 HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let text = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let n = s.read(&mut chunk).await.unwrap();
+                buf.extend_from_slice(&chunk[..n]);
+                let t = String::from_utf8_lossy(&buf).to_string();
+                if t.contains("event: widget_data") || n == 0 {
+                    return t;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        srv.abort();
+        let (cfg, feed) = (
+            text.find("event: config").unwrap(),
+            text.find("event: feed").unwrap(),
+        );
+        assert!(cfg < feed, "cached feed follows config");
+        assert!(text.contains("event: widget_data") && text.contains(r#""widget":"w9""#));
     }
 }

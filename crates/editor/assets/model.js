@@ -1,7 +1,9 @@
 // Pure layout/model helpers. Mirrors crates/protocol Config::validate so the editor never
 // produces a layout the agent would reject.
 
-export const KNOWN_TYPES = ['clock', 'stat', 'gauge', 'chart', 'meters', 'net', 'ping'];
+export const CATEGORIES = [
+  'Web & data', 'Time', 'Personal', 'Weather & sky', 'Computer', 'AI & code', 'Layout', 'Control Deck',
+];
 export const MAX_GRID = 24;
 
 export const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -33,18 +35,40 @@ export function clampRect(r, grid) {
   return { x, y, w, h };
 }
 
-/** First free slot (row-major) for a w*h rect, shrinking down to 1x1 if necessary. Null if full. */
-export function findFreeSlot(page, grid, w, h) {
+/** Minimum size of a widget type (catalogue `min_w` / `min_h`, at least 1x1). */
+export function minSize(def) {
+  return { w: Math.max(1, def?.min_w ?? 1), h: Math.max(1, def?.min_h ?? 1) };
+}
+
+/** Group catalogue entries by category (fixed order, unknown categories last); `hidden` ones are
+ *  dropped unless `dev`; `q` filters by name/type/desc. Returns [[category, defs]]. */
+export function groupDefs(defs, { dev = false, q = '' } = {}) {
+  const needle = q.trim().toLowerCase();
+  const groups = new Map(CATEGORIES.map((c) => [c, []]));
+  for (const d of defs) {
+    if (d.hidden && !dev) continue;
+    if (needle && !`${d.name} ${d.type} ${d.desc ?? ''}`.toLowerCase().includes(needle)) continue;
+    const cat = d.category || 'Other';
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat).push(d);
+  }
+  return [...groups].filter(([, list]) => list.length);
+}
+
+/** First free slot (row-major) for a w*h rect, shrinking towards (minW, minH) if necessary. Null if full. */
+export function findFreeSlot(page, grid, w, h, minW = 1, minH = 1) {
   w = Math.min(w, grid.cols);
   h = Math.min(h, grid.rows);
-  for (let ww = w, hh = h; ww >= 1 && hh >= 1; ww = Math.max(1, ww - 1), hh = Math.max(1, hh - 1)) {
+  minW = Math.min(minW, w);
+  minH = Math.min(minH, h);
+  for (let ww = w, hh = h; ww >= minW && hh >= minH; ww = Math.max(minW, ww - 1), hh = Math.max(minH, hh - 1)) {
     for (let y = 0; y + hh <= grid.rows; y++) {
       for (let x = 0; x + ww <= grid.cols; x++) {
         const r = { x, y, w: ww, h: hh };
         if (canPlace(page, grid, r)) return r;
       }
     }
-    if (ww === 1 && hh === 1) break;
+    if (ww === minW && hh === minH) break;
   }
   return null;
 }
@@ -73,6 +97,51 @@ export function defaultOptions(def) {
   return o;
 }
 
+/** `when` condition of an option against the current options (defaults fill the gaps). */
+export function optionVisible(def, od, options) {
+  if (!od.when) return true;
+  const other = def.options.find((o) => o.key === od.when.key);
+  const cur = options?.[od.when.key] ?? other?.default;
+  return JSON.stringify(cur) === JSON.stringify(od.when.eq);
+}
+
+const isStrList = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
+
+/** Mirror of the option checks of Config::validate. Returns an error string or null. */
+export function checkOption(od, v) {
+  switch (od.kind) {
+    case 'bool': return typeof v === 'boolean' ? null : 'expected a boolean';
+    case 'number': {
+      if (typeof v !== 'number' || !Number.isFinite(v)) return 'expected a number';
+      if (od.min != null && v < od.min) return `expected a number >= ${od.min}`;
+      if (od.max != null && v > od.max) return `expected a number <= ${od.max}`;
+      return null;
+    }
+    case 'string': case 'text': case 'color': case 'secret': case 'url': case 'time': case 'page':
+      return typeof v === 'string' ? null : 'expected a string';
+    case 'list': return isStrList(v) ? null : 'expected a list of strings';
+    case 'enum': return typeof v === 'string' && od.values.includes(v) ? null : `expected one of ${od.values.join(', ')}`;
+    case 'multi': return isStrList(v) && v.every((x) => od.values.includes(x)) ? null : `expected a list with values from ${od.values.join(', ')}`;
+    default: return null;
+  }
+}
+
+/** Feed ids of a widget: `{key}` templates filled from its options; unresolved ones are skipped. */
+export function resolveFeedIds(def, options) {
+  const out = [];
+  for (const tpl of def?.feeds ?? []) {
+    let ok = true;
+    const id = tpl.replace(/\{([^}]*)\}/g, (_, k) => {
+      const v = options?.[k];
+      if ((typeof v === 'string' && v) || typeof v === 'number' || typeof v === 'boolean') return String(v);
+      ok = false;
+      return '';
+    });
+    if (ok) out.push(id);
+  }
+  return out;
+}
+
 export function pageFromTemplate(cfg, tpl) {
   return {
     id: uniquePageId(cfg, tpl.title),
@@ -84,7 +153,7 @@ export function pageFromTemplate(cfg, tpl) {
 }
 
 /** Mirror of Config::validate. Returns a list of error strings (empty when valid). */
-export function validate(cfg) {
+export function validate(cfg, defs = []) {
   const errs = [];
   const { cols, rows } = cfg.grid;
   if (!Number.isInteger(cols) || cols < 1 || cols > MAX_GRID) errs.push(`grid.cols must be 1..=${MAX_GRID}, got ${cols}`);
@@ -100,7 +169,16 @@ export function validate(cfg) {
       if (!w.id) errs.push(`page '${p.id}' widget #${i} has an empty id`);
       else if (ids.has(w.id)) errs.push(`${name}: duplicate widget id`);
       ids.add(w.id);
-      if (!KNOWN_TYPES.includes(w.type)) errs.push(`${name}: unknown widget type '${w.type}'`);
+      const def = defs.find((d) => d.type === w.type);
+      if (!def) errs.push(`${name}: unknown widget type '${w.type}'`);
+      else {
+        for (const od of def.options) {
+          const v = w.options?.[od.key];
+          if (v === undefined) continue;
+          const e = checkOption(od, v);
+          if (e) errs.push(`${name} option '${od.key}': ${e}`);
+        }
+      }
       if (!(w.w >= 1 && w.h >= 1)) errs.push(`${name}: size must be at least 1x1`);
       else if (w.x < 0 || w.y < 0 || w.x + w.w > cols || w.y + w.h > rows) {
         errs.push(`${name}: does not fit the ${cols}x${rows} grid (x=${w.x}, y=${w.y}, w=${w.w}, h=${w.h})`);

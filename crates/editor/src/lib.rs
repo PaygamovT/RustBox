@@ -4,7 +4,8 @@
 //! local (loopback) listener; the page talks to the agent API on the same origin.
 
 use axum::{
-    http::{header, HeaderValue},
+    extract::Path,
+    http::{header, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
     Router,
@@ -21,7 +22,31 @@ pub const RENDER_JS: &str = include_str!("../assets/render.js");
 /// Embedded `style.css`.
 pub const STYLE_CSS: &str = include_str!("../assets/style.css");
 
-fn asset(content_type: &'static str, body: &'static str) -> Response {
+include!(concat!(env!("OUT_DIR"), "/widget_files.rs"));
+
+/// URL prefix of the per-group preview modules.
+pub const WIDGETS_URL: &str = "/editor/widgets/";
+
+/// JSON list of module URLs (`["/editor/widgets/core.js", ...]`) that `app.js` imports.
+pub fn widget_index() -> String {
+    let urls: Vec<String> = WIDGET_FILES
+        .iter()
+        .map(|(n, _)| format!("{WIDGETS_URL}{n}"))
+        .collect();
+    serde_json::to_string(&urls).unwrap_or_else(|_| "[]".into())
+}
+
+async fn widget_file(Path(file): Path<String>) -> Response {
+    if file == "index.json" {
+        return asset("application/json", widget_index());
+    }
+    match WIDGET_FILES.iter().find(|(n, _)| *n == file) {
+        Some((_, body)) => asset("text/javascript; charset=utf-8", *body),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+fn asset(content_type: &'static str, body: impl IntoResponse) -> Response {
     (
         [
             (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
@@ -35,8 +60,9 @@ fn asset(content_type: &'static str, body: &'static str) -> Response {
         .into_response()
 }
 
-/// Router serving the editor at `/`, `/editor/app.js`, `/editor/style.css` and the helper
-/// modules `/editor/model.js` and `/editor/render.js`.
+/// Router serving the editor at `/`, `/editor/app.js`, `/editor/style.css`, the helper
+/// modules `/editor/model.js` and `/editor/render.js`, and every embedded preview module under
+/// `/editor/widgets/` plus the generated `/editor/widgets/index.json`.
 pub fn router() -> Router {
     Router::new()
         .route(
@@ -59,9 +85,11 @@ pub fn router() -> Router {
             "/editor/style.css",
             get(|| async { asset("text/css; charset=utf-8", STYLE_CSS) }),
         )
+        .route("/editor/widgets/{file}", get(widget_file))
 }
 
 pub mod mock;
+pub mod widget_assets;
 
 #[cfg(test)]
 mod tests {
@@ -103,6 +131,54 @@ mod tests {
             assert!(got_ct.starts_with(ct), "{path}: {got_ct}");
             assert!(cc.contains("no-cache"), "{path}");
             assert!(!body.is_empty(), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn widget_modules_and_generated_index() {
+        let (status, ct, cc, body) = get_path("/editor/widgets/index.json").await;
+        assert_eq!(status, 200);
+        assert!(ct.starts_with("application/json") && cc.contains("no-cache"));
+        let urls: Vec<String> = serde_json::from_str(&body).unwrap();
+        assert!(
+            urls.contains(&"/editor/widgets/core.js".to_string()),
+            "{urls:?}"
+        );
+        assert_eq!(body, widget_index());
+        // every listed module is served as no-cache JavaScript
+        for u in &urls {
+            let (status, ct, cc, body) = get_path(u).await;
+            assert_eq!(status, 200, "{u}");
+            assert!(
+                ct.starts_with("text/javascript") && cc.contains("no-cache"),
+                "{u}"
+            );
+            assert!(body.contains("registerPreview"), "{u}");
+        }
+        // every embedded file is listed; non-modules and unknown names are not served
+        assert_eq!(urls.len(), WIDGET_FILES.len());
+        assert_eq!(get_path("/editor/widgets/README.md").await.0, 404);
+        assert_eq!(get_path("/editor/widgets/nope.js").await.0, 404);
+    }
+
+    #[test]
+    fn core_previews_cover_the_builtin_widgets() {
+        let core = WIDGET_FILES
+            .iter()
+            .find(|(n, _)| *n == "core.js")
+            .unwrap()
+            .1;
+        for t in [
+            "clock",
+            "stat",
+            "gauge",
+            "chart",
+            "meters",
+            "net",
+            "ping",
+            "demo-counter",
+        ] {
+            assert!(core.contains(&format!("registerPreview('{t}'")), "{t}");
         }
     }
 

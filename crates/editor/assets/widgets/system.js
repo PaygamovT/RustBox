@@ -133,7 +133,7 @@ const spark = (vals, color, w = 200, h = 60, fill = false) => {
 };
 
 const wrap = (inner, style = '') => `<div style="flex:1;min-width:0;display:flex;flex-direction:column;${style}">${inner}</div>`;
-const label = (t) => `<div class="pv-label" style="text-transform:none;letter-spacing:0;font-size:min(10cqh,6cqw)">${esc(t)}</div>`;
+const label = (t) => `<div class="pv-label" style="text-transform:none;letter-spacing:0;font-size:min(7cqh,3.5cqw)">${esc(t)}</div>`;
 const sub = (t) => `<div class="pv-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t)}</div>`;
 const bar = (pct, color) => `<div class="pv-bar" style="height:.55em"><i style="width:${Math.max(0, Math.min(100, pct ?? 0))}%;background:${color}"></i></div>`;
 const row = (name, text, pct, color) => `<div style="font-size:min(11cqh,5cqw);margin-bottom:1.2cqh"><div style="display:flex;justify-content:space-between;gap:6px"><span style="opacity:.7">${esc(name)}</span><b>${esc(text)}</b></div>${bar(pct, color)}</div>`;

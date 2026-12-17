@@ -93,28 +93,28 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 2 | Computer | `steam` | Steam friends | todo |
 | 2 | Computer | `steam-activity` | Steam friend activity | todo |
 | 2 | Computer | `steam-library` | Game library | todo |
-| 2 | Web & data | `bambu` | Bambu Lab printer | todo |
-| 2 | Web & data | `camera` | Camera | todo |
+| 2 | Web & data | `bambu` | Bambu Lab printer | done (basic): MQTT/TLS LAN report (state, %, time left, layer, temperatures); host/serial/access-code secret are widget options (the original keeps printers in global settings); no camera; not verified on a real printer |
+| 2 | Web & data | `camera` | Camera | done (basic): snapshot or MJPEG URL (`secret:NAME` keeps credentials hidden), 1 picture per 1-60 s (the feed platform minimum is 1 s, the original does 5 fps RTSP through ffmpeg; no RTSP); tap toggles whole picture; not verified on a real camera |
 | 2 | Web & data | `crypto` | Crypto prices | done (basic): CoinGecko prices, 24 h change, 7-day trend; coins are a comma-separated string (feed templates cannot use list options); CoinGecko rate limits apply (5 min refresh); verified live |
 | 2 | Web & data | `exchange` | Exchange rates | done (basic): ECB rates via Frankfurter (daily change, 30-day trend) + optional Bank of Russia RUB; BCRA (ARS) and Banrep (COP) missing; currencies are a comma-separated string; verified live |
 | 2 | Web & data | `feeds` | News feeds | done (basic): RSS 1.0/2.0 and Atom, merged newest first, `Name=url` naming, feed filter, lines/source/time options, swipe pages, tap opens the article on the PC (`open`, only links of the last snapshot); no feed categories (the original keeps feeds in global settings); verified live (BBC, hnrss) |
 | 2 | Web & data | `guba` | Stock forum | done (basic): East Money list page with JSON API fallback, count option; the bundled phone font has no CJK glyphs (Chinese titles show as boxes); verified live |
-| 2 | Web & data | `ha` | Home Assistant | todo |
-| 2 | Web & data | `ha-voice` | Home Assistant voice | todo |
+| 2 | Web & data | `ha` | Home Assistant | done: entity tiles, tap toggles lights/switches/fans/automations/locks/covers, runs scenes/scripts/buttons; entities and token secret are widget options; `control` re-checked by the agent; not verified against a real Home Assistant |
+| 2 | Web & data | `ha-voice` | Home Assistant voice | done (basic): typed text or quick phrases to the conversation API, reply shown; no speech recognition or TTS on the phone (macroquad has none), no offline option; not verified against a real Home Assistant |
 | 2 | Web & data | `hackernews` | Hacker News | done: front page via HN Algolia (one request; the original walks the Firebase API), rank/points/comments/domain/age, swipe pages; verified live |
-| 2 | Web & data | `hadash` | Home Assistant dashboard | todo |
+| 2 | Web & data | `hadash` | Home Assistant dashboard | done (basic): status card only (online/unreachable, address, dashboard path); the panel cannot embed web pages, kiosk/transparent options are kept but do nothing |
 | 2 | Web & data | `html` | Custom HTML | done (basic): HTML is shown as formatted text (headings, paragraphs, lists, tables flattened; no CSS, scripts or `phonebox` bridge) from the option or from the text of a web page; `swipe` option missing; editor preview is a script-less sandboxed iframe |
 | 2 | Web & data | `image` | Image | done: PNG/JPEG from a URL, shrunk by the agent to 720 px, reload minutes, fit, caption; no GIF/WebP/MJPEG; SSRF-guarded fetch; verified live (picsum) |
-| 2 | Web & data | `inbox` | Notifications | todo |
-| 2 | Web & data | `jellyfin` | Jellyfin | todo |
-| 2 | Web & data | `klipper` | Klipper printer | todo |
-| 2 | Web & data | `mail` | Mail | todo |
-| 2 | Web & data | `mqtt` | MQTT | todo |
-| 2 | Web & data | `octoprint` | OctoPrint printer | todo |
+| 2 | Web & data | `inbox` | Notifications | done (basic): `POST /api/notify` (title, text, level) feeds a 50-item list, hold to clear; `autoHide`/`giveTo` options exist but the layout does not hide the widget |
+| 2 | Web & data | `jellyfin` | Jellyfin | done (basic): now playing, continue watching, latest with posters (API key secret, first enabled user); read-only; HTTPS with a self-signed certificate is refused; not verified against a real server |
+| 2 | Web & data | `klipper` | Klipper printer | done (basic): Moonraker progress, ETA, layers, tool/bed temperatures for one printer per widget (the original lists several); not verified on a real printer |
+| 2 | Web & data | `mail` | Mail | done (basic): IMAP STATUS counts per account/folder (TLS, app password as secret, accounts typed in the widget options, plain IMAP only on localhost); not verified against a real mailbox |
+| 2 | Web & data | `mqtt` | MQTT | done (basic): background connection, values by key, buttons for configured publish actions (`control`); no toggles/sliders; not verified against a real broker |
+| 2 | Web & data | `octoprint` | OctoPrint printer | done (basic): job progress, ETA, file, nozzle/bed/chamber temperatures for one printer per widget; not verified on a real printer |
 | 2 | Web & data | `push` | Pushed value | done (basic): `POST /api/push/<key>[?ttl=s]` (JSON or text; kept in memory, lost on agent restart; the original persists) and ntfy topics (`ntfy://server/topic`, polled every 10 s, bearer token from secret `ntfy_token`); big value, gauge and list styles, initial value; not verified against a real ntfy server |
-| 2 | Web & data | `slack` | Slack | todo |
+| 2 | Web & data | `slack` | Slack | done (basic): unread mentions and unread DMs through a user token secret, optional text; no toast on new messages; not verified against a real workspace |
 | 2 | Web & data | `stocks` | Stocks | done (basic): Yahoo chart API (any ticker, intraday 5 min series) + Tencent for sh/sz/bj/hk codes (names of Tencent quotes are GBK and dropped, code shown), list and chart-grid modes, red-up/green-up; symbols are a comma-separated string option (the original keeps the watchlist in global settings); verified live |
-| 2 | Web & data | `trello` | Task board | todo |
+| 2 | Web & data | `trello` | Task board | done (basic): open cards by due date with board/list filter, done/no-due toggles; tap opens the card in this PC's browser (`open`, only addresses of the last card list); key and token are secrets; not verified against a real account |
 | 2 | Web & data | `websites` | Website status | done (basic): plain HTTP GET per site (status, ms, error), `Name=url` naming, times, autoHide only hides the list; link-local/cloud-metadata targets are refused, private networks allowed; no TLS fingerprint pinning or expected-status options of the original; verified live |
 | 3 | AI & code | `codexbar` | CodexBar | todo |
 | 3 | AI & code | `gitea` | Gitea | todo |

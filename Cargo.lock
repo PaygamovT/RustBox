@@ -1223,6 +1223,7 @@ dependencies = [
  "rand",
  "rcgen",
  "reqwest",
+ "rustbox-editor",
  "rustbox-protocol",
  "rustls",
  "serde",

@@ -5,9 +5,13 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use clap::Parser;
-use rustbox_agent::server::{start, AgentOptions, StatsSource};
+use rustbox_agent::adb::{find_adb, AdbReverse, RealRunner, ReverseConfig};
+use rustbox_agent::server::{start, AgentOptions};
+use rustbox_agent::stats::SystemStats;
 use rustbox_agent::store::default_data_dir;
-use rustbox_protocol::{State, DEFAULT_LAN_PORT, DEFAULT_LOCAL_PORT, DEFAULT_USB_PORT};
+use rustbox_protocol::{
+    DEFAULT_LAN_PORT, DEFAULT_LOCAL_PORT, DEFAULT_PHONE_PORT, DEFAULT_USB_PORT,
+};
 
 /// RustBox desktop agent: serves PC statistics to the phone panel.
 #[derive(Parser)]
@@ -30,16 +34,6 @@ struct Cli {
     lan: bool,
 }
 
-/// Placeholder statistics source reporting zeros.
-// TODO(integrator): replace `NullStats` with the real sampler from the `stats` module.
-struct NullStats;
-
-impl StatsSource for NullStats {
-    fn sample(&self) -> State {
-        State::default()
-    }
-}
-
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
@@ -49,7 +43,22 @@ async fn main() -> Result<()> {
     opts.usb_port = cli.usb_port;
     opts.lan_port = cli.lan_port;
     opts.lan_enabled = cli.lan;
-    let agent = start(opts, Arc::new(NullStats)).await?;
+    opts.extra_local_router = Some(rustbox_editor::router());
+    let agent = start(opts, Arc::new(SystemStats::new())).await?;
+    let usb_port = agent.usb_addr.port();
+    let adb = find_adb(None).map(|path| {
+        println!(
+            "adb      : {} (reverse tcp:{DEFAULT_PHONE_PORT} -> {usb_port})",
+            path.display()
+        );
+        AdbReverse::spawn(
+            Arc::new(RealRunner::new(path)),
+            ReverseConfig::new(DEFAULT_PHONE_PORT, usb_port),
+        )
+    });
+    if adb.is_none() {
+        println!("adb      : not found (USB tunnel disabled)");
+    }
     println!("data dir : {}", data_dir.display());
     println!("local    : http://{}", agent.local_addr);
     println!("usb      : http://{}", agent.usb_addr);
@@ -59,6 +68,9 @@ async fn main() -> Result<()> {
     }
     tokio::signal::ctrl_c().await?;
     println!("shutting down");
+    if let Some(adb) = adb {
+        adb.stop().await;
+    }
     agent.shutdown().await;
     Ok(())
 }

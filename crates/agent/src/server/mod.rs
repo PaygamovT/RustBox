@@ -208,3 +208,9 @@ pub async fn start(opts: AgentOptions, stats: Arc<dyn StatsSource>) -> Result<Ru
         tasks,
     })
 }
+
+impl StatsSource for crate::stats::SystemStats {
+    fn sample(&self) -> State {
+        crate::stats::SystemStats::sample(self)
+    }
+}

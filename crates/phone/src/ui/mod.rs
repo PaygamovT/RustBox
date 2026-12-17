@@ -253,6 +253,12 @@ impl App {
                 self.config = cfg.clone();
                 self.pager.set_count(self.config.pages.len());
                 self.host.retain(&self.config);
+                // initial load of every widget's data document (later changes arrive by SSE)
+                for page in &self.config.pages {
+                    for w in &page.widgets {
+                        h.fetch_widget_data(&page.id, &w.id);
+                    }
+                }
             }
         }
         if let Some(req) = &snap.page_request {

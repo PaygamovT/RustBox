@@ -27,6 +27,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 sha2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# Compiled-in IANA database: time zones work on Android and Windows without an OS tz database.
+chrono-tz = { version = "0.10", default-features = false }
 macroquad = { version = "0.4", default-features = false, optional = true }
 # Same major as macroquad's own copy; adds JPEG on top of its PNG/TGA.
 image = { version = "0.24", default-features = false, features = ["png", "jpeg"], optional = true }

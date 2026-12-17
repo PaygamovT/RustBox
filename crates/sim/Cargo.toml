@@ -3,5 +3,28 @@ name = "rustbox-sim"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Headless RustBox phone simulator and end-to-end tests"
+
+[lib]
+name = "rustbox_sim"
+path = "src/lib.rs"
+
+[[bin]]
+name = "phone_sim"
+path = "src/bin/phone_sim.rs"
 
 [dependencies]
+hex = "0.4.3"
+rustbox-protocol = { workspace = true }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11.3"
+thiserror = "2"
+tokio = { workspace = true }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+
+[dev-dependencies]
+rustbox-agent = { path = "../agent" }
+rustbox-editor = { path = "../editor" }
+tempfile = "3.27.0"

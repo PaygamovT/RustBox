@@ -1629,6 +1629,20 @@ dependencies = [
 [[package]]
 name = "rustbox-sim"
 version = "0.1.0"
+dependencies = [
+ "hex",
+ "rustbox-agent",
+ "rustbox-editor",
+ "rustbox-protocol",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+]
 
 [[package]]
 name = "rustc-hash"

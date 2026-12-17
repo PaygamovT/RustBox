@@ -1,0 +1,136 @@
+[
+  {
+    "type": "media", "name": "Now playing", "category": "Computer", "icon": "🎵",
+    "desc": "Track, cover art, transport controls and volume of what the PC plays (Windows media session).",
+    "w": 6, "h": 4, "min_w": 4, "min_h": 2,
+    "options": [
+      { "key": "align", "label": "Align", "kind": "enum", "default": "start", "values": ["start", "center"] },
+      { "key": "artworkFit", "label": "Artwork fit", "kind": "enum", "default": "fill", "values": ["fill", "fit"],
+        "help": "fill = crop to the square, fit = show the whole image." },
+      { "key": "showVolume", "label": "Show volume", "kind": "bool", "default": true },
+      { "key": "skipButtons", "label": "Skip buttons", "kind": "bool", "default": false }
+    ],
+    "feeds": ["media", "media-art", "volume"],
+    "actions": ["media.control", "volume.set", "volume.mute"]
+  },
+  {
+    "type": "lyrics", "name": "Synced lyrics", "category": "Computer", "icon": "🎤",
+    "desc": "The words of the song playing on the computer, the line being sung lit as it plays. With the lookup on, the agent asks LRCLIB (free, no account) for them.",
+    "w": 6, "h": 4, "min_w": 3, "min_h": 2,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "lookup", "label": "Look up lyrics on LRCLIB (sends the track's title, artist, album and length)", "kind": "bool", "default": false },
+      { "key": "plain", "label": "Show lyrics without timing when there are no timed ones", "kind": "bool", "default": true },
+      { "key": "offset", "label": "Timing offset in ms (positive shows lines earlier)", "kind": "number", "default": 0, "min": -5000, "max": 5000 },
+      { "key": "playerOffsets", "label": "Timing offset per player ('Name=ms', one per line, e.g. 'Spotify=-200')", "kind": "list", "default": [] },
+      { "key": "autoHide", "label": "Hide when there are no lyrics", "kind": "bool", "default": false }
+    ],
+    "feeds": ["media", "lyrics:{lookup}"],
+    "actions": []
+  },
+  {
+    "type": "volume", "name": "Volume", "category": "Computer", "icon": "🔊",
+    "desc": "PC volume slider (drag), mute and steps. Vertical when tall.",
+    "w": 2, "h": 3, "min_w": 2, "min_h": 2,
+    "options": [],
+    "feeds": ["volume"],
+    "actions": ["volume.set", "volume.mute", "volume.step"]
+  },
+  {
+    "type": "spectrum", "name": "Spectrum bars", "category": "Computer", "icon": "📶",
+    "desc": "Live spectrum analyzer of the sound the PC is playing: segmented bars with falling peak caps (Windows).",
+    "w": 6, "h": 3, "min_w": 2, "min_h": 1,
+    "options": [
+      { "key": "bars", "label": "Bars", "kind": "number", "default": 24, "min": 4, "max": 48 },
+      { "key": "style", "label": "Colours", "kind": "enum", "default": "classic", "values": ["classic", "fire", "ice", "album", "single"] },
+      { "key": "color", "label": "Colour (for One colour)", "kind": "color", "default": "#2dd4bf", "when": { "key": "style", "eq": "single" } },
+      { "key": "segments", "label": "Segmented (LED) bars", "kind": "bool", "default": true },
+      { "key": "peaks", "label": "Peak caps", "kind": "bool", "default": true },
+      { "key": "falloff", "label": "Fall speed", "kind": "enum", "default": "normal", "values": ["slow", "normal", "fast"] },
+      { "key": "title", "label": "Title (empty = none)", "kind": "string", "default": "" }
+    ],
+    "feeds": ["spectrum:{bars}"],
+    "actions": []
+  },
+  {
+    "type": "shortcuts", "name": "Shortcut grid", "category": "Computer", "icon": "🎛️",
+    "desc": "Keys that run key combinations, programs or commands on the PC. Only the entries listed here can ever run.",
+    "w": 12, "h": 6, "min_w": 2, "min_h": 1,
+    "options": [
+      { "key": "columns", "label": "Columns", "kind": "number", "default": 4, "min": 1, "max": 8 },
+      { "key": "items", "label": "Shortcuts", "kind": "list", "default": [],
+        "help": "One per line: label | action | icon. Action: keys:ctrl+shift+m, run:program args, ps:PowerShell command, open:https://... or a path. Example: Mute mic | keys:ctrl+shift+m | 🎙" }
+    ],
+    "feeds": [],
+    "actions": ["shortcut.run"]
+  },
+  {
+    "type": "button", "name": "Big button", "category": "Computer", "icon": "🔘",
+    "desc": "One shortcut as a large key.",
+    "w": 3, "h": 2, "min_w": 1, "min_h": 1,
+    "options": [
+      { "key": "label", "label": "Label", "kind": "string", "default": "Button" },
+      { "key": "icon", "label": "Icon (emoji or short text)", "kind": "string", "default": "" },
+      { "key": "action", "label": "Action", "kind": "string", "default": "",
+        "help": "keys:ctrl+shift+m, run:program args, ps:PowerShell command, open:https://... or a path." },
+      { "key": "showLabel", "label": "Show the label", "kind": "bool", "default": true }
+    ],
+    "feeds": [],
+    "actions": ["shortcut.run"]
+  },
+  {
+    "type": "trackpad", "name": "Trackpad", "category": "Computer", "icon": "🖱️",
+    "desc": "Control the PC cursor: drag to move, tap to click, hold to drag, edge scroll bar, two fingers to right-click and scroll (Windows).",
+    "w": 6, "h": 6, "min_w": 3, "min_h": 3,
+    "options": [
+      { "key": "control", "label": "Allow controlling the mouse from the phone", "kind": "bool", "default": false },
+      { "key": "sensitivity", "label": "Pointer sensitivity", "kind": "number", "default": 1, "min": 0.2, "max": 5, "step": 0.1 },
+      { "key": "acceleration", "label": "Pointer acceleration", "kind": "bool", "default": true },
+      { "key": "doubleTapDrag", "label": "Double-tap to drag", "kind": "bool", "default": false },
+      { "key": "holdDuration", "label": "Drag hold duration / double-tap interval (ms)", "kind": "number", "default": 350, "min": 150, "max": 1500, "step": 50 },
+      { "key": "scrollSpeed", "label": "Scroll speed", "kind": "number", "default": 1, "min": 0.2, "max": 5, "step": 0.1 },
+      { "key": "naturalScroll", "label": "Natural scrolling", "kind": "bool", "default": false },
+      { "key": "scrollBar", "label": "Edge scroll bar", "kind": "enum", "default": "right", "values": ["right", "left", "none"] },
+      { "key": "scrollBarWidth", "label": "Scroll bar width (px)", "kind": "number", "default": 36, "min": 20, "max": 120, "step": 4 }
+    ],
+    "feeds": [],
+    "actions": ["input.mouse"]
+  },
+  {
+    "type": "clipboard", "name": "Clipboard history", "category": "Computer", "icon": "📋",
+    "desc": "The last 10 texts copied on the computer (Windows), kept in memory only; copies Windows marks as private are skipped. Tap one to copy it again. Nothing is recorded until you switch it on.",
+    "w": 4, "h": 4, "min_w": 3, "min_h": 2,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "Clipboard" },
+      { "key": "record", "label": "Remember what is copied on the computer and show it on the phone (including passwords from apps that do not mark them private; memory only)", "kind": "bool", "default": false },
+      { "key": "paste", "label": "Also paste it into the window in front after a tap", "kind": "bool", "default": false }
+    ],
+    "feeds": ["clipboard:{record}"],
+    "actions": ["clipboard.copy"]
+  },
+  {
+    "type": "app-console", "name": "App console", "category": "Computer", "icon": "🎛️",
+    "desc": "Keys and a dial that follow the app in front on the PC: Photoshop gets its brushes, a video editor its cuts. Windows only.",
+    "w": 6, "h": 4, "min_w": 3, "min_h": 3,
+    "options": [
+      { "key": "control", "label": "Send keys to the computer", "kind": "bool", "default": false },
+      { "key": "dial", "label": "Show the dial", "kind": "bool", "default": true },
+      { "key": "profiles", "label": "Apps and their keys", "kind": "list", "default": [],
+        "help": "One app per line: program.exe: Label=keys; Label=keys; dial=left,right. Use * for any other app. Example: photoshop.exe: Brush=b; Undo=ctrl+z; dial=[,]" }
+    ],
+    "feeds": ["fgapp"],
+    "actions": ["console.key"]
+  },
+  {
+    "type": "command", "name": "Command", "category": "Computer", "icon": "💻",
+    "desc": "Runs a command on the computer every N seconds and shows its output (PowerShell on Windows, sh elsewhere).",
+    "w": 4, "h": 2, "min_w": 2, "min_h": 1,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "Command" },
+      { "key": "command", "label": "Command (runs on the computer)", "kind": "text", "default": "Get-Date -Format HH:mm:ss" },
+      { "key": "interval", "label": "Every (seconds)", "kind": "number", "default": 30, "min": 5, "max": 86400 }
+    ],
+    "feeds": ["command:{interval}:{command}"],
+    "actions": []
+  }
+]

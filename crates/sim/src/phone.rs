@@ -374,7 +374,7 @@ impl SimPhone {
     pub async fn wait_until(&self, dur: Duration, pred: impl Fn(&[Recorded]) -> bool) -> bool {
         let end = Instant::now() + dur;
         loop {
-            if pred(&self.inner.log.lock().unwrap()) {
+            if pred(&self.recorded()) {
                 return true;
             }
             if Instant::now() >= end {

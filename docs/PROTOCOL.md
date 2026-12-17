@@ -122,3 +122,82 @@ The phone must treat a stream stall > 5 s as a drop, reconnect with backoff 1s, 
 - Sampler runs at 1 Hz only while an SSE client or an editor live-preview is attached.
 - CPU/disk/net rates use deltas between samples; first sample reports 0.
 - Ping: ICMP not required; TCP connect time to `ping_host:443` is acceptable (document in code).
+
+---
+
+# Protocol v2: widget platform (wave 0)
+
+Everything above stays valid. v2 only adds. `PROTOCOL_VERSION` becomes 2; `Info` gains `"protocol": 2`. A v1 phone keeps working (it ignores `feed` events).
+
+## 7. Widget definitions (catalogue)
+
+`GET /api/widgets` returns `[WidgetDef]`. `WidgetDef` is extended (all new fields optional, defaulted):
+
+```jsonc
+{ "type": "weather", "name": "Weather", "category": "Weather & sky", "icon": "🌤", "desc": "...",
+  "w": 4, "h": 3, "min_w": 2, "min_h": 2,
+  "options": [ OptionDef ],
+  "feeds":   ["weather:{location}"],        // feed templates, see section 8
+  "actions": ["demo.bump"] }                // actions the widget may invoke, see section 9
+
+// OptionDef
+{ "key": "location", "label": "Location", "kind": "string", "default": "", "help": "...",
+  "values": ["a","b"],        // enum / multi
+  "min": 0, "max": 100, "step": 1,   // number
+  "when": {"key":"mode","eq":"custom"} }   // optional: show only when another option equals a value
+```
+
+Option kinds: `enum`, `bool`, `multi`, `number`, `string`, `text` (multi-line), `color`, `secret`, `url`, `list` (array of strings), `time` (`HH:MM`), `page` (a page id). `secret` options store the NAME of a secret (section 11), never the value, in `Widget.options`.
+Categories (exact strings, same as the original): `Web & data`, `Time`, `Personal`, `Weather & sky`, `Computer`, `AI & code`, `Layout`, `Control Deck`.
+A widget type is valid in `Config` iff it exists in the catalogue returned by `builtin_widget_defs()` (replaces the fixed `KNOWN_WIDGET_TYPES`). Unknown types are rejected by `Config::validate` as before.
+Widget `Widget.options` is a JSON object; values are validated against `OptionDef` kind (type only, no range enforcement beyond number min/max). Unknown option keys are kept (forward compatible).
+
+## 8. Feeds (per-widget data, demand-driven)
+
+A *feed* is a named JSON document produced by an agent-side *provider* and pushed to phones when it changes.
+
+- Feed id = `<provider>` or `<provider>:<param>`. `WidgetDef.feeds` are templates: `{key}` is replaced by the widget's option `key` (stringified; empty/missing option -> template skipped). Example: `"weather:{location}"` with `location="Paris"` -> `weather:Paris`.
+- The **active set** = union of feeds of all widgets on all pages of the current config. The agent samples a feed only while (a) it is in the active set and (b) at least one SSE client or editor preview is attached. Each provider declares a refresh interval (`min 1 s`), samples are run off the async reactor, and a slow provider never delays others (per-feed timeout 10 s -> `ok:false`).
+- SSE event `feed`:
+  ```jsonc
+  { "id": "weather:Paris", "rev": 12, "t": 1760000000000, "ok": true, "error": null, "data": { ... } }
+  ```
+  `rev` increases per feed on every change (identical consecutive data does not bump rev and is not re-sent). On connect the agent sends the cached latest event of every active feed right after `config`. When the config changes, feeds leaving the active set stop; entering ones start at once.
+- `GET /api/feed/<id>` (URL-encoded) returns the latest `FeedEvent` or 404 (poll fallback, also used by the editor).
+- `GET /api/feeds` (local) lists `[ {id, provider, interval_ms, last_t, ok, error} ]` for diagnostics.
+- Built-in demo provider `demo` (feed `demo`): `{ "n": <counter incremented by action demo.bump>, "t": <unix ms> }`, interval 1 s. Widget type `demo-counter` (category `Layout`, hidden from the editor palette unless `?dev=1`) uses it. These exist only to test the platform end to end.
+
+## 9. Actions (phone -> agent)
+
+`POST /api/action` (USB/LAN with key, or Local):
+
+```jsonc
+{ "page": "home", "widget": "w3", "action": "demo.bump", "args": { } }
+// 200 { "ok": true,  "data": <any json or null> }
+// 400 unknown page/widget, action not listed in the widget's WidgetDef.actions, bad args
+// 404 no handler registered for the action,   500/200 {"ok":false,"error":"..."} handler failure
+```
+
+The agent resolves the widget from the current config and refuses actions not declared by its `WidgetDef.actions`. Handlers are registered by exact action name (`namespace.verb`) with a trait `ActionHandler`; each handler gets `(widget: &Widget, args: &Value) -> Result<Value>`, runs off-reactor with a 10 s timeout, and must not run shell commands unless the widget options explicitly define the command (wave-specific rule). Rate limit: 20 actions/s per key.
+
+## 10. Widget data (user-editable state)
+
+For widgets that store user data (notes, checklists, counters): `GET /api/widget-data/<page>/<widget>` -> JSON (default `{}`), `PUT` same path with a JSON body (<= 64 KiB, 413 otherwise). Persisted under `<data_dir>/widget-data/<page>__<widget>.json`; deleted when the widget disappears from the config. A `PUT` pushes SSE event `widget_data` `{ "page": "...", "widget": "...", "rev": n, "data": {...} }` to every client (so phone edits show in the editor and vice versa).
+
+## 11. Secrets
+
+API keys/tokens never travel in `Config` or to the phone. `<data_dir>/secrets.json` (plain JSON, file permissions restricted where the OS supports it). Local listener only:
+`GET /api/secrets` -> `{ "keys": ["slack_token", ...] }` (names only), `PUT /api/secrets` body `{ "name": "slack_token", "value": "xoxb-..." }` (value `null` deletes). Providers read secrets through the `SecretStore` trait; the editor shows `secret` options as a dropdown of existing names plus an inline "set value" field that calls `PUT /api/secrets`. Secret values must never be logged or included in errors/feeds.
+
+## 12. SSE additions
+
+| Event | Data | When |
+|---|---|---|
+| `feed` | `FeedEvent` | section 8 |
+| `widget_data` | `WidgetDataEvent` | section 10 |
+
+Both are ignored by unknown clients. The 15 s keepalive and stall rules are unchanged.
+
+## 13. Phone-side widget contract
+
+The phone keeps a registry `type -> WidgetImpl` and draws unknown types as a placeholder card ("<type>: not supported on this phone"). A widget implementation declares which `State` parts and feeds it reads, draws into a rect with the Theme, and may emit actions (taps) and widget-data writes. The phone sends actions via `POST /api/action` with its key and shows failures as a toast.

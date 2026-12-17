@@ -327,8 +327,19 @@ pub fn known_widget_types() -> Vec<&'static str> {
 }
 
 const CLOCK_PROVIDERS: [&str; 13] = [
-    "claude", "codex", "antigravity", "grok", "ollama", "opencode", "opencodego", "zai", "minimax",
-    "commandcode", "vibe", "kiro", "kimi",
+    "claude",
+    "codex",
+    "antigravity",
+    "grok",
+    "ollama",
+    "opencode",
+    "opencodego",
+    "zai",
+    "minimax",
+    "commandcode",
+    "vibe",
+    "kiro",
+    "kimi",
 ];
 
 fn core_widget_defs() -> Vec<WidgetDef> {
@@ -348,7 +359,12 @@ fn core_widget_defs() -> Vec<WidgetDef> {
                     opt("hour24", Bool, &[], json!(true)),
                     // options of the original clock (widgets.json)
                     opt("status", Bool, &[], json!(true)),
-                    opt("providers", Multi, &CLOCK_PROVIDERS, json!(["claude", "codex", "antigravity", "grok", "vibe"])),
+                    opt(
+                        "providers",
+                        Multi,
+                        &CLOCK_PROVIDERS,
+                        json!(["claude", "codex", "antigravity", "grok", "vibe"]),
+                    ),
                     opt("weather", Bool, &[], json!(true)),
                     opt("date", Bool, &[], json!(true)),
                     opt("blinkColon", Bool, &[], json!(true)),

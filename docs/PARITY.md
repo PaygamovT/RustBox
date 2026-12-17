@@ -44,7 +44,7 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 1 | Computer | `volume` | Volume | todo |
 | 1 | Layout | `pagebuttons` | Page buttons | todo |
 | 1 | Layout | `stack` | Smart Stack | todo |
-| 1 | Personal | `agenda` | Agenda | todo |
+| 1 | Personal | `agenda` | Agenda | done (basic): ICS files/URLs only (option `source`), no Windows/macOS system calendar; autoHide hides the content but the card stays; not verified live against Google/Outlook URLs |
 | 1 | Personal | `battery` | Phone battery | todo |
 | 1 | Personal | `breathe` | Breathe | todo |
 | 1 | Personal | `checklist` | Checklist | todo |
@@ -56,21 +56,21 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 1 | Personal | `phoneapps` | Apps (this device) | todo |
 | 1 | Personal | `photos` | Photo frame | todo |
 | 1 | Personal | `quote` | Quote | todo |
-| 1 | Time | `alarm` | Next alarm | todo |
-| 1 | Time | `analog` | Analog clock | todo |
-| 1 | Time | `calendar` | Calendar | todo |
-| 1 | Time | `clock` | Clock | done (basic) |
-| 1 | Time | `countdown` | Countdown | todo |
-| 1 | Time | `focushistory` | Focus history | todo |
-| 1 | Time | `nextup` | Next up | todo |
-| 1 | Time | `pomodoro` | Pomodoro | todo |
-| 1 | Time | `prayer-times` | Prayer times | todo |
-| 1 | Time | `progress` | Time progress | todo |
-| 1 | Time | `stopwatch` | Stopwatch | todo |
-| 1 | Time | `timer` | Quick timer | todo |
-| 1 | Time | `water-intake` | Water intake | todo |
-| 1 | Time | `wordclock` | Word clock | todo |
-| 1 | Time | `worldclock` | World clocks | todo |
+| 1 | Time | `alarm` | Next alarm | done (basic): own alarms stored in widget data (add/toggle/delete on the phone, daily repeat, ring = pulsing full-widget alert until tapped); the original reads Android's next-alarm - impossible without a Java change; no vibration/sound |
+| 1 | Time | `analog` | Analog clock | done |
+| 1 | Time | `calendar` | Calendar | done (month grid, ‹ › browse, week number, Monday-first; no locale/week-start setting) |
+| 1 | Time | `clock` | Clock | done (status line = CPU/RAM/uptime only, `providers` option kept but no quota data; weather line needs a `weather:{location}` feed from the weather group, not verified live) |
+| 1 | Time | `countdown` | Countdown | done |
+| 1 | Time | `focushistory` | Focus history | done (basic): minutes arrive via action `focus.add` from Pomodoro taps, shown from feed `focus`; steps that end unattended are credited on the next tap of that Pomodoro |
+| 1 | Time | `nextup` | Next up | done (basic): same ICS source as agenda; autoHide hides content only |
+| 1 | Time | `pomodoro` | Pomodoro | done (basic): full plan/sequence/rounds/tapToStart/long-break logic, state in widget data; no vibration/sound on the phone |
+| 1 | Time | `prayer-times` | Prayer times | done: offline calculation, 6 methods, Hanafi, high-latitude rule; Ramadan check for Umm al-Qura is tabular; location from lat/lon options or `location` (weather feed), not verified live |
+| 1 | Time | `progress` | Time progress | done |
+| 1 | Time | `stopwatch` | Stopwatch | done |
+| 1 | Time | `timer` | Quick timer | done (basic): presets, run/pause/clear, full-widget alert until dismissed; no vibration/sound |
+| 1 | Time | `water-intake` | Water intake | done (basic): +250/+500/undo (original has a free amount field), reminder shown in the widget (no notification/sound) |
+| 1 | Time | `wordclock` | Word clock | done |
+| 1 | Time | `worldclock` | World clocks | done (compiled-in tz database via chrono-tz) |
 | 1 | Weather & sky | `air` | Air quality | todo |
 | 1 | Weather & sky | `forecast` | Forecast | todo |
 | 1 | Weather & sky | `moon` | Moon | todo |

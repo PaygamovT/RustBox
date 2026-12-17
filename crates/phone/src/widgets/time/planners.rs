@@ -97,7 +97,7 @@ fn event_color(cx: &DrawCtx, e: &Event) -> macroquad::prelude::Color {
     color(e.color.unwrap_or(cx.pal.accent))
 }
 
-fn events_of<'a>(w: &'a WidgetView) -> (Option<Vec<Event>>, Vec<String>) {
+fn events_of(w: &WidgetView) -> (Option<Vec<Event>>, Vec<String>) {
     let ev = w.first_feed_data().and_then(parse_events);
     let only = calendar_filter(w.opt_str("calendars").unwrap_or(""));
     (ev, only)
@@ -145,8 +145,6 @@ impl WidgetImpl for Calendar {
         centered(cx, &month, r.x + r.w / 2.0, r.y + head_h / 2.0, ts * 1.25, r.w * 0.6, Weight::Bold, mcol);
         let ay = r.y + head_h / 2.0;
         glyph(Glyph::Prev, r.x + ts, ay, ts * 0.6, cx.muted());
-        glyph(Glyph::Next, r.x + r.w * 0.2 + ts, ay, ts * 0.6, cx.muted());
-        let _ = ay;
         self.hits.add(Rect::new(r.x, r.y, r.w * 0.2, head_h), 0);
         self.hits.add(Rect::new(r.right() - r.w * 0.2, r.y, r.w * 0.2, head_h), 1);
         self.hits.add(Rect::new(r.x + r.w * 0.2, r.y, r.w * 0.6, head_h), 2);
@@ -154,11 +152,11 @@ impl WidgetImpl for Calendar {
         let wk = week_number(NaiveDate::from_ymd_opt(y, m, now.day().min(days_in_month(y, m))).unwrap_or(now.date()), first);
         cx.fonts.draw_aligned(
             &format!("W{wk}"),
-            r.x + r.w * 0.2 + ts * 2.0,
+            r.right() - ts * 2.0 - r.w * 0.16,
             r.y + head_h / 2.0 + ts * 0.35,
-            r.w * 0.2,
+            r.w * 0.16,
             ts * 0.85,
-            Align::Left,
+            Align::Right,
             Weight::Regular,
             cx.muted(),
         );
@@ -238,7 +236,7 @@ impl WidgetImpl for Agenda {
         let timed: Vec<&&Event> = list.iter().filter(|e| !e.all_day).collect();
         let cur = timed.iter().find(|e| e.start <= now).map(|e| **e);
         let next = timed.iter().find(|e| e.start > now).map(|e| **e);
-        let small_mode = rect.h < 110.0;
+        let small_mode = rect.h < 110.0 || rect.w < 150.0;
         if small_mode {
             match cur.or(next).or(list.first().copied()) {
                 None => {
@@ -480,8 +478,10 @@ impl WidgetImpl for Prayer {
                 return;
             }
         };
-        if !label.is_empty() {
-            cx.fonts.draw_aligned(&label, r.x + r.w * 0.5, ty, r.w * 0.5, ts, Align::Right, Weight::Regular, cx.muted());
+        let title_w = cx.fonts.width("Prayer times", ts, Weight::Regular);
+        if !label.is_empty() && r.w > title_w + 50.0 {
+            let lw = r.w - title_w - 10.0;
+            cx.fonts.draw_aligned(&label, r.right() - lw, ty, lw, ts, Align::Right, Weight::Regular, cx.muted());
         }
         let opts = prayer::Options {
             method: w.opt_str("method").unwrap_or("mwl").to_string(),
@@ -495,8 +495,10 @@ impl WidgetImpl for Prayer {
         // "next" line
         let big = (r.h * 0.16).clamp(13.0, 26.0);
         let y = ty + big * 1.5;
+        let count = prayer::fmt_countdown(next.at - ms);
+        let big = cx.fonts.fit_size(&format!("{}  {count}", next.key.name()), big, r.w, Weight::Bold);
         cx.fonts.draw(next.key.name(), r.x, y, big, Weight::Bold, cx.accent());
-        cx.fonts.draw_aligned(&prayer::fmt_countdown(next.at - ms), r.x, y, r.w, big, Align::Right, Weight::Bold, cx.fg());
+        cx.fonts.draw_aligned(&count, r.x, y, r.w, big, Align::Right, Weight::Bold, cx.fg());
         let mut top = y + 6.0;
         if next.today.estimated {
             let es = ts * 0.85;
@@ -509,7 +511,7 @@ impl WidgetImpl for Prayer {
             let ry = top + row_h * i as f32;
             let hot = !next.tomorrow && *k == next.key;
             if hot {
-                rounded_rect(Rect::new(r.x - 3.0, ry, r.w + 6.0, row_h), 5.0, crate::ui::shapes::with_alpha(cx.pal.accent, 0.18));
+                rounded_rect(Rect::new(r.x - 3.0, ry, r.w + 6.0, row_h), 5.0, color(crate::core::model::mix(cx.pal.card(), cx.pal.accent, 0.25)));
             }
             let t: NaiveDateTime = local_civil(next.today.get(*k));
             let prefix = if next.today.estimated { "~" } else { "" };

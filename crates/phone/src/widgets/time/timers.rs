@@ -12,7 +12,7 @@ use super::logic::*;
 use super::pomo::{self, PomoState, Plan};
 use super::ui::*;
 use crate::core::layout::Rect;
-use crate::ui::shapes::{circle, color, line, polyline, rounded_rect, with_alpha};
+use crate::ui::shapes::{circle, color, line, polyline, rounded_rect};
 use crate::ui::text::{Align, Weight};
 use crate::widgets::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 
@@ -34,6 +34,10 @@ fn split_layout(r: Rect) -> (Rect, Rect) {
         let d = (r.h * 0.62).min(r.w);
         (Rect::new(r.x + (r.w - d) / 2.0, r.y, d, d), Rect::new(r.x, r.y + d + 4.0, r.w, r.h - d - 4.0))
     }
+}
+
+fn ts_guess(r: Rect) -> f32 {
+    small(r)
 }
 
 fn day_of_ms(ms: i64) -> String {
@@ -122,7 +126,7 @@ impl WidgetImpl for Pomodoro {
                 };
                 let pulse = 0.6 + 0.4 * ((w.time * 6.0).sin() as f32);
                 let h = ps * 2.2;
-                rounded_rect(Rect::new(rect.x + 6.0, rect.y + 6.0, rect.w - 12.0, h), h / 2.0, with_alpha(accent, 0.55 + 0.4 * pulse));
+                rounded_rect(Rect::new(rect.x + 6.0, rect.y + 6.0, rect.w - 12.0, h), h / 2.0, color(crate::core::model::mix(cx.pal.card(), accent, 0.6 + 0.4 * pulse)));
                 centered(cx, msg, rect.x + rect.w / 2.0, rect.y + 6.0 + h / 2.0, ps * 1.05, rect.w - 30.0, Weight::Bold, color(cx.pal.bg));
             }
         }
@@ -197,7 +201,11 @@ impl WidgetImpl for FocusHistory {
         };
         let (ty, ts) = title(cx, r, "Focus history");
         let sum: u32 = mins.iter().sum();
-        cx.fonts.draw_aligned(&format!("{sum} min"), r.x, ty, r.w, ts * 1.1, Align::Right, Weight::Bold, cx.fg());
+        let tw_title = cx.fonts.width("Focus history", ts, Weight::Regular);
+        let total_txt = format!("{sum} min");
+        if r.w > tw_title + cx.fonts.width(&total_txt, ts * 1.1, Weight::Bold) + 12.0 {
+            cx.fonts.draw_aligned(&total_txt, r.x, ty, r.w, ts * 1.1, Align::Right, Weight::Bold, cx.fg());
+        }
         let labels_h = ts * 1.6;
         let plot = Rect::new(r.x, ty + ts * 1.4, r.w, (r.bottom() - labels_h - ty - ts * 1.4).max(10.0));
         self.plot = plot;
@@ -215,7 +223,8 @@ impl WidgetImpl for FocusHistory {
             circle(p.0, p.1, if last { 5.0 } else { 3.0 }, if last { cx.accent() } else { cx.fg() });
         }
         for (i, d) in dates.iter().enumerate() {
-            let name = WEEKDAYS_SHORT[d.weekday().num_days_from_monday() as usize];
+            let full = WEEKDAYS_SHORT[d.weekday().num_days_from_monday() as usize];
+            let name = if col_w < 34.0 { &full[..1] } else { full };
             let col = if i == 6 { cx.fg() } else { cx.muted() };
             centered(cx, name, plot.x + col_w * (i as f32 + 0.5), r.bottom() - ts * 0.55, ts * 0.95, col_w, if i == 6 { Weight::Bold } else { Weight::Regular }, col);
         }
@@ -348,7 +357,7 @@ impl WidgetImpl for StopwatchW {
         let ls = (ts * 0.95).max(9.0);
         let top = by + bsz * 0.5 + ls * 1.3;
         let room = ((r.bottom() - top) / (ls * 1.4)).floor().max(0.0) as usize;
-        for (k, (i, s)) in splits.iter().enumerate().rev().take(room.min(5)).enumerate().map(|(k, (i, s))| (k, (i, s))) {
+        for (k, (i, s)) in splits.iter().enumerate().rev().take(room.min(5)).enumerate() {
             let y = top + k as f32 * ls * 1.4;
             cx.fonts.draw(&format!("#{}", i + 1), r.x + r.w * 0.2, y, ls, Weight::Regular, cx.muted());
             cx.fonts.draw_aligned(&fmt_stopwatch(*s), r.x, y, r.w * 0.8, ls, Align::Right, Weight::Regular, cx.fg());
@@ -404,7 +413,8 @@ impl WidgetImpl for AlarmW {
             return;
         }
         let ttl = w.opt_str("title").filter(|t| !t.is_empty()).unwrap_or("Next alarm");
-        let (ty, ts) = title(cx, r, ttl);
+        let (ty, ts) = title(cx, Rect::new(r.x, r.y, (r.w - ts_guess(r) * 2.4).max(20.0), r.h), ttl);
+        let ts = ts.max(1.0);
         let plus = (r.right() - ts * 0.9, r.y + ts * 0.5);
         circle(plus.0, plus.1, ts * 0.95, cx.track());
         glyph(if self.editing.is_some() { Glyph::Close } else { Glyph::Plus }, plus.0, plus.1, ts * 0.5, cx.fg());
@@ -513,11 +523,9 @@ impl WidgetImpl for AlarmW {
                     cx.put_data(alarms.to_json());
                 }
             }
-            i if i >= A_REMOVE => {
-                if i - A_REMOVE < alarms.list.len() {
-                    alarms.list.remove(i - A_REMOVE);
-                    cx.put_data(alarms.to_json());
-                }
+            i if i >= A_REMOVE && i - A_REMOVE < alarms.list.len() => {
+                alarms.list.remove(i - A_REMOVE);
+                cx.put_data(alarms.to_json());
             }
             _ => {}
         }
@@ -557,7 +565,18 @@ impl WidgetImpl for WaterW {
         crate::ui::shapes::progress_bar(Rect::new(r.x, by, r.w, (r.h * 0.07).clamp(5.0, 10.0)), total as f32 / goal as f32, cx.track(), blue);
         let remaining = goal.saturating_sub(total);
         let rem_text = if remaining == 0 { "Goal reached".to_string() } else { format!("{remaining} ml remaining") };
-        cx.fonts.draw_fit(&rem_text, r.x, by + ts * 2.0 + 2.0, ts * 1.05, r.w, 0.0, Weight::Regular, cx.muted());
+        let line_y = by + ts * 2.0 + 2.0;
+        if water.reminder_due(now, interval, goal) {
+            // the reminder takes the place of the "remaining" line (opaque: no corner double-blend)
+            let pulse = 0.5 + 0.5 * ((w.time * 4.0).sin() as f32);
+            let h = ts * 2.0;
+            let rc = Rect::new(r.x, line_y - ts * 1.4, r.w, h);
+            let fill = crate::core::model::mix(cx.pal.card(), [0x38, 0xbd, 0xf8], 0.5 + 0.5 * pulse);
+            rounded_rect(rc, h / 2.0, color(fill));
+            centered(cx, "Time to drink water", rc.x + rc.w / 2.0, rc.y + h / 2.0, ts * 1.1, rc.w - 12.0, Weight::Bold, color(cx.pal.bg));
+        } else {
+            cx.fonts.draw_fit(&rem_text, r.x, line_y, ts * 1.05, r.w, 0.0, Weight::Regular, cx.muted());
+        }
         let bh = (r.h * 0.22).clamp(24.0, 40.0);
         let row_y = r.bottom() - bh;
         let n = 3.0;
@@ -568,13 +587,6 @@ impl WidgetImpl for WaterW {
             let rc = Rect::new(r.x + i as f32 * (bw + gap), row_y, bw, bh);
             let (fill, text) = if *amt == 0 { (cx.track(), cx.muted()) } else { (cx.track(), cx.fg()) };
             chip(cx, &mut self.hits, *amt + if *amt == 0 { 1 } else { 0 }, rc, label, ts * 1.2, fill, text);
-        }
-        if water.reminder_due(now, interval, goal) {
-            let pulse = 0.5 + 0.5 * ((w.time * 4.0).sin() as f32);
-            let h = ts * 2.0;
-            let rc = Rect::new(r.x, row_y - h - 4.0, r.w, h);
-            rounded_rect(rc, h / 2.0, with_alpha([0x38, 0xbd, 0xf8], 0.35 + 0.5 * pulse));
-            centered(cx, "Time to drink water", rc.x + rc.w / 2.0, rc.y + h / 2.0, ts * 1.1, rc.w - 12.0, Weight::Bold, color(cx.pal.bg));
         }
     }
 

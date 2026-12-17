@@ -132,7 +132,11 @@ impl WidgetImpl for Clock {
             )
         };
         let mm = format!("{:02}", t.minute());
-        let ss = seconds.then(|| format!(":{:02}", t.second())).unwrap_or_default();
+        let ss = if seconds {
+            format!(":{:02}", t.second())
+        } else {
+            String::new()
+        };
         let full = format!("{hh}:{mm}{ss}{ap}");
         let size = cx.fonts.fit_size(&full, (area_h * 0.78).clamp(14.0, 110.0), r.w, Weight::Bold);
         let total_w = cx.fonts.width(&full, size, Weight::Bold);
@@ -301,10 +305,10 @@ impl WidgetImpl for WorldClock {
             if vertical {
                 // name left, time right, note under the name
                 let nm = (inner.h * 0.3).clamp(10.0, 16.0);
-                let big = (inner.h * 0.55).clamp(14.0, 40.0);
+                let big = (inner.h * 0.5).clamp(14.0, 34.0);
                 let tw = cx.fonts.width(&time, big, Weight::Bold).min(inner.w * 0.5);
-                cx.fonts.draw_aligned(&z.name, inner.x, inner.y + inner.h * 0.45, inner.w - tw - 8.0, nm * 1.1, crate::ui::text::Align::Left, Weight::Bold, cx.fg());
-                cx.fonts.draw_aligned(&note, inner.x, inner.y + inner.h * 0.8, inner.w - tw - 8.0, nm * 0.85, crate::ui::text::Align::Left, Weight::Regular, cx.muted());
+                cx.fonts.draw_fit(&z.name, inner.x, inner.y + inner.h * 0.45, nm * 1.1, inner.w - tw - 8.0, 0.0, Weight::Bold, cx.fg());
+                cx.fonts.draw_fit(&note, inner.x, inner.y + inner.h * 0.8, nm * 0.85, inner.w - tw - 8.0, 0.0, Weight::Regular, cx.muted());
                 cx.fonts.draw_fit(&time, inner.right(), inner.y + inner.h * 0.68, big, inner.w * 0.5, 1.0, Weight::Bold, cx.fg());
             } else {
                 let nm = (inner.h * 0.2).clamp(9.0, 16.0);

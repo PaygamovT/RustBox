@@ -5,6 +5,9 @@
 //!
 //! `clock` replaces the MVP one registered by `core` (groups register in file-name order).
 
+// drawing helpers take (ctx, text, geometry, colours) like the rest of the UI toolkit
+#![allow(clippy::too_many_arguments)]
+
 #[path = "time/clockmath.rs"]
 pub mod clockmath;
 #[path = "time/clocks.rs"]

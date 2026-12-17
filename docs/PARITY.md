@@ -3,6 +3,11 @@
 Source of truth for "everything in the original". Status values: `todo`, `wip`, `done`, `done (basic)` (exists but options/behaviour are a subset).
 Update this file in the same commit that changes a status. Original: 165 widgets, 34 templates, ~290 agent modules, 24 README translations.
 
+## Status log
+
+- Wave 0 (platform) **done and verified**: protocol v2, agent platform (providers/feeds/actions/widget-data/secrets), phone widget registry + drawing toolkit, editor schema-driven options + secrets. Verified end to end on a real phone (Flip 3): tap on `demo-counter` -> `demo.bump` action -> agent feed -> SSE -> counter shows 3. 271 tests green.
+- Wave 1 in preparation: groups `time`, `weather-personal`, `system`, `media-input`, then `layout` (stack, pagebuttons) + templates.
+
 ## Waves
 
 | Wave | Content | Depends on |

@@ -207,31 +207,30 @@ pub fn gb_text(bytes: f64) -> String {
     }
 }
 
-/// `CPU name` without the vendor, trademarks and filler ("Ryzen 9 7950X").
+/// CPU model without the vendor, trademarks, generation and filler ("Ryzen 9 7950X").
 pub fn cpu_model(n: &str) -> String {
-    let mut s = n.replace("(TM)", " ").replace("(R)", " ").replace("(tm)", " ");
+    let cleaned = n.replace("(TM)", " ").replace("(R)", " ").replace("(tm)", " ");
     let mut words: Vec<&str> = Vec::new();
-    let owned = std::mem::take(&mut s);
-    let lower_skip = ["amd", "intel", "cpu", "processor"];
-    let mut skip_next_at = false;
-    for w in owned.split_whitespace() {
+    let mut after_at = false;
+    let mut iter = cleaned.split_whitespace().peekable();
+    while let Some(w) = iter.next() {
         let l = w.to_lowercase();
-        let gen = l.len() > 3
-            && l.ends_with("gen")
-            && l[..l.len() - 3].trim_end_matches(char::is_alphabetic).chars().all(|c| c.is_ascii_digit());
-        if skip_next_at {
-            skip_next_at = false;
+        if after_at {
+            after_at = false; // the clock speed after "@"
             continue;
         }
         if w == "@" {
-            skip_next_at = true;
+            after_at = true;
             continue;
         }
-        if lower_skip.contains(&l.as_str()) || l.ends_with("-core") || l == "gen" || gen {
-            continue;
+        // "... with Radeon Graphics": built-in graphics are not part of the model
+        if (l == "with" || l == "w/") && iter.peek().is_some_and(|nx| nx.to_lowercase().starts_with("radeon")) {
+            break;
         }
-        // "12th Gen" arrives as two words: "12th" then "Gen"
-        if l.len() > 2 && l[..l.len() - 2].chars().all(|c| c.is_ascii_digit()) && ["th", "st", "nd", "rd"].contains(&&l[l.len() - 2..]) {
+        let ordinal = l.len() > 2
+            && l[..l.len() - 2].chars().all(|c| c.is_ascii_digit())
+            && ["th", "st", "nd", "rd"].contains(&&l[l.len() - 2..]);
+        if ["amd", "intel", "cpu", "processor", "gen"].contains(&l.as_str()) || l.ends_with("-core") || ordinal {
             continue;
         }
         words.push(w);
@@ -704,6 +703,7 @@ mod tests {
         assert_eq!(cpu_model("AMD Ryzen 9 7950X 16-Core Processor"), "Ryzen 9 7950X");
         assert_eq!(cpu_model("12th Gen Intel(R) Core(TM) i7-12700K"), "Core i7-12700K");
         assert_eq!(cpu_model("Intel(R) Core(TM) i7-9700K CPU @ 3.60GHz"), "Core i7-9700K");
+        assert_eq!(cpu_model("AMD Ryzen 5 5500U with Radeon Graphics"), "Ryzen 5 5500U");
         assert_eq!(short_gpu("NVIDIA GeForce RTX 3070"), "GeForce RTX 3070");
         assert_eq!(short_gpu("AMD Radeon(TM) Graphics"), "Radeon Graphics");
         assert_eq!(gb_text(12.0 * GB), "12");

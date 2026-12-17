@@ -16,6 +16,14 @@ use serde_json::{json, Value};
 
 /// Idle time after which the computer counts as unused.
 pub const IDLE_LIMIT_S: u64 = 120;
+/// `RUSTBOX_CTIME_IDLE_S` overrides the idle limit (manual testing on an unattended machine).
+fn idle_limit_s() -> u64 {
+    std::env::var("RUSTBOX_CTIME_IDLE_S")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(IDLE_LIMIT_S)
+}
+
 const KEEP_DAYS: usize = 8;
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
@@ -169,7 +177,7 @@ pub fn foreground_app() -> Option<String> {
             };
             if GetLastInputInfo(&mut li).as_bool() {
                 let idle_ms = GetTickCount().wrapping_sub(li.dwTime) as u64;
-                if idle_ms > IDLE_LIMIT_S * 1000 {
+                if idle_ms > idle_limit_s() * 1000 {
                     return None;
                 }
             }
@@ -236,6 +244,13 @@ pub fn feed(sh: &Arc<Shared>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Manual probe: `cargo test -p rustbox-agent foreground_probe -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn foreground_probe() {
+        println!("today_day = {:?}, foreground = {:?}", today_day(), foreground_app());
+    }
 
     #[test]
     fn calendar_round_trip() {

@@ -96,7 +96,7 @@ impl WidgetImpl for AppsWidget {
         let top = r.y + ts + 12.0;
         let foot = 24.0;
         let grid = Rect::new(r.x, top, r.w, r.bottom() - top - foot);
-        let cols = ((r.w / 120.0).floor() as usize).clamp(2, 8);
+        let cols = ((r.w / 90.0).floor() as usize).clamp(2, 8);
         let tile_h = 64.0;
         let (_, cap) = tiles(grid, cols, tile_h, 0);
         let (a, b, pages) = paging(apps.len(), cap, self.page);

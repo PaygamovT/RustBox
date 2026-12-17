@@ -191,6 +191,7 @@ mod win {
         dedicated: PDH_HCOUNTER,
         shared: PDH_HCOUNTER,
         warm: bool,
+        last_util: std::collections::HashMap<String, f64>,
     }
 
     // The PDH handles are plain integers owned by this struct and only used under a mutex.
@@ -251,6 +252,7 @@ mod win {
                     dedicated,
                     shared,
                     warm: false,
+                    last_util: Default::default(),
                 })
             }
         }
@@ -290,7 +292,8 @@ mod win {
             let dedicated = self.read(self.dedicated);
             let shared = self.read(self.shared);
             let warm = std::mem::replace(&mut self.warm, true);
-            self.adapters
+            let adapters = std::mem::take(&mut self.adapters);
+            let out = adapters
                 .iter()
                 .map(|a| {
                     let find = |v: &[(String, f64)]| {
@@ -299,8 +302,13 @@ mod win {
                             .map(|(_, x)| *x as u64)
                     };
                     let integrated = a.dedicated < (1 << 30);
-                    let util = (warm && !engines.is_empty())
+                    // An empty read (counters being re-enumerated) keeps the previous load.
+                    let fresh = (warm && !engines.is_empty())
                         .then(|| engine_load(engines.iter().map(|(n, v)| (n.as_str(), *v)), &a.key));
+                    if let Some(u) = fresh {
+                        self.last_util.insert(a.key.clone(), u);
+                    }
+                    let util = fresh.or_else(|| self.last_util.get(&a.key).copied());
                     Gpu {
                         name: a.name.clone(),
                         vendor: vendor_name(a.vendor).into(),
@@ -314,7 +322,9 @@ mod win {
                         ..Gpu::default()
                     }
                 })
-                .collect()
+                .collect();
+            self.adapters = adapters;
+            out
         }
     }
 

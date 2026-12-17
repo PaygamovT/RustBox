@@ -49,11 +49,15 @@ pub struct Hist {
 
 impl Hist {
     pub fn push(&mut self, key: &'static str, v: Option<f64>) {
+        // No reading, no sample: a metric the PC cannot report keeps an empty history.
+        let Some(v) = v.filter(|x| x.is_finite()) else {
+            return;
+        };
         let q = self.map.entry(key).or_default();
         if q.len() == HIST_LEN {
             q.pop_front();
         }
-        q.push_back(v.filter(|x| x.is_finite()).unwrap_or(0.0));
+        q.push_back(v);
     }
 
     pub fn json(&self) -> Value {
@@ -76,7 +80,7 @@ fn pct(used: Option<u64>, total: Option<u64>) -> Option<f64> {
 /// Appends the main GPU's numbers to the histories (`gpupower` falls back to percent of the limit).
 pub fn push_gpu_hist(h: &mut Hist, g: Option<&gpu::Gpu>, swap_pct: Option<f64>, cpu_temp: Option<f64>, cpu_power: Option<f64>) {
     h.push("gpu", g.and_then(|g| g.util));
-    h.push("vram", g.and_then(|g| mem_pct(g)));
+    h.push("vram", g.and_then(mem_pct));
     h.push("swap", swap_pct);
     h.push("gputemp", g.and_then(|g| g.temp));
     h.push("hotspot", g.and_then(|g| g.hot_spot));
@@ -345,11 +349,13 @@ mod tests {
             h.push("gpu", Some(i as f64));
         }
         h.push("gpu", Some(f64::NAN));
+        h.push("gpu", None);
+        h.push("temp", None);
         let j = h.json();
         let a = j["gpu"].as_array().unwrap();
         assert_eq!(a.len(), HIST_LEN);
-        assert_eq!(a.last().unwrap(), &json!(0.0));
-        assert_eq!(a[HIST_LEN - 2], json!(199.0));
+        assert_eq!(a.last().unwrap(), &json!(199.0));
+        assert!(j.get("temp").is_none());
     }
 
     #[test]

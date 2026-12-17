@@ -44,6 +44,7 @@ pub fn text_mid(cx: &DrawCtx, text: &str, x: f32, mid: f32, size: f32, max_w: f3
     cx.fonts.draw_fit(text, x, mid + size * 0.35, size, max_w, anchor, weight, col);
 }
 
+#[allow(clippy::too_many_arguments)]
 /// Value text followed by a smaller unit; returns the total width drawn.
 pub fn value_unit(cx: &DrawCtx, value: &str, unit: &str, x: f32, base: f32, size: f32, max_w: f32, col: Color) -> f32 {
     let unit_size = (size * 0.42).max(9.0);

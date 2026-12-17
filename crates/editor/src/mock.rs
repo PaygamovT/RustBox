@@ -902,7 +902,8 @@ mod tests {
     async fn feeds_without_active_widgets_are_empty() {
         let app = api_router(Mock::default());
         let (_, list) = call(&app, req("GET", "/api/feeds", None)).await;
-        assert_eq!(list, json!([]));
+        // The default config's tiles have feeds of their own, but nothing uses `demo`.
+        assert!(list.as_array().unwrap().iter().all(|f| f["id"] != "demo"));
         assert_eq!(call(&app, req("GET", "/api/feed/demo", None)).await.0, 404);
     }
 

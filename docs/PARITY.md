@@ -6,6 +6,7 @@ Update this file in the same commit that changes a status. Original: 165 widgets
 ## Status log
 
 - Wave 0 (platform) **done and verified**: protocol v2, agent platform (providers/feeds/actions/widget-data/secrets), phone widget registry + drawing toolkit, editor schema-driven options + secrets. Verified end to end on a real phone (Flip 3): tap on `demo-counter` -> `demo.bump` action -> agent feed -> SSE -> counter shows 3. 271 tests green.
+- Group `system` (Computer): stat/gauge/chart/meters full options, gpu, topprocs, processes (guarded kill), docker, computer-time, apps, batteries, chargecare implemented; see "System group notes" below for what is verified and what is not.
 - Wave 1 in preparation: groups `time`, `weather-personal`, `system`, `media-input`, then `layout` (stack, pagebuttons) + templates.
 
 ## Waves
@@ -25,21 +26,21 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | Wave | Category | Type | Name | Status |
 |---|---|---|---|---|
 | 1 | Computer | `app-console` | App console | todo |
-| 1 | Computer | `apps` | All apps | todo |
-| 1 | Computer | `batteries` | Device batteries | todo |
+| 1 | Computer | `apps` | All apps | done (basic) |
+| 1 | Computer | `batteries` | Device batteries | done (basic) |
 | 1 | Computer | `button` | Big button | todo |
-| 1 | Computer | `chargecare` | Battery care | todo |
+| 1 | Computer | `chargecare` | Battery care | done (basic) |
 | 1 | Computer | `clipboard` | Clipboard history | todo |
 | 1 | Computer | `command` | Command | todo |
-| 1 | Computer | `computer-time` | Computer time | todo |
-| 1 | Computer | `docker` | Docker | todo |
-| 1 | Computer | `gpu` | GPU details | todo |
+| 1 | Computer | `computer-time` | Computer time | done |
+| 1 | Computer | `docker` | Docker | done |
+| 1 | Computer | `gpu` | GPU details | done |
 | 1 | Computer | `lyrics` | Synced lyrics | todo |
 | 1 | Computer | `media` | Now playing | todo |
-| 1 | Computer | `processes` | Processes | todo |
+| 1 | Computer | `processes` | Processes | done |
 | 1 | Computer | `shortcuts` | Shortcut grid | todo |
 | 1 | Computer | `spectrum` | Spectrum bars | todo |
-| 1 | Computer | `topprocs` | Top processes | todo |
+| 1 | Computer | `topprocs` | Top processes | done |
 | 1 | Computer | `trackpad` | Trackpad | todo |
 | 1 | Computer | `volume` | Volume | todo |
 | 1 | Layout | `pagebuttons` | Page buttons | todo |
@@ -76,19 +77,19 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 1 | Weather & sky | `moon` | Moon | todo |
 | 1 | Weather & sky | `sun` | Sun & moon | todo |
 | 1 | Weather & sky | `weather` | Weather | todo |
-| 2 | Computer | `chart` | Chart | done (basic) |
+| 2 | Computer | `chart` | Chart | done |
 | 2 | Computer | `dictate` | Dictation | todo |
 | 2 | Computer | `discord` | Discord | todo |
 | 2 | Computer | `discord-bar` | Discord current channel | todo |
 | 2 | Computer | `discord-chat` | Discord quick view | todo |
 | 2 | Computer | `discord-pings` | Discord ping ticker | todo |
 | 2 | Computer | `games` | Games | todo |
-| 2 | Computer | `gauge` | Gauge | done (basic) |
-| 2 | Computer | `meters` | Memory & disks | done (basic) |
+| 2 | Computer | `gauge` | Gauge | done |
+| 2 | Computer | `meters` | Memory & disks | done |
 | 2 | Computer | `obs` | OBS Studio | todo |
 | 2 | Computer | `onair` | On air | todo |
 | 2 | Computer | `rules` | Rules | todo |
-| 2 | Computer | `stat` | Metric tile | done (basic) |
+| 2 | Computer | `stat` | Metric tile | done |
 | 2 | Computer | `steam` | Steam friends | todo |
 | 2 | Computer | `steam-activity` | Steam friend activity | todo |
 | 2 | Computer | `steam-library` | Game library | todo |
@@ -197,3 +198,16 @@ Note: our MVP also has `net` and `ping` widget types that the original covers th
 - Hooks and prompts: Claude Code, Codex, OpenCode, Cursor, Copilot CLI, Pi, Vibe, WorkBuddy, Hermes: state + Allow/Deny from the phone.
 - Platform: tray icon, macOS app bundle, installers, auto-update, Linux/macOS builds, QNAP container, plugin system (manifest, approval), browser panel, appearance engine, locales sync, SignPath-style signing (n/a), iOS app (experimental in original).
 - Settings page: full original editor parity (widget catalogue UI, per-widget options, icons upload, sounds, fonts, wallpaper, secrets).
+
+## System group notes
+
+Verified on this PC (Windows 11, AMD Ryzen 5 5500U, AMD Radeon iGPU, no NVIDIA, no Docker, laptop battery): GPU load and memory against `Get-Counter` (VRAM identical to the byte, load within sampling noise), process list, process kill (unit/integration tests with a real child process), installed-apps scan (162 Start-menu entries), laptop battery, computer-time foreground detection. Not verified live: NVIDIA (`nvidia-smi` parsing is tested with sample output only), Docker against a real engine (fake-server tests), Linux/macOS code paths (apps, sysfs batteries, Unix socket).
+
+Known gaps (honest list):
+- No GPU/CPU temperature, power, fan or clock for AMD/Intel (needs LibreHardwareMonitor/ADL/vendor APIs; the metrics show "needs LibreHardwareMonitor" like the original). NVIDIA gets all of them through `nvidia-smi`.
+- `batteries`: only the computer's own battery (Windows) and Linux `power_supply` devices. Logitech/Razer/Corsair/Sonix HID protocols and Bluetooth GATT levels are not implemented; "include the panel phone" has no effect (the Rust panel cannot read the phone battery yet).
+- `chargecare`: needs the phone battery (no Android bridge in the Rust panel); draws an empty ring with an explanation.
+- `apps`: no search box (no on-screen keyboard), no app icons (letter tiles), paged instead of scrolled.
+- `topprocs`: tapping a row shows its instances but ending processes is only offered by `processes` (the original lets any process widget end them when one allows it).
+- Option labels: the editor shows option *values* (`gputemp`), not the original's human labels, and `showWhen includesAny` is not expressible in `OptionWhen` yet (the `details` and `netMinKBps` options are always shown).
+- Charts use the last 60 samples (1 Hz), the original keeps 90 s.

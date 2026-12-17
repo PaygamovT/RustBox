@@ -395,9 +395,11 @@ mod tests {
     #[test]
     fn all_known_types_accepted() {
         for (i, t) in known_widget_types().iter().enumerate() {
-            assert!(cfg(vec![w("a", t, (i % 12) as u32, (i / 12) as u32 % 6, 1, 1)])
+            assert!(
+                cfg(vec![w("a", t, (i % 12) as u32, (i / 12) as u32 % 6, 1, 1)])
                     .validate()
-                    .is_ok());
+                    .is_ok()
+            );
         }
     }
 

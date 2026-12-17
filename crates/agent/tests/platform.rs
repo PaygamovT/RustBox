@@ -175,7 +175,7 @@ async fn new_sse_client_gets_cached_feeds_right_after_config() {
 #[tokio::test]
 async fn feed_polling_and_diagnostics() {
     let h = Harness::new(false).await;
-    // Nothing active yet.
+    // The demo feed is not active yet (the default config's tiles have feeds of their own).
     let r = h.http.get(h.local("/api/feed/demo")).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
     let list: Vec<FeedInfo> = h
@@ -187,7 +187,7 @@ async fn feed_polling_and_diagnostics() {
         .json()
         .await
         .unwrap();
-    assert!(list.is_empty());
+    assert!(list.iter().all(|f| f.id != "demo"));
 
     save_demo_config(&h).await;
     assert_eq!(h.agent.sse_clients(), 0, "polling needs no SSE client");

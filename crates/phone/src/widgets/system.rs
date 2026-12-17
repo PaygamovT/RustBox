@@ -13,7 +13,7 @@ use super::{DrawCtx, WidgetImpl, WidgetRegistry, WidgetView};
 use crate::core::format::format_uptime;
 use crate::core::layout::Rect;
 use crate::ui::shapes::{arc, color, rounded_rect, sparkline, with_alpha};
-use crate::ui::text::Weight;
+use crate::ui::text::{Align, Weight};
 
 #[path = "system/apps.rs"]
 mod apps;
@@ -129,7 +129,7 @@ impl WidgetImpl for Stat {
         // sparkline behind the text, lower part
         let plot = Rect::new(r.x, r.y + r.h * 0.5, r.w, r.h * 0.5);
         sparkline(plot, &pts, crate::core::history::HISTORY_LEN, 2.0, with_alpha(cx.pal.series(m.color()), 0.55));
-        cx.fonts.draw_fit(&label, r.x, r.y + ts, ts, r.w, 0.0, Weight::Regular, cx.muted());
+        cx.fonts.draw_aligned(&label, r.x, r.y + ts, r.w, ts, Align::Left, Weight::Regular, cx.muted());
         let lines = if sub2.is_empty() { 1.0 } else { 2.0 };
         let big = ((r.h - ts - 6.0 - lines * (ts + 3.0)) * 0.92).clamp(14.0, 64.0);
         let base = r.y + ts + 6.0 + big * 0.82;
@@ -271,21 +271,30 @@ impl WidgetImpl for Chart {
                 top = base + 8.0;
             } else {
                 let mut x = r.x;
-                let size = (r.h * 0.12).clamp(11.0, 18.0);
+                let mut size = (r.h * 0.12).clamp(11.0, 18.0);
+                let texts: Vec<String> = ms
+                    .iter()
+                    .map(|m| {
+                        let rd = metrics::reading(*m, &s, false);
+                        let prefix = match m {
+                            Metric::Down => "Down ".to_string(),
+                            Metric::Up => "Up ".to_string(),
+                            _ => format!("{} ", m.label()),
+                        };
+                        format!("{prefix}{} {}", rd.text, rd.unit).trim_end().to_string()
+                    })
+                    .collect();
+                let total = |sz: f32| texts.iter().map(|t| cx.fonts.width(t, sz, Weight::Bold) + sz).sum::<f32>();
+                while size > 8.0 && total(size) > r.w + size {
+                    size -= 0.5;
+                }
                 let base = top + size;
-                for m in &ms {
-                    let rd = metrics::reading(*m, &s, false);
-                    let prefix = match m {
-                        Metric::Down => "Down ".to_string(),
-                        Metric::Up => "Up ".to_string(),
-                        _ => format!("{} ", m.label()),
-                    };
-                    let text = format!("{prefix}{} {}", rd.text, rd.unit).trim_end().to_string();
-                    let width = cx.fonts.width(&text, size, Weight::Bold);
+                for (m, text) in ms.iter().zip(&texts) {
+                    let width = cx.fonts.width(text, size, Weight::Bold);
                     if x + width > r.right() + 1.0 && x > r.x {
                         break;
                     }
-                    cx.fonts.draw(&text, x, base, size, Weight::Bold, series_color(cx, m.color()));
+                    cx.fonts.draw(text, x, base, size, Weight::Bold, series_color(cx, m.color()));
                     x += width + size;
                 }
                 top = base + 8.0;
@@ -401,8 +410,9 @@ impl WidgetImpl for Meters {
         let size = (row_h * 0.38).clamp(9.0, 15.0);
         for (i, row) in rows.iter().take(shown).enumerate() {
             let y = top + i as f32 * row_h;
-            text_mid(cx, &row.label, r.x, y + row_h * 0.3, size, r.w * 0.62, 0.0, Weight::Regular, cx.muted());
-            text_mid(cx, &row.text, r.right(), y + row_h * 0.3, size, r.w * 0.4, 1.0, Weight::Bold, cx.fg());
+            let vw = cx.fonts.width(&row.text, size, Weight::Bold).min(r.w * 0.5);
+            cx.fonts.draw_aligned(&row.label, r.x, y + row_h * 0.3 + size * 0.35, r.w - vw - 10.0, size, Align::Left, Weight::Regular, cx.muted());
+            text_mid(cx, &row.text, r.right(), y + row_h * 0.3, size, r.w * 0.5, 1.0, Weight::Bold, cx.fg());
             let bar = Rect::new(r.x, y + row_h * 0.3 + size * 0.7, r.w, (row_h * 0.16).clamp(3.0, 6.0));
             rounded_rect(bar, bar.h / 2.0, cx.track());
             let col = match row.color {
@@ -547,7 +557,8 @@ impl WidgetImpl for GpuCard {
         for (i, row) in rows.iter().take(fit.max(if avail >= 16.0 { 1 } else { 0 })).enumerate() {
             let ry = y + i as f32 * row_h;
             let size = (row_h * 0.4).clamp(9.0, 14.0);
-            text_mid(cx, &row.label, r.x, ry + row_h * 0.3, size, r.w * 0.5, 0.0, Weight::Regular, cx.muted());
+            let vw = cx.fonts.width(&row.text, size, Weight::Bold).min(r.w * 0.5);
+            cx.fonts.draw_aligned(&row.label, r.x, ry + row_h * 0.3 + size * 0.35, r.w - vw - 10.0, size, Align::Left, Weight::Regular, cx.muted());
             text_mid(cx, &row.text, r.right(), ry + row_h * 0.3, size, r.w * 0.5, 1.0, Weight::Bold, cx.fg());
             let bar = Rect::new(r.x, ry + row_h * 0.3 + size * 0.7, r.w, 5.0);
             rounded_rect(bar, 2.5, cx.track());

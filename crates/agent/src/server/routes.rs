@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{Query, Request, State as AxState};
-use axum::http::{header, HeaderValue, Method, StatusCode};
+use axum::extract::{Path, Query, Request, State as AxState};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{from_fn_with_state, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse, Response};
@@ -14,8 +14,9 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::stream::{self, Stream, StreamExt};
 use rustbox_protocol::{
-    builtin_templates, builtin_widget_defs, Config, PairClaimRequest, PairClaimResponse, PairData,
-    PairStart, SseEvent, KEY_HEADER, SSE_KEEPALIVE_SECS,
+    builtin_templates, builtin_widget_defs, resolve_feed_ids, widget_def, ActionRequest,
+    ActionResponse, Config, FeedEvent, FeedInfo, PairClaimRequest, PairClaimResponse, PairData,
+    PairStart, SecretPut, SecretsList, SseEvent, KEY_HEADER, SSE_KEEPALIVE_SECS,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -57,6 +58,14 @@ pub fn router_with(hub: Arc<Hub>, kind: Kind, extra: Option<Router>) -> Router {
         .route("/api/templates", get(templates))
         .route("/api/widgets", get(widgets))
         .route("/api/latency", get(latency))
+        .route("/api/feed/{id}", get(get_feed))
+        .route("/api/feeds", get(list_feeds))
+        .route("/api/action", post(post_action))
+        .route(
+            "/api/widget-data/{page}/{widget}",
+            get(get_widget_data).put(put_widget_data),
+        )
+        .route("/api/secrets", get(get_secrets).put(put_secrets))
         .route("/api/pair", get(pair_usb))
         .route("/api/pair/start", post(pair_start))
         .route("/api/pair/cancel", post(pair_cancel))
@@ -97,6 +106,8 @@ fn local_only(method: &Method, path: &str) -> bool {
     matches!(
         (method, path),
         (&Method::PUT, "/api/config")
+            | (_, "/api/feeds")
+            | (_, "/api/secrets")
             | (_, "/api/pair/start")
             | (_, "/api/pair/cancel")
             | (_, "/api/pair/status")
@@ -163,6 +174,7 @@ async fn stream_events(
     let guard = h.attach_client();
     let rx = h.subscribe();
     let mut initial = vec![SseEvent::Hello(h.info()), SseEvent::Config(h.config())];
+    initial.extend(h.feeds.cached_active().into_iter().map(SseEvent::Feed));
     if let Some(s) = h.fresh_latest() {
         initial.push(SseEvent::Stats(s));
     }
@@ -304,4 +316,208 @@ async fn pair_usb(AxState(h): AxState<Arc<Hub>>) -> Result<Response, ApiError> {
     r.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(r)
+}
+
+// ---- protocol v2: widget platform ------------------------------------------------------------
+
+/// How long an action handler may run.
+const ACTION_TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest accepted secret value.
+const MAX_SECRET_BYTES: usize = 16 * 1024;
+
+async fn get_feed(
+    AxState(h): AxState<Arc<Hub>>,
+    Path(id): Path<String>,
+) -> Result<Json<FeedEvent>, ApiError> {
+    match h.feeds.get(&id).await {
+        Some(e) => Ok(Json(e)),
+        None => Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "unknown or inactive feed",
+        )),
+    }
+}
+
+async fn list_feeds(AxState(h): AxState<Arc<Hub>>) -> Json<Vec<FeedInfo>> {
+    Json(h.feeds.list())
+}
+
+fn action_reply(code: StatusCode, r: ActionResponse) -> Response {
+    (code, Json(r)).into_response()
+}
+
+fn action_error(code: StatusCode, msg: impl Into<String>) -> Response {
+    action_reply(
+        code,
+        ActionResponse {
+            ok: false,
+            data: None,
+            error: Some(msg.into()),
+        },
+    )
+}
+
+async fn post_action(AxState(h): AxState<Arc<Hub>>, headers: HeaderMap, body: Bytes) -> Response {
+    let who = headers
+        .get(KEY_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(crate::store::hash_key)
+        .unwrap_or_else(|| "local".into());
+    if !h.action_limiter.allow(&who, h.clock.now_ms()) {
+        return action_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate limit: 20 actions per second",
+        );
+    }
+    let req: ActionRequest = match serde_json::from_slice(&body) {
+        Ok(r) => r,
+        Err(e) => return action_error(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")),
+    };
+    if !(req.args.is_null() || req.args.is_object()) {
+        return action_error(StatusCode::BAD_REQUEST, "args must be an object or null");
+    }
+    let config = h.config();
+    let Some(page) = config.pages.iter().find(|p| p.id == req.page) else {
+        return action_error(
+            StatusCode::BAD_REQUEST,
+            format!("unknown page '{}'", req.page),
+        );
+    };
+    let Some(widget) = page.widgets.iter().find(|w| w.id == req.widget) else {
+        return action_error(
+            StatusCode::BAD_REQUEST,
+            format!("unknown widget '{}'", req.widget),
+        );
+    };
+    let declared = widget_def(&widget.kind).is_some_and(|d| d.actions.contains(&req.action));
+    if !declared {
+        return action_error(
+            StatusCode::BAD_REQUEST,
+            format!(
+                "widget type '{}' does not declare action '{}'",
+                widget.kind, req.action
+            ),
+        );
+    }
+    let Some(handler) = h.registry.action_handler(&req.action) else {
+        return action_error(
+            StatusCode::NOT_FOUND,
+            format!("no handler for action '{}'", req.action),
+        );
+    };
+    let (ctx, w, action, args) = (h.ctx.clone(), widget.clone(), req.action.clone(), req.args);
+    let job = tokio::task::spawn_blocking(move || handler.handle(&ctx, &w, &action, &args));
+    let failed =
+        |e: String| action_error(StatusCode::INTERNAL_SERVER_ERROR, h.ctx.secrets.redact(&e));
+    match tokio::time::timeout(ACTION_TIMEOUT, job).await {
+        Ok(Ok(Ok(data))) => {
+            // The action probably changed what the widget's feeds report: refresh them now.
+            h.feeds.poke(&resolve_feed_ids(widget));
+            action_reply(
+                StatusCode::OK,
+                ActionResponse {
+                    ok: true,
+                    data: Some(data),
+                    error: None,
+                },
+            )
+        }
+        Ok(Ok(Err(e))) => failed(format!("{e:#}")),
+        Ok(Err(_)) => failed("action handler panicked".into()),
+        Err(_) => failed("action timed out after 10 s".into()),
+    }
+}
+
+/// The widget must exist in the current config (also keeps stray files from piling up).
+fn widget_exists(h: &Hub, page: &str, widget: &str) -> Result<(), ApiError> {
+    let ok = h
+        .config()
+        .pages
+        .iter()
+        .any(|p| p.id == page && p.widgets.iter().any(|w| w.id == widget));
+    if ok {
+        Ok(())
+    } else {
+        Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "unknown page or widget",
+        ))
+    }
+}
+
+async fn get_widget_data(
+    AxState(h): AxState<Arc<Hub>>,
+    Path((page, widget)): Path<(String, String)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    widget_exists(&h, &page, &widget)?;
+    Ok(Json(h.ctx.widget_data.get(&page, &widget)))
+}
+
+async fn put_widget_data(
+    AxState(h): AxState<Arc<Hub>>,
+    Path((page, widget)): Path<(String, String)>,
+    body: Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    use crate::platform::{WidgetDataError, MAX_WIDGET_DATA_BYTES};
+    widget_exists(&h, &page, &widget)?;
+    if body.len() > MAX_WIDGET_DATA_BYTES {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "widget data is limited to 64 KiB",
+        ));
+    }
+    let data: serde_json::Value = serde_json::from_slice(&body)
+        .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?;
+    let ev = h
+        .ctx
+        .widget_data
+        .put(&page, &widget, data)
+        .map_err(|e| match e {
+            WidgetDataError::TooLarge => {
+                ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, e.to_string())
+            }
+            WidgetDataError::Io(_) => {
+                ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+            }
+        })?;
+    let out = json!({ "rev": ev.rev });
+    h.publish(SseEvent::WidgetData(ev));
+    Ok(Json(out))
+}
+
+async fn get_secrets(AxState(h): AxState<Arc<Hub>>) -> Json<SecretsList> {
+    Json(SecretsList {
+        keys: h.ctx.secrets.names(),
+    })
+}
+
+async fn put_secrets(
+    AxState(h): AxState<Arc<Hub>>,
+    body: Bytes,
+) -> Result<Json<SecretsList>, ApiError> {
+    let put: SecretPut = serde_json::from_slice(&body)
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "invalid JSON body"))?;
+    if !crate::platform::valid_secret_name(&put.name) {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "secret name must be 1-64 characters of A-Z a-z 0-9 _ . -",
+        ));
+    }
+    if put
+        .value
+        .as_ref()
+        .is_some_and(|v| v.len() > MAX_SECRET_BYTES)
+    {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "secret value too long",
+        ));
+    }
+    h.ctx
+        .secrets
+        .set(&put.name, put.value)
+        .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "cannot save secrets"))?;
+    Ok(Json(SecretsList {
+        keys: h.ctx.secrets.names(),
+    }))
 }

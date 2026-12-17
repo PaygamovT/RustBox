@@ -73,6 +73,10 @@ pub struct AgentOptions {
     pub clock: Option<Arc<dyn Clock>>,
     /// Mounted on the Local listener as fallback (the editor UI serves `/` from here).
     pub extra_local_router: Option<axum::Router>,
+    /// Provider/action registry override (tests). Default: `providers::register_all`.
+    pub registry: Option<crate::platform::Registry>,
+    /// Feed scheduling override (tests). Default: 1 s minimum interval, 10 s timeout.
+    pub feed_options: Option<crate::platform::FeedHubOptions>,
 }
 
 impl AgentOptions {
@@ -89,6 +93,8 @@ impl AgentOptions {
             pc_name: None,
             clock: None,
             extra_local_router: None,
+            registry: None,
+            feed_options: None,
         }
     }
 }
@@ -168,7 +174,20 @@ pub async fn start(opts: AgentOptions, stats: Arc<dyn StatsSource>) -> Result<Ru
         .with_context(|| format!("bind USB listener on port {}", opts.usb_port))?;
     let (local_addr, usb_addr) = (local.local_addr()?, usb.local_addr()?);
 
+    let registry = opts.registry.unwrap_or_else(|| {
+        let mut r = crate::platform::Registry::new();
+        crate::providers::register_all(&mut r);
+        r
+    });
+    let widget_data = Arc::new(
+        crate::platform::WidgetDataStore::open(&opts.data_dir).context("open widget-data dir")?,
+    );
+    let secrets = Arc::new(crate::platform::FileSecretStore::open(&opts.data_dir));
     let hub = Hub::new(HubInit {
+        registry: Arc::new(registry),
+        secrets,
+        widget_data,
+        feed_opts: opts.feed_options.unwrap_or_default(),
         stats,
         store,
         clock: opts.clock.unwrap_or_else(|| Arc::new(SystemClock)),

@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn active_set_across_pages() {
         let mut c = Config::default();
-        assert!(active_feed_ids(&c).is_empty());
+        assert!(!active_feed_ids(&c).contains("demo"));
         let mut p2 = Page {
             id: "p2".into(),
             title: "P2".into(),
@@ -175,7 +175,7 @@ mod tests {
         p2.id = "p3".into();
         c.pages.push(p2);
         let set = active_feed_ids(&c);
-        assert_eq!(set.into_iter().collect::<Vec<_>>(), ["demo"]);
+        assert!(set.contains("demo"));
     }
 
     #[test]

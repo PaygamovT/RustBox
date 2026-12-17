@@ -262,8 +262,6 @@ fn opt(key: &str, kind: OptionKind, values: &[&str], default: Value) -> OptionDe
     }
 }
 
-const METRICS: [&str; 6] = ["cpu", "ram", "disk", "net_down", "net_up", "ping"];
-
 fn def(
     kind: &str,
     name: &str,
@@ -327,7 +325,7 @@ pub fn known_widget_types() -> Vec<&'static str> {
 }
 
 fn core_widget_defs() -> Vec<WidgetDef> {
-    use OptionKind::{Bool, Enum, Multi};
+    use OptionKind::Bool;
     vec![
         def(
             "clock",
@@ -340,28 +338,6 @@ fn core_widget_defs() -> Vec<WidgetDef> {
                 opt("hour24", Bool, &[], json!(true)),
             ],
         ),
-        def(
-            "stat",
-            "Stat tile",
-            "Computer",
-            (3, 2),
-            vec![opt("metric", Enum, &METRICS, json!("cpu"))],
-        ),
-        def(
-            "gauge",
-            "Gauge",
-            "Computer",
-            (3, 3),
-            vec![opt("metric", Enum, &METRICS, json!("cpu"))],
-        ),
-        def(
-            "chart",
-            "Line chart",
-            "Computer",
-            (6, 3),
-            vec![opt("metrics", Multi, &METRICS, json!(["cpu"]))],
-        ),
-        def("meters", "Meters", "Computer", (4, 2), vec![]),
         def("net", "Network", "Computer", (4, 2), vec![]),
         def("ping", "Ping", "Computer", (3, 2), vec![]),
         WidgetDef {

@@ -72,6 +72,35 @@ impl HttpClient {
             .context("cannot read body")
     }
 
+    /// POST `application/x-www-form-urlencoded` fields and parse a JSON response (OAuth token calls).
+    pub fn post_form(&self, url: &str, fields: &[(&str, &str)]) -> Result<Value> {
+        let enc = |s: &str| -> String {
+            s.bytes()
+                .map(|b| {
+                    if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                        (b as char).to_string()
+                    } else {
+                        format!("%{b:02X}")
+                    }
+                })
+                .collect()
+        };
+        let body = fields
+            .iter()
+            .map(|(k, v)| format!("{}={}", enc(k), enc(v)))
+            .collect::<Vec<_>>()
+            .join("&");
+        let mut resp = self
+            .agent
+            .post(url)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .send(body.as_str())
+            .map_err(|e| anyhow::anyhow!("POST failed: {e}"))?;
+        resp.body_mut()
+            .read_json::<Value>()
+            .context("response is not JSON")
+    }
+
     /// POST a JSON body and parse a JSON response.
     pub fn post_json(&self, url: &str, body: &Value, headers: &[(&str, &str)]) -> Result<Value> {
         let mut req = self.agent.post(url);

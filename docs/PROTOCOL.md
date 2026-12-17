@@ -117,6 +117,8 @@ The phone must treat a stream stall > 5 s as a drop, reconnect with backoff 1s, 
 
 ## 6. Sampling rules
 
+- All `*_bps` fields are **bytes per second** (despite the name); disk `used`/`total` are bytes.
+
 - Sampler runs at 1 Hz only while an SSE client or an editor live-preview is attached.
 - CPU/disk/net rates use deltas between samples; first sample reports 0.
 - Ping: ICMP not required; TCP connect time to `ping_host:443` is acceptable (document in code).

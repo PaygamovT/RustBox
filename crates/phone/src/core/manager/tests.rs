@@ -172,7 +172,12 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, st: Arc<AgentState>)
             respond(&mut s, "200 OK", &serde_json::to_string(&state).unwrap()).await;
         }
         ("GET", "/api/config") => {
-            respond(&mut s, "200 OK", &serde_json::to_string(&Config::default()).unwrap()).await;
+            respond(
+                &mut s,
+                "200 OK",
+                &serde_json::to_string(&Config::default()).unwrap(),
+            )
+            .await;
         }
         ("GET", "/api/stream") => {
             let _ = s
@@ -241,11 +246,11 @@ async fn start_agent(mode: Mode, tls: bool) -> FakeAgent {
         cert_fp = fingerprint_hex(der.as_ref());
         let key = PrivatePkcs8KeyDer::from(ck.key_pair.serialize_der());
         let cfg = rustls::ServerConfig::builder_with_provider(crate::core::tls::provider())
-        .with_safe_default_protocol_versions()
-        .unwrap()
-        .with_no_client_auth()
-        .with_single_cert(vec![der], key.into())
-        .unwrap();
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![der], key.into())
+            .unwrap();
         acceptor = Some(TlsAcceptor::from(Arc::new(cfg)));
     }
     let st2 = st.clone();
@@ -348,7 +353,10 @@ async fn page_event_bumps_sequence() {
         .lock()
         .unwrap()
         .push("event: page\ndata: {\"page\":\"p2\"}\n\n".into());
-    let h = spawn(Arc::new(MemStorage::new(Some(creds(1, "")))), cfg(agent.port));
+    let h = spawn(
+        Arc::new(MemStorage::new(Some(creds(1, "")))),
+        cfg(agent.port),
+    );
     let s = wait_for(&h, "page request", |s| s.page_request.is_some()).await;
     assert_eq!(
         s.page_request,
@@ -362,15 +370,23 @@ async fn page_event_bumps_sequence() {
 #[tokio::test]
 async fn stall_is_a_drop_then_polls_then_reconnects() {
     let agent = start_agent(Mode::Silent, false).await;
-    let h = spawn(Arc::new(MemStorage::new(Some(creds(1, "")))), cfg(agent.port));
+    let h = spawn(
+        Arc::new(MemStorage::new(Some(creds(1, "")))),
+        cfg(agent.port),
+    );
     wait_for(&h, "stream up", |s| s.streaming).await;
     let up = Instant::now();
     // Silence longer than `stall` must drop the stream...
     wait_for(&h, "stream dropped", |s| !s.streaming).await;
-    assert!(up.elapsed() >= Duration::from_millis(250), "dropped too early");
+    assert!(
+        up.elapsed() >= Duration::from_millis(250),
+        "dropped too early"
+    );
     // ...and polling GET /api/state keeps the data fresh.
     wait_for(&h, "polled state", |s| {
-        !s.streaming && s.conn == ConnState::Usb && s.state.as_ref().is_some_and(|st| st.uptime_s == 7)
+        !s.streaming
+            && s.conn == ConnState::Usb
+            && s.state.as_ref().is_some_and(|st| st.uptime_s == 7)
     })
     .await;
     assert!(agent.st.count("/api/state") >= 1);
@@ -383,16 +399,28 @@ async fn stall_is_a_drop_then_polls_then_reconnects() {
 #[tokio::test]
 async fn closed_stream_triggers_reconnect() {
     let agent = start_agent(Mode::CloseAfterHello, false).await;
-    let h = spawn(Arc::new(MemStorage::new(Some(creds(1, "")))), cfg(agent.port));
-    wait_for(&h, "second stream request", |_| agent.st.count("/api/stream") >= 3).await;
+    let h = spawn(
+        Arc::new(MemStorage::new(Some(creds(1, "")))),
+        cfg(agent.port),
+    );
+    wait_for(&h, "second stream request", |_| {
+        agent.st.count("/api/stream") >= 3
+    })
+    .await;
     drop(h);
 }
 
 #[tokio::test]
 async fn backoff_grows_and_caps_while_offline() {
     let agent = start_agent(Mode::Down, false).await;
-    let h = spawn(Arc::new(MemStorage::new(Some(creds(1, "")))), cfg(agent.port));
-    wait_for(&h, "5 stream attempts", |_| agent.st.count("/api/stream") >= 5).await;
+    let h = spawn(
+        Arc::new(MemStorage::new(Some(creds(1, "")))),
+        cfg(agent.port),
+    );
+    wait_for(&h, "5 stream attempts", |_| {
+        agent.st.count("/api/stream") >= 5
+    })
+    .await;
     let snap = h.snapshot();
     assert_eq!(snap.conn, ConnState::Offline);
     assert!(!snap.streaming);
@@ -405,7 +433,10 @@ async fn backoff_grows_and_caps_while_offline() {
         .filter(|r| r.path == "/api/stream")
         .map(|r| r.at)
         .collect();
-    let gaps: Vec<u128> = times.windows(2).map(|w| (w[1] - w[0]).as_millis()).collect();
+    let gaps: Vec<u128> = times
+        .windows(2)
+        .map(|w| (w[1] - w[0]).as_millis())
+        .collect();
     // Delays are 50, 100, 200, 200 ms (plus poll/connect overhead).
     assert!(gaps[0] >= 45 && gaps[0] < 200, "gaps {gaps:?}");
     assert!(gaps[1] >= 95, "gaps {gaps:?}");
@@ -468,7 +499,11 @@ async fn wifi_with_wrong_fingerprint_is_refused() {
     tokio::time::sleep(Duration::from_millis(600)).await;
     let s = wait_for(&h, "offline", |s| s.conn == ConnState::Offline).await;
     assert!(!s.streaming && s.state.is_none());
-    assert_eq!(agent.st.count("/api/stream"), 0, "key must never reach an unpinned server");
+    assert_eq!(
+        agent.st.count("/api/stream"),
+        0,
+        "key must never reach an unpinned server"
+    );
 }
 
 #[tokio::test]
@@ -514,7 +549,10 @@ async fn pairing_trust_on_first_use_reports_check_string() {
         code: "123456".into(),
         fingerprint: None,
     });
-    wait_for(&h, "pair done", |s| matches!(s.pair, PairProgress::Done { .. })).await;
+    wait_for(&h, "pair done", |s| {
+        matches!(s.pair, PairProgress::Done { .. })
+    })
+    .await;
     assert_eq!(store.load().unwrap().fingerprint, agent.cert_fp);
 }
 
@@ -541,7 +579,10 @@ async fn pairing_failures() {
         code: "123456".into(),
         fingerprint: Some("11".repeat(32)),
     });
-    wait_for(&h, "working", |s| s.pair == PairProgress::Working || matches!(s.pair, PairProgress::Failed(_))).await;
+    wait_for(&h, "working", |s| {
+        s.pair == PairProgress::Working || matches!(s.pair, PairProgress::Failed(_))
+    })
+    .await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(store.load().is_none());
     assert_eq!(agent.st.count("/api/pair/claim"), 1);

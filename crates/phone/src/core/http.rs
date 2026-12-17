@@ -50,7 +50,8 @@ pub fn build_request(
     headers: &[(&str, &str)],
     body: Option<&str>,
 ) -> Vec<u8> {
-    let mut s = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nAccept: */*\r\n");
+    let mut s =
+        format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nAccept: */*\r\n");
     for (k, v) in headers {
         s.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -145,7 +146,11 @@ impl BodyDecoder {
     pub fn new(framing: Framing) -> Self {
         BodyDecoder {
             framing,
-            remaining: if let Framing::Length(n) = framing { n } else { 0 },
+            remaining: if let Framing::Length(n) = framing {
+                n
+            } else {
+                0
+            },
             state: ChunkState::Size,
             line: Vec::new(),
         }
@@ -310,11 +315,7 @@ impl<S: AsyncRead + Unpin> Response<S> {
 }
 
 /// One complete request/response; non-2xx becomes `HttpError::Status`.
-pub async fn request<S>(
-    stream: S,
-    request: &[u8],
-    timeout: Duration,
-) -> Result<Vec<u8>, HttpError>
+pub async fn request<S>(stream: S, request: &[u8], timeout: Duration) -> Result<Vec<u8>, HttpError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -344,7 +345,13 @@ mod tests {
 
     #[test]
     fn request_format() {
-        let r = build_request("POST", "/api/x", "h:1", &[("X-RustBox-Key", "k")], Some("{}"));
+        let r = build_request(
+            "POST",
+            "/api/x",
+            "h:1",
+            &[("X-RustBox-Key", "k")],
+            Some("{}"),
+        );
         let s = String::from_utf8(r).unwrap();
         assert!(s.starts_with("POST /api/x HTTP/1.1\r\nHost: h:1\r\n"));
         assert!(s.contains("X-RustBox-Key: k\r\n"));
@@ -354,7 +361,10 @@ mod tests {
 
     #[test]
     fn head_parsing() {
-        let h = parse_head("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked").unwrap();
+        let h = parse_head(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked",
+        )
+        .unwrap();
         assert_eq!(h.status, 200);
         assert_eq!(h.header("content-type"), Some("text/event-stream"));
         assert_eq!(h.body_framing(), Framing::Chunked);
@@ -419,7 +429,9 @@ mod tests {
                 .unwrap();
         });
         let req = build_request("GET", "/", "h", &[], None);
-        let err = request(client, &req, Duration::from_secs(2)).await.unwrap_err();
+        let err = request(client, &req, Duration::from_secs(2))
+            .await
+            .unwrap_err();
         assert!(matches!(err, HttpError::Status(401, _)));
     }
 }

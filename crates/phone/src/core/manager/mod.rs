@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rustbox_protocol::{
-    check_string, Config, Info, PairClaimRequest, PairClaimResponse, PairData, SseEvent,
-    SseParser, State, DEFAULT_PHONE_PORT, KEY_HEADER, SSE_STALL_SECS,
+    check_string, Config, Info, PairClaimRequest, PairClaimResponse, PairData, SseEvent, SseParser,
+    State, DEFAULT_PHONE_PORT, KEY_HEADER, SSE_STALL_SECS,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
@@ -107,7 +107,10 @@ pub enum PairProgress {
     Idle,
     Working,
     /// `check` is `AB-12-CD`, to compare with the PC.
-    Done { pc: String, check: String },
+    Done {
+        pc: String,
+        check: String,
+    },
     Failed(String),
 }
 
@@ -235,8 +238,15 @@ type BoxStream = Box<dyn AsyncStream>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Endpoint {
-    Plain { host: String, port: u16 },
-    Tls { host: String, port: u16, fingerprint: String },
+    Plain {
+        host: String,
+        port: u16,
+    },
+    Tls {
+        host: String,
+        port: u16,
+        fingerprint: String,
+    },
 }
 
 impl Endpoint {
@@ -291,11 +301,7 @@ impl Endpoint {
         http::request(stream, &req, t.request).await
     }
 
-    async fn open_stream(
-        &self,
-        t: &Timings,
-        key: &str,
-    ) -> Result<Response<BoxStream>, HttpError> {
+    async fn open_stream(&self, t: &Timings, key: &str) -> Result<Response<BoxStream>, HttpError> {
         let fut = async {
             let stream = self.connect(t).await?;
             let mut headers = Self::headers(Some(key));

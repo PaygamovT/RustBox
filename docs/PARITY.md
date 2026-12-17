@@ -93,28 +93,28 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 2 | Computer | `steam` | Steam friends | todo |
 | 2 | Computer | `steam-activity` | Steam friend activity | todo |
 | 2 | Computer | `steam-library` | Game library | todo |
-| 2 | Web & data | `bambu` | Bambu Lab printer | todo |
-| 2 | Web & data | `camera` | Camera | todo |
+| 2 | Web & data | `bambu` | Bambu Lab printer | done (basic): MQTT/TLS LAN report (state, %, time left, layer, temperatures); host/serial/access-code secret are widget options (the original keeps printers in global settings); no camera; not verified on a real printer |
+| 2 | Web & data | `camera` | Camera | done (basic): snapshot or MJPEG URL (`secret:NAME` keeps credentials hidden), 1 picture per 1-60 s (the feed platform minimum is 1 s, the original does 5 fps RTSP through ffmpeg; no RTSP); tap toggles whole picture; not verified on a real camera |
 | 2 | Web & data | `crypto` | Crypto prices | todo |
 | 2 | Web & data | `exchange` | Exchange rates | todo |
 | 2 | Web & data | `feeds` | News feeds | todo |
 | 2 | Web & data | `guba` | Stock forum | todo |
-| 2 | Web & data | `ha` | Home Assistant | todo |
-| 2 | Web & data | `ha-voice` | Home Assistant voice | todo |
+| 2 | Web & data | `ha` | Home Assistant | done: entity tiles, tap toggles lights/switches/fans/automations/locks/covers, runs scenes/scripts/buttons; entities and token secret are widget options; `control` re-checked by the agent; not verified against a real Home Assistant |
+| 2 | Web & data | `ha-voice` | Home Assistant voice | done (basic): typed text or quick phrases to the conversation API, reply shown; no speech recognition or TTS on the phone (macroquad has none), no offline option; not verified against a real Home Assistant |
 | 2 | Web & data | `hackernews` | Hacker News | todo |
-| 2 | Web & data | `hadash` | Home Assistant dashboard | todo |
+| 2 | Web & data | `hadash` | Home Assistant dashboard | done (basic): status card only (online/unreachable, address, dashboard path); the panel cannot embed web pages, kiosk/transparent options are kept but do nothing |
 | 2 | Web & data | `html` | Custom HTML | todo |
 | 2 | Web & data | `image` | Image | todo |
-| 2 | Web & data | `inbox` | Notifications | todo |
-| 2 | Web & data | `jellyfin` | Jellyfin | todo |
-| 2 | Web & data | `klipper` | Klipper printer | todo |
-| 2 | Web & data | `mail` | Mail | todo |
-| 2 | Web & data | `mqtt` | MQTT | todo |
-| 2 | Web & data | `octoprint` | OctoPrint printer | todo |
+| 2 | Web & data | `inbox` | Notifications | done (basic): `POST /api/notify` (title, text, level) feeds a 50-item list, hold to clear; `autoHide`/`giveTo` options exist but the layout does not hide the widget |
+| 2 | Web & data | `jellyfin` | Jellyfin | done (basic): now playing, continue watching, latest with posters (API key secret, first enabled user); read-only; HTTPS with a self-signed certificate is refused; not verified against a real server |
+| 2 | Web & data | `klipper` | Klipper printer | done (basic): Moonraker progress, ETA, layers, tool/bed temperatures for one printer per widget (the original lists several); not verified on a real printer |
+| 2 | Web & data | `mail` | Mail | done (basic): IMAP STATUS counts per account/folder (TLS, app password as secret, accounts typed in the widget options, plain IMAP only on localhost); not verified against a real mailbox |
+| 2 | Web & data | `mqtt` | MQTT | done (basic): background connection, values by key, buttons for configured publish actions (`control`); no toggles/sliders; not verified against a real broker |
+| 2 | Web & data | `octoprint` | OctoPrint printer | done (basic): job progress, ETA, file, nozzle/bed/chamber temperatures for one printer per widget; not verified on a real printer |
 | 2 | Web & data | `push` | Pushed value | todo |
-| 2 | Web & data | `slack` | Slack | todo |
+| 2 | Web & data | `slack` | Slack | done (basic): unread mentions and unread DMs through a user token secret, optional text; no toast on new messages; not verified against a real workspace |
 | 2 | Web & data | `stocks` | Stocks | todo |
-| 2 | Web & data | `trello` | Task board | todo |
+| 2 | Web & data | `trello` | Task board | done (basic): open cards by due date with board/list filter, done/no-due toggles; tap opens the card in this PC's browser (`open`, only addresses of the last card list); key and token are secrets; not verified against a real account |
 | 2 | Web & data | `websites` | Website status | todo |
 | 3 | AI & code | `codexbar` | CodexBar | todo |
 | 3 | AI & code | `gitea` | Gitea | todo |

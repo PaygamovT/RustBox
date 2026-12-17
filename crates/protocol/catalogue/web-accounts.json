@@ -1,0 +1,639 @@
+[
+ {
+  "type": "mail",
+  "name": "Mail",
+  "category": "Web & data",
+  "icon": "✉️",
+  "desc": "Unread mail in your IMAP accounts: a count for each account and folder, read by this PC without opening or marking anything.",
+  "w": 4,
+  "h": 3,
+  "min_w": 2,
+  "min_h": 1,
+  "options": [
+   {
+    "key": "accounts",
+    "label": "Accounts (one per line: name|host[:port]|user|secret|folders|tls)",
+    "kind": "text",
+    "default": "",
+    "help": "folders: comma separated, default INBOX. secret: name of the stored app password. tls: 1 (default) or 0 (localhost only). Example: Home|imap.gmail.com|me@gmail.com|gmail_app|INBOX,Work"
+   },
+   {
+    "key": "folders",
+    "label": "Show each folder's count",
+    "kind": "bool",
+    "default": true
+   }
+  ],
+  "feeds": [
+   "mail:{accounts}"
+  ],
+  "actions": []
+ },
+ {
+  "type": "inbox",
+  "name": "Notifications",
+  "category": "Web & data",
+  "icon": "📬",
+  "desc": "The latest messages sent with POST /api/notify (title, text, level).",
+  "w": 4,
+  "h": 3,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "autoHide",
+    "label": "Hide while there is nothing in it (the widgets next to it take its place)",
+    "kind": "bool",
+    "default": false
+   },
+   {
+    "key": "giveTo",
+    "label": "When hidden, give its space to",
+    "kind": "enum",
+    "default": "auto",
+    "values": [
+     "auto",
+     "left",
+     "right"
+    ],
+    "when": {
+     "key": "autoHide",
+     "eq": true
+    }
+   }
+  ],
+  "feeds": [
+   "inbox"
+  ],
+  "actions": [
+   "inbox.clear"
+  ]
+ },
+ {
+  "type": "slack",
+  "name": "Slack",
+  "category": "Web & data",
+  "icon": "💼",
+  "desc": "Unread Slack mentions and direct messages: who wrote, where and when (needs a Slack app of your own and its user token).",
+  "w": 6,
+  "h": 4,
+  "min_w": 3,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "token",
+    "label": "User token (secret name)",
+    "kind": "secret",
+    "default": "slack_token",
+    "help": "xoxp-... token with search:read, im:read, im:history, users:read."
+   },
+   {
+    "key": "text",
+    "label": "Show message text",
+    "kind": "bool",
+    "default": false
+   },
+   {
+    "key": "toast",
+    "label": "Toast for new mentions and messages",
+    "kind": "bool",
+    "default": false
+   }
+  ],
+  "feeds": [
+   "slack:{token}"
+  ],
+  "actions": []
+ },
+ {
+  "type": "trello",
+  "name": "Task board",
+  "category": "Web & data",
+  "icon": "🗂️",
+  "desc": "Your Trello cards by due date: overdue, today and next, with their board, list and labels (read-only; needs a Trello API key and token).",
+  "w": 5,
+  "h": 5,
+  "min_w": 3,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "key",
+    "label": "API key (secret name)",
+    "kind": "secret",
+    "default": "trello_key"
+   },
+   {
+    "key": "token",
+    "label": "API token (secret name)",
+    "kind": "secret",
+    "default": "trello_token"
+   },
+   {
+    "key": "boards",
+    "label": "Boards to show, by name, separated by commas (empty = all)",
+    "kind": "text",
+    "default": ""
+   },
+   {
+    "key": "showDone",
+    "label": "Show cards marked done",
+    "kind": "bool",
+    "default": false
+   },
+   {
+    "key": "noDue",
+    "label": "Show cards without a due date",
+    "kind": "bool",
+    "default": true
+   },
+   {
+    "key": "open",
+    "label": "Open cards on the PC (a tap opens the card in this PC's browser)",
+    "kind": "bool",
+    "default": false
+   }
+  ],
+  "feeds": [
+   "trello:{key}|{token}"
+  ],
+  "actions": [
+   "trello.open"
+  ]
+ },
+ {
+  "type": "ha",
+  "name": "Home Assistant",
+  "category": "Web & data",
+  "icon": "🏠",
+  "desc": "Lights, switches, sensors, locks, covers, scenes... from Home Assistant; tap to switch.",
+  "w": 6,
+  "h": 3,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title (empty = none)",
+    "kind": "string",
+    "default": "Home"
+   },
+   {
+    "key": "url",
+    "label": "Home Assistant address",
+    "kind": "url",
+    "default": "http://homeassistant.local:8123",
+    "help": "Reached from this PC (LAN is fine)."
+   },
+   {
+    "key": "token",
+    "label": "Long-lived access token (secret name)",
+    "kind": "secret",
+    "default": "ha_token",
+    "help": "Create it in your Home Assistant profile; stored only on this PC."
+   },
+   {
+    "key": "items",
+    "label": "Entities (one per line: entity_id|label)",
+    "kind": "text",
+    "default": "",
+    "help": "Example: light.kitchen|Kitchen light. Up to 24."
+   },
+   {
+    "key": "control",
+    "label": "Allow switching from the phone",
+    "kind": "bool",
+    "default": true
+   }
+  ],
+  "feeds": [
+   "ha:{url}|{token}|{items}"
+  ],
+  "actions": [
+   "ha.call"
+  ]
+ },
+ {
+  "type": "ha-voice",
+  "name": "Home Assistant voice",
+  "category": "Web & data",
+  "icon": "🎙️",
+  "desc": "Type or pick a phrase to speak to Home Assistant's conversation agent and show its reply.",
+  "w": 6,
+  "h": 4,
+  "min_w": 1,
+  "min_h": 1,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": "Home Assistant voice"
+   },
+   {
+    "key": "url",
+    "label": "Home Assistant address",
+    "kind": "url",
+    "default": "http://homeassistant.local:8123",
+    "help": "Reached from this PC (LAN is fine)."
+   },
+   {
+    "key": "token",
+    "label": "Long-lived access token (secret name)",
+    "kind": "secret",
+    "default": "ha_token",
+    "help": "Create it in your Home Assistant profile; stored only on this PC."
+   },
+   {
+    "key": "control",
+    "label": "Allow requests to Home Assistant from the phone",
+    "kind": "bool",
+    "default": false
+   },
+   {
+    "key": "language",
+    "label": "Language (e.g. en; blank = Home Assistant's)",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "phrases",
+    "label": "Quick phrases (one per line)",
+    "kind": "text",
+    "default": "Turn off all lights\nWhat is the temperature?"
+   }
+  ],
+  "feeds": [
+   "ha-voice:{url}"
+  ],
+  "actions": [
+   "ha.voice"
+  ]
+ },
+ {
+  "type": "hadash",
+  "name": "Home Assistant dashboard",
+  "category": "Web & data",
+  "icon": "🏡",
+  "desc": "Status card of a Home Assistant dashboard (the phone app cannot embed web pages; open the dashboard in a browser).",
+  "w": 12,
+  "h": 6,
+  "min_w": 3,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "dashboard",
+    "label": "Dashboard and view (path, e.g. lovelace/0)",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "kiosk",
+    "label": "Hide Home Assistant's header and sidebar (needs kiosk-mode)",
+    "kind": "bool",
+    "default": true
+   },
+   {
+    "key": "address",
+    "label": "Home Assistant address",
+    "kind": "url",
+    "default": "http://homeassistant.local:8123"
+   },
+   {
+    "key": "transparent",
+    "label": "No card background",
+    "kind": "bool",
+    "default": true
+   }
+  ],
+  "feeds": [
+   "hadash:{address}"
+  ],
+  "actions": []
+ },
+ {
+  "type": "klipper",
+  "name": "Klipper printer",
+  "category": "Web & data",
+  "icon": "🖨️",
+  "desc": "A Klipper printer (Moonraker): progress, time left and finish time, layer, each tool head's temperature.",
+  "w": 4,
+  "h": 3,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "printer",
+    "label": "Printer name (shown as the title)",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "url",
+    "label": "Address",
+    "kind": "url",
+    "default": "http://printer.local:7125",
+    "help": "Reached from this PC (LAN is fine)."
+   },
+   {
+    "key": "key",
+    "label": "API key (secret name, optional)",
+    "kind": "secret",
+    "default": "klipper_key"
+   },
+   {
+    "key": "file",
+    "label": "Show the file name",
+    "kind": "bool",
+    "default": true
+   },
+   {
+    "key": "temps",
+    "label": "Show the temperatures",
+    "kind": "bool",
+    "default": true
+   }
+  ],
+  "feeds": [
+   "klipper:{url}|{key}"
+  ],
+  "actions": []
+ },
+ {
+  "type": "bambu",
+  "name": "Bambu Lab printer",
+  "category": "Web & data",
+  "icon": "🖨️",
+  "desc": "A Bambu Lab printer in LAN mode: progress, time left and finish time, layer and temperatures.",
+  "w": 4,
+  "h": 3,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "printer",
+    "label": "Printer name (shown as the title)",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "host",
+    "label": "Printer address (IP or host)",
+    "kind": "string",
+    "default": "",
+    "help": "LAN mode must be on in the printer's settings."
+   },
+   {
+    "key": "serial",
+    "label": "Serial number",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "code",
+    "label": "Access code (secret name)",
+    "kind": "secret",
+    "default": "bambu_code"
+   },
+   {
+    "key": "file",
+    "label": "Show the file name",
+    "kind": "bool",
+    "default": true
+   },
+   {
+    "key": "temps",
+    "label": "Show the temperatures",
+    "kind": "bool",
+    "default": true
+   }
+  ],
+  "feeds": [
+   "bambu:{host}|{serial}|{code}"
+  ],
+  "actions": []
+ },
+ {
+  "type": "octoprint",
+  "name": "OctoPrint printer",
+  "category": "Web & data",
+  "icon": "🖨️",
+  "desc": "A printer run by OctoPrint (OctoPi): progress, time left and finish time, the file and the nozzle, bed and chamber temperatures.",
+  "w": 4,
+  "h": 3,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "printer",
+    "label": "Printer name (shown as the title)",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "url",
+    "label": "Address",
+    "kind": "url",
+    "default": "http://octopi.local",
+    "help": "Reached from this PC (LAN is fine)."
+   },
+   {
+    "key": "key",
+    "label": "API key (secret name)",
+    "kind": "secret",
+    "default": "octoprint_key"
+   },
+   {
+    "key": "file",
+    "label": "Show the file name",
+    "kind": "bool",
+    "default": true
+   },
+   {
+    "key": "temps",
+    "label": "Show the temperatures",
+    "kind": "bool",
+    "default": true
+   }
+  ],
+  "feeds": [
+   "octoprint:{url}|{key}"
+  ],
+  "actions": []
+ },
+ {
+  "type": "jellyfin",
+  "name": "Jellyfin",
+  "category": "Web & data",
+  "icon": "🎬",
+  "desc": "Your Jellyfin server: what is playing, what you can continue watching and what was added last, with posters. Read-only.",
+  "w": 6,
+  "h": 4,
+  "min_w": 3,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "url",
+    "label": "Server address",
+    "kind": "url",
+    "default": "http://jellyfin.local:8096"
+   },
+   {
+    "key": "key",
+    "label": "API key (secret name)",
+    "kind": "secret",
+    "default": "jellyfin_key",
+    "help": "Create it in Dashboard > API keys."
+   },
+   {
+    "key": "playing",
+    "label": "Show what is playing now",
+    "kind": "bool",
+    "default": true
+   },
+   {
+    "key": "resume",
+    "label": "Show Continue watching",
+    "kind": "bool",
+    "default": true
+   },
+   {
+    "key": "latest",
+    "label": "Show the latest additions",
+    "kind": "bool",
+    "default": true
+   },
+   {
+    "key": "limit",
+    "label": "Posters in each section",
+    "kind": "number",
+    "default": 8,
+    "min": 1,
+    "max": 12,
+    "step": 1
+   }
+  ],
+  "feeds": [
+   "jellyfin:{url}|{key}|{limit}"
+  ],
+  "actions": []
+ },
+ {
+  "type": "mqtt",
+  "name": "MQTT",
+  "category": "Web & data",
+  "icon": "🛰️",
+  "desc": "The MQTT connection's state, the values of your subscriptions and, if you allow it, buttons for the actions you define.",
+  "w": 4,
+  "h": 3,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": "MQTT"
+   },
+   {
+    "key": "broker",
+    "label": "Broker ([user@]host[:port]; mqtt://localhost for plain MQTT)",
+    "kind": "string",
+    "default": "",
+    "help": "TLS on port 8883 unless it starts with mqtt:// (localhost only)."
+   },
+   {
+    "key": "password_secret",
+    "label": "Password (secret name)",
+    "kind": "secret",
+    "default": "mqtt_password"
+   },
+   {
+    "key": "topics",
+    "label": "Subscriptions (one per line: key=topic/filter)",
+    "kind": "text",
+    "default": "",
+    "help": "Example: temp=home/livingroom/temperature"
+   },
+   {
+    "key": "keys",
+    "label": "Keys to show, separated by commas (empty = all)",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "actions",
+    "label": "Actions (one per line: id|label|topic|payload|retain 0/1)",
+    "kind": "text",
+    "default": "",
+    "help": "Example: light|Light on|home/light/set|ON|0"
+   },
+   {
+    "key": "control",
+    "label": "Allow MQTT actions from the phone",
+    "kind": "bool",
+    "default": false
+   }
+  ],
+  "feeds": [
+   "mqtt:{broker}|{password_secret}|{topics}"
+  ],
+  "actions": [
+   "mqtt.publish"
+  ]
+ },
+ {
+  "type": "camera",
+  "name": "Camera",
+  "category": "Web & data",
+  "icon": "📹",
+  "desc": "A picture from an IP camera's snapshot or MJPEG URL, refreshed every few seconds (JPEG only; RTSP is not supported).",
+  "w": 4,
+  "h": 3,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "url",
+    "label": "Snapshot / MJPEG address, or secret:NAME",
+    "kind": "string",
+    "default": "",
+    "help": "Put credentials in a secret: secret:cam_url holds http://user:pass@host/snapshot.jpg"
+   },
+   {
+    "key": "refresh",
+    "label": "Seconds between pictures",
+    "kind": "number",
+    "default": 2,
+    "min": 1,
+    "max": 60,
+    "step": 1
+   },
+   {
+    "key": "fit",
+    "label": "Fit",
+    "kind": "enum",
+    "default": "cover",
+    "values": [
+     "cover",
+     "contain"
+    ]
+   },
+   {
+    "key": "caption",
+    "label": "Caption (empty = none)",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "enlarge",
+    "label": "Tap to enlarge",
+    "kind": "bool",
+    "default": false
+   }
+  ],
+  "feeds": [
+   "camera:{refresh}|{url}"
+  ],
+  "actions": []
+ }
+]

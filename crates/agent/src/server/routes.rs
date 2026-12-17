@@ -66,6 +66,7 @@ pub fn router_with(hub: Arc<Hub>, kind: Kind, extra: Option<Router>) -> Router {
             get(get_widget_data).put(put_widget_data),
         )
         .route("/api/secrets", get(get_secrets).put(put_secrets))
+        .route("/api/notify", post(post_notify))
         .route("/api/pair", get(pair_usb))
         .route("/api/pair/start", post(pair_start))
         .route("/api/pair/cancel", post(pair_cancel))
@@ -496,6 +497,26 @@ async fn put_widget_data(
     let out = json!({ "rev": ev.rev });
     h.publish(SseEvent::WidgetData(ev));
     Ok(Json(out))
+}
+
+/// `POST /api/notify` `{title, text, level}`: adds a message to the `inbox` widget's list.
+async fn post_notify(AxState(h): AxState<Arc<Hub>>, body: Bytes) -> Result<Json<serde_json::Value>, ApiError> {
+    if body.len() > 4096 {
+        return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "message too large"));
+    }
+    let v: serde_json::Value = serde_json::from_slice(&body)
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "invalid JSON body"))?;
+    let field = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("");
+    let text = if field("text").is_empty() { field("message") } else { field("text") };
+    let (dir, now) = (h.ctx.data_dir.clone(), h.clock.now_ms() as i64);
+    let (title, text, level) = (field("title").to_string(), text.to_string(), field("level").to_string());
+    tokio::task::spawn_blocking(move || {
+        crate::providers::web_accounts::inbox::push(&dir, &title, &text, &level, now)
+    })
+    .await
+    .map_err(|_| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "cannot store the message"))?
+    .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "the message is empty or cannot be stored"))?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 async fn get_secrets(AxState(h): AxState<Arc<Hub>>) -> Json<SecretsList> {

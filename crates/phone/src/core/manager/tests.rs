@@ -282,6 +282,7 @@ fn fast() -> Timings {
         request: Duration::from_secs(2),
         stall: Duration::from_millis(300),
         poll: Duration::from_millis(40),
+        feed_grace: Duration::from_millis(30),
         backoff_base: Duration::from_millis(50),
         backoff_max: Duration::from_millis(200),
     }

@@ -1,6 +1,6 @@
 //! Build script.
 //!
-//! Only job: on `windows-gnu`, Rust's bundled mini-MinGW has no `libimm32.a`,
+//! Jobs: (1) generate the widget-group registration; (2) on `windows-gnu`, Rust's bundled mini-MinGW has no `libimm32.a`,
 //! which miniquad (the macroquad windowing layer) links for IME support. When it
 //! is missing we generate an import library with the bundled `dlltool`.
 //! Failure is not fatal (a full MinGW or the MSVC toolchain does not need this).
@@ -9,6 +9,9 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+#[path = "build/widgets_scan.rs"]
+mod widgets_scan;
+
 const IMM32_DEF: &str = "LIBRARY imm32.dll\nEXPORTS\n\
 ImmGetCompositionStringW\nImmAssociateContextEx\nImmAssociateContext\nImmCreateContext\n\
 ImmSetCompositionWindow\nImmSetCandidateWindow\nImmGetOpenStatus\nImmSetOpenStatus\n\
@@ -16,6 +19,8 @@ ImmGetContext\nImmReleaseContext\nImmDestroyContext\n";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build/widgets_scan.rs");
+    generate_widget_groups();
     let target = env::var("TARGET").unwrap_or_default();
     if target != "x86_64-pc-windows-gnu" {
         return;
@@ -34,6 +39,18 @@ fn main() {
     } else {
         println!("cargo:warning=could not generate libimm32.a; linking may fail on windows-gnu");
     }
+}
+
+/// Declares `src/widgets/<group>.rs` modules and `register_all` (see `widgets/README.md`).
+fn generate_widget_groups() {
+    let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("src/widgets");
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let src = widgets_scan::generate(&dir);
+    fs_write(&PathBuf::from(env::var("OUT_DIR").unwrap()).join("widget_groups.rs"), &src);
+}
+
+fn fs_write(path: &Path, text: &str) {
+    std::fs::write(path, text).expect("write generated widget_groups.rs");
 }
 
 fn run_dlltool(tool: &Path, def: &Path, lib: &Path) -> bool {

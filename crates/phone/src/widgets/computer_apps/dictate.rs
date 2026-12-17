@@ -16,7 +16,7 @@ pub fn register(reg: &mut WidgetRegistry) {
 }
 
 const MAX_CHARS: usize = 1000;
-const KEYS: [(&str, &str); 8] = [("Enter", "enter"), ("Bksp", "backspace"), ("Esc", "esc"), ("Tab", "tab"), ("<", "left"), ("^", "up"), ("v", "down"), (">", "right")];
+const KEYS: [(&str, &str); 8] = [("Ent", "enter"), ("Bks", "backspace"), ("Esc", "esc"), ("Tab", "tab"), ("<", "left"), ("^", "up"), ("v", "down"), (">", "right")];
 
 #[derive(Default)]
 struct Dictate {

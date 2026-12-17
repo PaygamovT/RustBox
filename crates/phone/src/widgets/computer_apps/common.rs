@@ -41,6 +41,12 @@ pub fn text_center(cx: &DrawCtx, text: &str, mid_x: f32, mid_y: f32, size: f32, 
     cx.fonts.draw_aligned(text, mid_x - max_w / 2.0, mid_y + size * 0.35, max_w, size, Align::Center, weight, col);
 }
 
+/// Text shrunk to fit `max_w`, centred on `mid_x`, vertically around `mid_y`.
+pub fn text_fit_center(cx: &DrawCtx, text: &str, mid_x: f32, mid_y: f32, max_size: f32, max_w: f32, weight: Weight, col: Color) {
+    let size = cx.fonts.fit_size(text, max_size, max_w, weight);
+    cx.fonts.draw_fit(text, mid_x, mid_y + size * 0.35, max_size, max_w, 0.5, weight, col);
+}
+
 pub fn text_right(cx: &DrawCtx, text: &str, right: f32, mid: f32, size: f32, max_w: f32, weight: Weight, col: Color) {
     cx.fonts.draw_aligned(text, right - max_w, mid + size * 0.35, max_w, size, Align::Right, weight, col);
 }

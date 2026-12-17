@@ -225,6 +225,10 @@ const SKIP: &[&str] = &["Steamworks Common Redistributables", "Steam Linux Runti
 /// Steam's install folder, when there is one.
 pub fn steam_root() -> Option<PathBuf> {
     let mut c: Vec<PathBuf> = Vec::new();
+    // development hook: a stand-in Steam folder (screenshots, manual tests)
+    if let Some(p) = std::env::var_os("RUSTBOX_STEAM_ROOT").filter(|p| !p.is_empty()) {
+        c.push(PathBuf::from(p));
+    }
     #[cfg(windows)]
     {
         if let Some(p) = registry_steam_path() {

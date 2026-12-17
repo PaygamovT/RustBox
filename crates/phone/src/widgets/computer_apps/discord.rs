@@ -194,7 +194,7 @@ impl WidgetImpl for Discord {
                 self.channels_block(cx, Rect::new(r.x, y, r.w, h), d);
                 y += h + 4.0;
             }
-            if show_n && r.bottom() - y > 40.0 {
+            if show_n && r.bottom() - y > 64.0 {
                 self.notes_block(cx, Rect::new(r.x, y, r.w, r.bottom() - y), d, control);
             }
         }
@@ -239,6 +239,27 @@ impl WidgetImpl for Bar {
             return;
         };
         let (m, dfn) = (d["muted"].as_bool() == Some(true), d["deafened"].as_bool() == Some(true));
+        if r.h > r.w * 1.4 {
+            // tall and narrow (the 12x1 bar on a portrait screen): name on top, buttons stacked below
+            let name = d["channel"]["name"].as_str().unwrap_or("");
+            let lines = cx.fonts.wrap(name, 11.0, r.w - 2.0, Weight::Bold);
+            for (i, l) in lines.iter().take(3).enumerate() {
+                text_center(cx, l, r.x + r.w / 2.0, r.y + 8.0 + i as f32 * 13.0, 11.0, r.w, Weight::Bold, fg);
+            }
+            let bs = (r.w - 2.0).min(38.0);
+            let mut y = r.bottom() - bs;
+            for (label, op, on) in [("L", "leave", false), ("D", "deafen", dfn), ("M", "mute", m)] {
+                if y < r.y + 46.0 {
+                    break;
+                }
+                let b = Rect::new(r.x + (r.w - bs) / 2.0, y, bs, bs);
+                rounded_rect(b, 8.0, if on { C_RED } else { Color::new(0.2, 0.24, 0.7, 1.0) });
+                text_center(cx, label, b.x + b.w / 2.0, b.y + b.h / 2.0, 14.0, b.w, Weight::Bold, C_WHITE);
+                self.hits.add(b, Tap::Act(control_action(op)));
+                y -= bs + 4.0;
+            }
+            return;
+        }
         let labels: Vec<(&str, &str, bool)> = if w.opt_bool("callButtons", false) {
             vec![("Mute", "mute", m), ("Deafen", "deafen", dfn)]
         } else {
@@ -249,9 +270,10 @@ impl WidgetImpl for Bar {
         for (label, op, on) in labels.iter().rev() {
             x -= bw;
             let b = Rect::new(x, r.y + 1.0, bw - 4.0, r.h - 2.0);
-            let fill = if *on { C_RED } else { Color::new(0.0, 0.0, 0.0, 0.25) };
+            let fill = if *on { C_RED } else { Color::new(0.2, 0.24, 0.7, 1.0) };
             rounded_rect(b, (b.h * 0.3).min(10.0), fill);
-            text_center(cx, label, b.x + b.w / 2.0, b.y + b.h / 2.0, (b.h * 0.45).clamp(10.0, 15.0), b.w - 4.0, Weight::Bold, C_WHITE);
+            let label = if b.w < 46.0 { &label[..1] } else { label };
+            text_center(cx, label, b.x + b.w / 2.0, b.y + b.h / 2.0, (b.h * 0.42).clamp(10.0, 14.0), b.w - 4.0, Weight::Bold, C_WHITE);
             self.hits.add(b, Tap::Act(control_action(op)));
         }
         let name = d["channel"]["name"].as_str().unwrap_or("");
@@ -333,6 +355,22 @@ impl WidgetImpl for Pings {
         }
         let r = rect.inset(6.0);
         let btn = (r.h * 1.9).clamp(44.0, 90.0);
+        if r.h > r.w * 1.4 && !notes.is_empty() {
+            // tall and narrow (portrait): avatar, position, then Next / Clear stacked
+            let i = ticker_index(w.time, 4.0, notes.len(), self.skip);
+            let who = notes[i]["title"].as_str().filter(|s| !s.is_empty()).or(notes[i]["author"].as_str()).unwrap_or("?");
+            rounded_rect(r, 10.0, cx.track());
+            avatar(cx, r.x + r.w / 2.0, r.y + 18.0, (r.w * 0.3).min(14.0), who);
+            text_center(cx, &format!("{}/{}", i + 1, notes.len()), r.x + r.w / 2.0, r.y + 42.0, 11.0, r.w, Weight::Regular, cx.muted());
+            let bh = ((r.h - 56.0) / 2.0 - 3.0).clamp(20.0, 34.0);
+            let clear = Rect::new(r.x + 3.0, r.bottom() - bh - 3.0, r.w - 6.0, bh);
+            let next = Rect::new(r.x + 3.0, clear.y - bh - 4.0, r.w - 6.0, bh);
+            button(cx, next, "Nxt", false, true);
+            button(cx, clear, "Clr", false, true);
+            self.hits.add(next, Tap::Local("next", 0));
+            self.hits.add(clear, Tap::Act(Action::new("discord.clear")));
+            return;
+        }
         if notes.is_empty() {
             let m = feed_data(w, "discord").and_then(discord_message).unwrap_or_else(|| "No pings".into());
             return text_mid(cx, &m, r.x + 4.0, r.y + r.h / 2.0, 13.0, r.w, Weight::Regular, cx.muted());
@@ -344,8 +382,12 @@ impl WidgetImpl for Pings {
         rounded_rect(r, (r.h * 0.3).min(12.0), cx.track());
         avatar(cx, r.x + r.h / 2.0, r.y + r.h / 2.0, r.h * 0.32, who);
         let tx = r.x + r.h + 2.0;
-        text_mid(cx, &line, tx, r.y + r.h / 2.0, (r.h * 0.4).clamp(11.0, 16.0), r.w - (tx - r.x) - btn * 2.0 - 10.0, Weight::Bold, cx.fg());
-        text_right(cx, &format!("{}/{}", i + 1, notes.len()), r.right() - btn * 2.0 - 8.0, r.y + r.h / 2.0, 11.0, 40.0, Weight::Regular, cx.muted());
+        let counter = r.w > 300.0;
+        let title_w = r.w - (tx - r.x) - btn * 2.0 - if counter { 52.0 } else { 10.0 };
+        text_mid(cx, &line, tx, r.y + r.h / 2.0, (r.h * 0.4).clamp(11.0, 16.0), title_w, Weight::Bold, cx.fg());
+        if counter {
+            text_right(cx, &format!("{}/{}", i + 1, notes.len()), r.right() - btn * 2.0 - 8.0, r.y + r.h / 2.0, 11.0, 40.0, Weight::Regular, cx.muted());
+        }
         let next = Rect::new(r.right() - btn * 2.0 - 4.0, r.y + 3.0, btn - 2.0, r.h - 6.0);
         let clear = Rect::new(r.right() - btn - 2.0, r.y + 3.0, btn - 2.0, r.h - 6.0);
         button(cx, next, "Next", false, true);

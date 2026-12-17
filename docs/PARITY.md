@@ -78,21 +78,21 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 1 | Weather & sky | `sun` | Sun & moon | done |
 | 1 | Weather & sky | `weather` | Weather | done |
 | 2 | Computer | `chart` | Chart | done (basic) |
-| 2 | Computer | `dictate` | Dictation | todo |
-| 2 | Computer | `discord` | Discord | todo |
-| 2 | Computer | `discord-bar` | Discord current channel | todo |
-| 2 | Computer | `discord-chat` | Discord quick view | todo |
-| 2 | Computer | `discord-pings` | Discord ping ticker | todo |
-| 2 | Computer | `games` | Games | todo |
+| 2 | Computer | `dictate` | Dictation | done (basic): the phone has no speech recognizer in this build, so the text is written in the widget's own field on the on-screen keyboard and typed on the PC (Windows `SendInput`, behind `control`, optional Enter, key row behind `keys`); `language`/`offline` are declared but unused; no elevation check; not verified live |
+| 2 | Computer | `discord` | Discord | done (basic): voice channel, members (no speaking indicator), mute/deafen/leave, join, notifications, `list`/`focus` layouts (no server icons, no screen share / soundboard / chat of the voice channel); needs your own Discord application (client id + secret) and one approval in Discord; tested against a stub IPC only, not verified live |
+| 2 | Computer | `discord-bar` | Discord current channel | done (basic): bar with channel, members and Mute/Deafen/Leave (compact letters when narrow, stacked on portrait); `autoHide` draws nothing but cannot hand the cells to its neighbours; no screen-share/chat buttons; not verified live |
+| 2 | Computer | `discord-chat` | Discord quick view | done (basic): shows the DMs/mentions Discord notifies about (the local IPC does not carry the chat of a voice channel), tap opens the channel when `control` is on; not verified live |
+| 2 | Computer | `discord-pings` | Discord ping ticker | done (basic): cycling ticker with Next/Clear (clear is agent-side), text option, `autoHide` draws nothing; not verified live |
+| 2 | Computer | `games` | Games | basic: draws FPS, frame time, lows, 2-minute chart and hardware lines from `<data dir>/games-live.json` written by an external collector (like the original, which also relies on a collector); no covers, picker, play-time board or per-game sessions |
 | 2 | Computer | `gauge` | Gauge | done |
 | 2 | Computer | `meters` | Memory & disks | done |
-| 2 | Computer | `obs` | OBS Studio | todo |
-| 2 | Computer | `onair` | On air | todo |
-| 2 | Computer | `rules` | Rules | todo |
+| 2 | Computer | `obs` | OBS Studio | done: obs-websocket 5 (password from the secret store), LIVE/REC timers, pause, scene buttons, mic mute, record/pause/stream/scene/mic behind `control` (default on like the original), scenes validated against OBS's live list; tested against a stub server, not verified against real OBS |
+| 2 | Computer | `onair` | On air | done (basic): microphone/camera in use from the Windows consent store (mic also from ALSA on Linux), OBS recording/streaming, or a value a rule pushed; no HTTP push endpoint (the original's `push` source is fed by rules only), no macOS; not verified live |
+| 2 | Computer | `rules` | Rules | done (basic): rules text `name | condition | action` in the widget, evaluated by the agent while the widget is on a page and a phone/editor is connected (the original runs always); signals mic, camera, cpu, ram, time, push.<key>; `for N` hold, 4 s release, notify cooldown; actions only `push <key> on|off` and `notify <text>`; Pause 1 h button; no page switching, calendar/battery/media signals or settings-page editor |
 | 2 | Computer | `stat` | Metric tile | done |
-| 2 | Computer | `steam` | Steam friends | todo |
-| 2 | Computer | `steam-activity` | Steam friend activity | todo |
-| 2 | Computer | `steam-library` | Game library | todo |
+| 2 | Computer | `steam` | Steam friends | done (basic): friends from the Steam Web API (key in the secret store, vanity names resolved), status, game, last seen; initials instead of avatars; friends list must be public; tested against a stub API only |
+| 2 | Computer | `steam-activity` | Steam friend activity | done (basic): online/offline/started/stopped playing alerts from diffing the friends list every 30 s, last 30 kept in memory; no chat; tested against a stub API only |
+| 2 | Computer | `steam-library` | Game library | done (basic): installed Steam games from the local appmanifests (all library folders), favorites first, limit, tap twice to start `steam://rungameid` behind `allowLaunch`; no Epic/EA/GOG/Ubisoft/other games, covers, or shortcuts list; not verified against a real Steam install |
 | 2 | Web & data | `bambu` | Bambu Lab printer | todo |
 | 2 | Web & data | `camera` | Camera | todo |
 | 2 | Web & data | `crypto` | Crypto prices | todo |
@@ -221,3 +221,11 @@ Known gaps (honest list):
 - Templates are catalogue data: `crates/protocol/templates/*.json` (auto-collected), `Template.pending_types` is computed from the catalogue; applying a template skips pending widgets (phone config stays valid). All 34 original templates exist (ids `home` and `system` became `home-media` / `system-charts` because the core templates keep those ids; 38 listed in total). `cargo test -p rustbox-protocol pending_templates_are_listed -- --nocapture` lists which still wait for widgets (AI quotas/sessions/github, push/inbox/rules, markets, decks, media/spectrum/lyrics/shortcuts/volume, mail, ...).
 - Verified: unit tests, landscape + portrait screenshots on desktop, editor in a browser (template dialog with pending badges, stack and pagebuttons options, no console errors). Not verified: on the real phone, swipe feel and auto-rotate over time, note/checklist saving inside a stack (the save is routed into the stack's document but only unit-checked).
 - Group `media-input` implemented (see rows; needs a live check on a phone); remaining in wave 1: layout (stack, pagebuttons) + templates.
+
+## Computer-apps group notes (wave 2)
+
+Agent code: `crates/agent/src/providers/computer_apps.rs` (+ `computer_apps/`), catalogue `catalogue/computer-apps.json`. Secrets (names are options, values only in the secret store): `discord_client_id`, `discord_client_secret` (Discord tokens are stored as `discord.tokens.<client id>`), `obs_password`, `steam_api_key`. Verified: all parsing, protocol, validation and safety logic with fake servers (obs-websocket stub with the real SHA-256 challenge, Discord IPC stub over TCP incl. AUTHORIZE/token exchange, Steam Web API stub, Steam folder fixtures), plus an end-to-end run of the real agent with those stubs and `phone_desktop` screenshots in landscape and portrait. Not verified live: real OBS, a real Discord client (AUTHORIZE needs an approved application), a real Steam account and API key, Windows consent-store output on other Windows builds, `SendInput` typing, Linux/macOS paths.
+
+Development hooks (env vars read at agent start): `RUSTBOX_DISCORD_IPC=host:port`, `RUSTBOX_DISCORD_TOKEN_URL`, `RUSTBOX_STEAM_API_BASE`, `RUSTBOX_STEAM_ROOT`.
+
+Shared edits outside the group: `HttpClient::post_form` in `crates/agent/src/platform/http.rs` (OAuth token calls).

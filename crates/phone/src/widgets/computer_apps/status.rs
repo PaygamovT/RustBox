@@ -34,7 +34,7 @@ impl WidgetImpl for OnAir {
         let text = w.opt_str("text").filter(|t| !t.is_empty()).unwrap_or("ON AIR");
         let col = if lit { C_WHITE } else { cx.muted() };
         let size = (r.h * 0.38).clamp(12.0, 34.0);
-        text_center(cx, text, r.x + r.w / 2.0, r.y + r.h / 2.0 - if r.h > 50.0 { 6.0 } else { 0.0 }, size, r.w - 12.0, Weight::Bold, col);
+        text_fit_center(cx, text, r.x + r.w / 2.0, r.y + r.h / 2.0 - if r.h > 50.0 { 6.0 } else { 0.0 }, size, r.w - 12.0, Weight::Bold, col);
         if r.h > 50.0 {
             let sub = match (lit, source) {
                 (true, _) => {

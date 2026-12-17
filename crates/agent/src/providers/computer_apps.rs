@@ -47,8 +47,25 @@ mod vdf;
 #[path = "computer_apps/ws.rs"]
 mod ws;
 
+/// Development hooks (stub servers for screenshots and manual tests):
+/// `RUSTBOX_DISCORD_IPC=host:port` (a TCP stand-in for the Discord pipe),
+/// `RUSTBOX_DISCORD_TOKEN_URL` and `RUSTBOX_STEAM_API_BASE`.
+fn env_or(name: &str, default: &str) -> String {
+    std::env::var(name).ok().filter(|v| !v.is_empty()).unwrap_or_else(|| default.to_string())
+}
+
+fn connector() -> discord::Connector {
+    match std::env::var("RUSTBOX_DISCORD_IPC") {
+        Ok(addr) if !addr.is_empty() => std::sync::Arc::new(move || {
+            let s = std::net::TcpStream::connect(&addr)?;
+            Ok((Box::new(s.try_clone()?) as Box<dyn std::io::Read + Send>, Box::new(s) as Box<dyn std::io::Write + Send>))
+        }),
+        _ => discord::system_connector(),
+    }
+}
+
 pub fn register(reg: &mut Registry) {
-    let hub = discord::Discord::new(discord::system_connector(), discord::TOKEN_URL, Duration::from_secs(2));
+    let hub = discord::Discord::new(connector(), &env_or("RUSTBOX_DISCORD_TOKEN_URL", discord::TOKEN_URL), Duration::from_secs(2));
     reg.register_provider(Box::new(discord::DiscordFeed(hub.clone())));
     reg.register_action_handler(Box::new(discord::DiscordActions(hub)));
 
@@ -61,7 +78,7 @@ pub fn register(reg: &mut Registry) {
     reg.register_provider(Box::new(rules::RulesFeed::new()));
     reg.register_action_handler(Box::new(rules::PauseAction));
 
-    let api = steam::SteamApi::new(steam::API_BASE);
+    let api = steam::SteamApi::new(&env_or("RUSTBOX_STEAM_API_BASE", steam::API_BASE));
     reg.register_provider(Box::new(steam::FriendsFeed(api.clone())));
     reg.register_provider(Box::new(steam::ActivityFeed::new(api)));
     reg.register_provider(Box::new(steam::LibraryFeed));

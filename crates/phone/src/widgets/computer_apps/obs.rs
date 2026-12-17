@@ -56,7 +56,7 @@ impl WidgetImpl for Obs {
             let n = if mic.is_object() { 4 } else { 3 };
             let bw = (r.w - 6.0 * (n as f32 - 1.0)) / n as f32;
             let items: Vec<(&str, &str, bool)> = {
-                let mut v = vec![("Record", "record", rec && !paused), ("Pause", "pause", paused), ("Stream", "stream", live)];
+                let mut v = vec![("Rec", "record", rec && !paused), ("Pause", "pause", paused), ("Live", "stream", live)];
                 if mic.is_object() {
                     v.push(("Mic", "mic", mic["muted"] == true));
                 }

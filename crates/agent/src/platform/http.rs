@@ -1,0 +1,121 @@
+//! Tiny blocking HTTP client for providers (rustls with the ring backend only).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use serde_json::Value;
+
+/// Blocking GET/POST helper with a timeout. Call it only from `Provider::sample` /
+/// `ActionHandler::handle` (they run on blocking threads).
+#[derive(Clone)]
+pub struct HttpClient {
+    agent: ureq::Agent,
+}
+
+impl Default for HttpClient {
+    fn default() -> Self {
+        Self::new(Duration::from_secs(8))
+    }
+}
+
+impl HttpClient {
+    /// `timeout` bounds the whole request (keep it below the 10 s sample timeout).
+    #[allow(deprecated)] // ring provider without post-quantum groups is all we need
+    pub fn new(timeout: Duration) -> HttpClient {
+        let tls = ureq::tls::TlsConfig::builder()
+            .provider(ureq::tls::TlsProvider::Rustls)
+            .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .build();
+        let agent = ureq::Agent::config_builder()
+            .timeout_global(Some(timeout))
+            .tls_config(tls)
+            .user_agent("rustbox-agent")
+            .build()
+            .new_agent();
+        HttpClient { agent }
+    }
+
+    /// GET and parse a JSON body. `headers` are `(name, value)` pairs.
+    pub fn get_json(&self, url: &str, headers: &[(&str, &str)]) -> Result<Value> {
+        let mut req = self.agent.get(url);
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let mut resp = req.call().map_err(|e| anyhow::anyhow!("GET failed: {e}"))?;
+        resp.body_mut()
+            .read_json::<Value>()
+            .context("response is not JSON")
+    }
+
+    /// GET a text body.
+    pub fn get_text(&self, url: &str, headers: &[(&str, &str)]) -> Result<String> {
+        let mut req = self.agent.get(url);
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let mut resp = req.call().map_err(|e| anyhow::anyhow!("GET failed: {e}"))?;
+        resp.body_mut().read_to_string().context("cannot read body")
+    }
+
+    /// POST a JSON body and parse a JSON response.
+    pub fn post_json(&self, url: &str, body: &Value, headers: &[(&str, &str)]) -> Result<Value> {
+        let mut req = self.agent.post(url);
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let mut resp = req
+            .send_json(body)
+            .map_err(|e| anyhow::anyhow!("POST failed: {e}"))?;
+        resp.body_mut()
+            .read_json::<Value>()
+            .context("response is not JSON")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    fn serve_once(reply: &'static str) -> String {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf);
+            // Drain the rest of a request body before replying, or the client sees a reset.
+            let _ = s.set_read_timeout(Some(Duration::from_millis(100)));
+            while s.read(&mut buf).is_ok_and(|n| n > 0) {}
+            let _ = s.write_all(reply.as_bytes());
+        });
+        format!("http://{addr}/")
+    }
+
+    #[test]
+    fn get_and_post_json_against_local_server() {
+        let c = HttpClient::default();
+        let url = serve_once(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 8\r\nConnection: close\r\n\r\n{\"a\": 1}",
+        );
+        assert_eq!(c.get_json(&url, &[]).unwrap()["a"], 1);
+        let url = serve_once(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 6\r\nConnection: close\r\n\r\n[1, 2]",
+        );
+        assert_eq!(
+            c.post_json(&url, &serde_json::json!({"x": 1}), &[])
+                .unwrap()[1],
+            2
+        );
+    }
+
+    #[test]
+    fn errors_are_reported() {
+        let c = HttpClient::new(Duration::from_secs(2));
+        let url = serve_once("HTTP/1.1 500 Oops\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        assert!(c.get_json(&url, &[]).is_err());
+        assert!(c.get_json("http://127.0.0.1:1/", &[]).is_err());
+    }
+}

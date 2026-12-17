@@ -13,6 +13,10 @@ use tokio_util::sync::CancellationToken;
 use super::routes::{router, Kind};
 use super::{listen, Clock, StatsSource};
 use crate::pairing::PairingManager;
+use crate::platform::{
+    FeedHub, FeedHubOptions, HttpClient, ProviderCtx, RateLimiter, Registry, SecretStore,
+    WidgetDataStore,
+};
 use crate::store::Store;
 use crate::tls::TlsIdentity;
 
@@ -36,6 +40,11 @@ pub struct Hub {
     pub bind_lan: IpAddr,
     /// `AgentOptions::lan_enabled`: forces the LAN listener on regardless of `config.lan.enabled`.
     pub lan_forced: bool,
+    /// Widget platform (protocol v2).
+    pub registry: Arc<Registry>,
+    pub ctx: Arc<ProviderCtx>,
+    pub feeds: Arc<FeedHub>,
+    pub action_limiter: RateLimiter,
     config: RwLock<Config>,
     tx: broadcast::Sender<SseEvent>,
     clients: AtomicUsize,
@@ -53,7 +62,9 @@ pub struct ClientGuard(Arc<Hub>);
 
 impl Drop for ClientGuard {
     fn drop(&mut self) {
-        self.0.clients.fetch_sub(1, Ordering::SeqCst);
+        if self.0.clients.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.0.feeds.set_demand(false);
+        }
     }
 }
 
@@ -68,12 +79,40 @@ pub struct HubInit {
     pub bind_lan: IpAddr,
     pub lan_forced: bool,
     pub config: Config,
+    pub registry: Arc<Registry>,
+    pub secrets: Arc<dyn SecretStore>,
+    pub widget_data: Arc<WidgetDataStore>,
+    pub feed_opts: FeedHubOptions,
 }
 
 impl Hub {
     pub fn new(i: HubInit) -> Arc<Hub> {
-        let (tx, _) = broadcast::channel(64);
+        let (tx, _) = broadcast::channel(256);
+        let cancel = CancellationToken::new();
+        let ctx = Arc::new(ProviderCtx {
+            secrets: i.secrets,
+            data_dir: i.store.dir().to_path_buf(),
+            widget_data: i.widget_data,
+            http: HttpClient::default(),
+            clock: i.clock.clone(),
+        });
+        let sink_tx = tx.clone();
+        let feeds = FeedHub::new(
+            i.registry.clone(),
+            ctx.clone(),
+            Arc::new(move |e| {
+                let _ = sink_tx.send(SseEvent::Feed(e));
+            }),
+            i.feed_opts,
+            cancel.child_token(),
+        );
+        feeds.set_config(&i.config);
+        ctx.widget_data.retain_config(&i.config);
         Arc::new(Hub {
+            registry: i.registry,
+            ctx,
+            feeds,
+            action_limiter: RateLimiter::new(20),
             pairing: PairingManager::new(i.clock.clone()),
             stats: i.stats,
             store: i.store,
@@ -93,7 +132,7 @@ impl Hub {
             sample_lock: tokio::sync::Mutex::new(()),
             lan: tokio::sync::Mutex::new(None),
             lan_addr: Mutex::new(None),
-            cancel: CancellationToken::new(),
+            cancel,
         })
     }
 
@@ -127,7 +166,9 @@ impl Hub {
 
     /// Register an SSE client and wake the sampler.
     pub fn attach_client(self: &Arc<Self>) -> ClientGuard {
-        self.clients.fetch_add(1, Ordering::SeqCst);
+        if self.clients.fetch_add(1, Ordering::SeqCst) == 0 {
+            self.feeds.set_demand(true);
+        }
         self.wake.notify_one();
         ClientGuard(self.clone())
     }
@@ -209,6 +250,8 @@ impl Hub {
             .save_config(&new)
             .map_err(|e| format!("cannot save config: {e}"))?;
         *self.config.write().unwrap() = new.clone();
+        self.ctx.widget_data.retain_config(&new);
+        self.feeds.set_config(&new);
         self.publish(SseEvent::Config(new.clone()));
         Ok(new)
     }

@@ -6,3 +6,6 @@
 //!   activity and the desktop preview binary.
 
 pub mod core;
+
+#[cfg(feature = "ui")]
+pub mod ui;

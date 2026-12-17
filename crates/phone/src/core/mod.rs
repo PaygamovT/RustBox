@@ -3,6 +3,7 @@
 //! so everything is unit-testable on any host.
 
 pub mod backoff;
+pub mod demo;
 pub mod format;
 pub mod history;
 pub mod http;
@@ -10,6 +11,7 @@ pub mod layout;
 pub mod manager;
 pub mod model;
 pub mod paging;
+pub mod pairform;
 pub mod pairlink;
 pub mod storage;
 pub mod tls;

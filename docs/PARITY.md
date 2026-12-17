@@ -60,7 +60,7 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 1 | Time | `alarm` | Next alarm | done (basic): own alarms stored in widget data (add/toggle/delete on the phone, daily repeat, ring = pulsing full-widget alert until tapped); the original reads Android's next-alarm - impossible without a Java change; no vibration/sound |
 | 1 | Time | `analog` | Analog clock | done |
 | 1 | Time | `calendar` | Calendar | done (month grid, ‹ › browse, week number, Monday-first; no locale/week-start setting) |
-| 1 | Time | `clock` | Clock | done (status line = CPU/RAM/uptime only, `providers` option kept but no quota data; weather line needs a `weather:{location}` feed from the weather group, not verified live) |
+| 1 | Time | `clock` | Clock | done (status line = CPU/RAM/uptime plus the quota line `Claude 62% · Codex 38%` of the `providers` option from the ai-code feed `quotas:<providers>|<status>`; weather line needs a `weather:{location}` feed from the weather group, not verified live) |
 | 1 | Time | `countdown` | Countdown | done |
 | 1 | Time | `focushistory` | Focus history | done (basic): minutes arrive via action `focus.add` from Pomodoro taps, shown from feed `focus`; steps that end unattended are credited on the next tap of that Pomodoro |
 | 1 | Time | `nextup` | Next up | done (basic): same ICS source as agenda; autoHide hides content only |
@@ -116,15 +116,15 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 2 | Web & data | `stocks` | Stocks | done (basic): Yahoo chart API (any ticker, intraday 5 min series) + Tencent for sh/sz/bj/hk codes (names of Tencent quotes are GBK and dropped, code shown), list and chart-grid modes, red-up/green-up; symbols are a comma-separated string option (the original keeps the watchlist in global settings); verified live |
 | 2 | Web & data | `trello` | Task board | done (basic): open cards by due date with board/list filter, done/no-due toggles; tap opens the card in this PC's browser (`open`, only addresses of the last card list); key and token are secrets; not verified against a real account |
 | 2 | Web & data | `websites` | Website status | done (basic): plain HTTP GET per site (status, ms, error), `Name=url` naming, times, autoHide only hides the list; link-local/cloud-metadata targets are refused, private networks allowed; no TLS fingerprint pinning or expected-status options of the original; verified live |
-| 3 | AI & code | `codexbar` | CodexBar | todo |
-| 3 | AI & code | `gitea` | Gitea | todo |
-| 3 | AI & code | `github` | GitHub | todo |
-| 3 | AI & code | `github-stars` | GitHub stars | todo |
-| 3 | AI & code | `hermes-office` | Hermes office | todo |
-| 3 | AI & code | `llama-swap` | llama-swap | todo |
-| 3 | AI & code | `quotaring` | Quota ring | todo |
-| 3 | AI & code | `quotas` | AI quotas | todo |
-| 3 | AI & code | `sessions` | AI sessions | todo |
+| 3 | AI & code | `codexbar` | CodexBar | done (basic): same cards as `quotas` (rotation, page size, list layout, Codex session line); providers read: Claude (OAuth usage API), Codex (local session logs), Ollama, Z.ai; the cost overview card (`showOverview`) is not implemented; not verified live |
+| 3 | AI & code | `gitea` | Gitea | done (basic): REST API with a token secret (`gitea_token`), review requests, own PRs with CI, unread count and titles; plain http only for local addresses, no redirects; tapping does nothing; verified against a fake server only |
+| 3 | AI & code | `github` | GitHub | done (basic): REST/GraphQL with a token secret (`github_token`) instead of the `gh` CLI; review requests, own PRs with CI and review state, unread notifications; verified against a fake server only, not live |
+| 3 | AI & code | `github-stars` | GitHub stars | done (basic): up to 8 public repos, change since the last earlier day / over the week from a local history (UTC days, `github-stars.json`); optional secret `github_token` raises the rate limit; not verified live |
+| 3 | AI & code | `hermes-office` | Hermes office | basic: gateway state (pid checked), profiles as agents (busy/idle from the state.db modification time) and kanban board names; no tokens/cost/tasks (needs the SQLite stores, no SQLite dependency here); view styles list and cards only; not verified against a real Hermes |
+| 3 | AI & code | `llama-swap` | llama-swap | done (basic): models, version, requests and tokens today, generation speed, last request; server address is a widget option (the original keeps it in Settings); no in-flight requests (needs the `/api/events` stream); not verified against a real llama-swap |
+| 3 | AI & code | `quotaring` | Quota ring | done (basic): ring with pace marker for the first three limits of Claude/Codex/Ollama/Z.ai; the other providers of the picker show "not supported"; not verified live |
+| 3 | AI & code | `quotas` | AI quotas | done (basic): cards/list, burn-rate forecast, pace marker, page size + rotation, Codex latest session line; providers: Claude (reads `~/.claude/.credentials.json`, never refreshes), Codex (local session logs, no CLI app-server), Ollama, Z.ai (secrets `ollama_api_key` / `zai_api_key` or env); Antigravity, Grok, OpenCode(+Go), MiniMax, Command Code, Cline, Mistral Vibe, Kiro, Kimi, Cursor show "not supported"; default providers are Claude + Codex; not verified live |
+| 3 | AI & code | `sessions` | AI sessions | done (basic): Claude Code and Codex sessions from their local transcripts (working / waiting for a tool or approval / idle), grid or list; no hooks, so no Allow/Deny from the phone, no WorkBuddy/Vibe/Cursor/OpenCode/Grok/Antigravity sessions; `autoHide` hides the content only (`giveTo` not implemented) |
 | 4 | Control Deck | `app-dock` | Application dock | todo |
 | 4 | Control Deck | `app-volume` | Application volume | todo |
 | 4 | Control Deck | `audio-balance` | Channel balance | todo |
@@ -225,7 +225,10 @@ Known gaps (honest list):
 ## Computer-apps group notes (wave 2)
 
 Agent code: `crates/agent/src/providers/computer_apps.rs` (+ `computer_apps/`), catalogue `catalogue/computer-apps.json`. Secrets (names are options, values only in the secret store): `discord_client_id`, `discord_client_secret` (Discord tokens are stored as `discord.tokens.<client id>`), `obs_password`, `steam_api_key`. Verified: all parsing, protocol, validation and safety logic with fake servers (obs-websocket stub with the real SHA-256 challenge, Discord IPC stub over TCP incl. AUTHORIZE/token exchange, Steam Web API stub, Steam folder fixtures), plus an end-to-end run of the real agent with those stubs and `phone_desktop` screenshots in landscape and portrait. Not verified live: real OBS, a real Discord client (AUTHORIZE needs an approved application), a real Steam account and API key, Windows consent-store output on other Windows builds, `SendInput` typing, Linux/macOS paths.
-
 Development hooks (env vars read at agent start): `RUSTBOX_DISCORD_IPC=host:port`, `RUSTBOX_DISCORD_TOKEN_URL`, `RUSTBOX_STEAM_API_BASE`, `RUSTBOX_STEAM_ROOT`.
-
 Shared edits outside the group: `HttpClient::post_form` in `crates/agent/src/platform/http.rs` (OAuth token calls).
+### Status log: wave 3 group `ai-code`
+- Feeds `quotas`, `ai-sessions`, `github`, `gitea`, `stars`, `llama-swap`, `hermes-office` (agent `providers/ai_code.rs`); all read only; tokens come from the secret store (GitHub, Gitea) or the CLI's own sign-in file (Claude) and are only sent to the provider's API / the Gitea host the user named. Verified: unit tests with fake servers and fixture files, landscape and portrait `phone_desktop` screenshots against the real agent with fixture data. **Not verified live**: any real provider account (Claude, Codex logs of a real install, Ollama, Z.ai, GitHub, Gitea), a real llama-swap or Hermes.
+- Shared edits outside the group: feed templates fill missing options from the catalogue default and join list options with commas (`protocol/src/feed.rs`); `clock` got the feed `quotas:{providers}|{status}` (`protocol/src/template.rs`) and its status line shows it (`phone/.../time/clocks.rs`); `HttpClient::without_redirects` (`agent/src/platform/http.rs`); the platform integration test ignores the clock's quota feed.
+- Development overrides (agent env): `RUSTBOX_AI_HOME` (fake home with `.claude`, `.codex`, `.hermes`), `RUSTBOX_GITHUB_API`, `RUSTBOX_CLAUDE_USAGE_URL`, `RUSTBOX_OLLAMA_URL`, `RUSTBOX_ZAI_URL`.
+- Missing: hooks and permission prompts (Allow/Deny), CodexBar cost overview, the remaining quota providers, Hermes tasks/tokens (SQLite), llama-swap in-flight list.

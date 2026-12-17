@@ -1,0 +1,802 @@
+//! Feed `quotas:<providers>|<on>`: usage limits of AI subscriptions.
+//!
+//! * Claude: `GET api.anthropic.com/api/oauth/usage` with the OAuth token Claude Code keeps in
+//!   `~/.claude/.credentials.json` (read only, never refreshed: Claude Code does that itself).
+//! * Codex: the newest `~/.codex/sessions/**/rollout-*.jsonl` files (local, nothing is sent).
+//! * Ollama / Z.ai: the API key from the secret `ollama_api_key` / `zai_api_key` (or the
+//!   environment variable `OLLAMA_API_KEY` / `ZAI_API_KEY`), sent to that provider only.
+//!
+//! Every provider is cached for a few minutes and backs off after a failure, so a widget on
+//! several pages or several clients never multiplies the requests.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use anyhow::Result;
+use serde_json::{json, Value};
+
+use super::util::{iso_ms, mtime_ms, num, severity, tail_text};
+use super::Paths;
+use crate::platform::{Provider, ProviderCtx, Registry};
+
+/// Base URLs (overridable so tests use a fake server).
+#[derive(Clone)]
+pub struct Endpoints {
+    pub claude: String,
+    pub ollama: String,
+    pub zai: String,
+}
+
+impl Default for Endpoints {
+    fn default() -> Self {
+        Endpoints {
+            claude: "https://api.anthropic.com/api/oauth/usage".into(),
+            ollama: "https://ollama.com/api/balance".into(),
+            zai: "https://api.z.ai/api/monitor/usage/quota/limit".into(),
+        }
+    }
+}
+
+impl Endpoints {
+    /// Development override: `RUSTBOX_CLAUDE_USAGE_URL`, `RUSTBOX_OLLAMA_URL`, `RUSTBOX_ZAI_URL`
+    /// (http/https only). Tokens go wherever these point, so leave them unset in normal use.
+    pub fn from_env() -> Endpoints {
+        let mut e = Endpoints::default();
+        let pick = |var: &str, slot: &mut String| {
+            if let Some(v) = std::env::var(var).ok().filter(|v| super::util::split_url(v).is_some()) {
+                *slot = v;
+            }
+        };
+        pick("RUSTBOX_CLAUDE_USAGE_URL", &mut e.claude);
+        pick("RUSTBOX_OLLAMA_URL", &mut e.ollama);
+        pick("RUSTBOX_ZAI_URL", &mut e.zai);
+        e
+    }
+}
+
+/// Providers whose card exists but cannot be read by this version.
+const UNSUPPORTED: [(&str, &str); 10] = [
+    ("antigravity", "Antigravity"),
+    ("grok", "Grok"),
+    ("opencode", "OpenCode"),
+    ("opencodego", "OpenCode Go"),
+    ("minimax", "MiniMax"),
+    ("commandcode", "Command Code"),
+    ("cline", "Cline"),
+    ("vibe", "Mistral Vibe"),
+    ("kiro", "Kiro"),
+    ("kimi", "Kimi"),
+];
+
+const HEALTHY_MS: i64 = 180_000;
+const LOCAL_MS: i64 = 30_000;
+const FAILED_MS: i64 = 300_000;
+
+fn limit(
+    label: &str,
+    percent: f64,
+    resets: Option<i64>,
+    window_s: Option<i64>,
+    sev: Option<&str>,
+    desc: Option<String>,
+) -> Value {
+    let percent = percent.clamp(0.0, 100.0);
+    json!({
+        "label": label,
+        "percent": percent,
+        "resets_at": resets,
+        "window_s": window_s,
+        "severity": sev.unwrap_or_else(|| severity(percent)),
+        "desc": desc,
+    })
+}
+
+fn card(id: &str, name: &str, plan: &str, limits: Vec<Value>, extra: Option<String>, now: i64) -> Value {
+    json!({ "id": id, "name": name, "plan": plan, "limits": limits, "extra": extra,
+            "updated_at": now, "error": null })
+}
+
+fn error_card(id: &str, name: &str, error: &str) -> Value {
+    json!({ "id": id, "name": name, "plan": "", "limits": [], "extra": null,
+            "updated_at": null, "error": error })
+}
+
+fn display_name(id: &str) -> String {
+    match id {
+        "claude" => "Claude".into(),
+        "codex" => "Codex".into(),
+        "ollama" => "Ollama".into(),
+        "zai" => "Z.ai".into(),
+        other => UNSUPPORTED
+            .iter()
+            .find(|(i, _)| *i == other)
+            .map_or_else(|| other.to_string(), |(_, n)| (*n).to_string()),
+    }
+}
+
+// ---------------------------------------------------------------- Claude
+
+/// `(access token, plan label, expires_at ms)` from the credentials file.
+fn read_claude_credentials(path: &Path) -> Result<(String, String, Option<i64>)> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|_| anyhow::anyhow!("Claude Code is not signed in on this PC"))?;
+    let v: Value = serde_json::from_str(&text)
+        .map_err(|_| anyhow::anyhow!("Claude Code's sign-in file is not readable"))?;
+    let o = &v["claudeAiOauth"];
+    let token = o["accessToken"]
+        .as_str()
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("Claude Code has no sign-in token (log in with `claude`)"))?;
+    let plan = claude_plan(o["subscriptionType"].as_str(), o["rateLimitTier"].as_str());
+    Ok((token.to_string(), plan, o["expiresAt"].as_i64()))
+}
+
+fn claude_plan(sub: Option<&str>, tier: Option<&str>) -> String {
+    let s = match sub {
+        Some("team") => "Team".to_string(),
+        Some("max") => "Max".into(),
+        Some("pro") => "Pro".into(),
+        Some("enterprise") => "Enterprise".into(),
+        Some(o) => o.to_string(),
+        None => String::new(),
+    };
+    // `max_5x` / `max_20x`
+    let mult = tier.and_then(|t| {
+        t.split('_')
+            .find(|p| p.len() > 1 && p.ends_with('x') && p[..p.len() - 1].chars().all(|c| c.is_ascii_digit()))
+    });
+    match mult {
+        Some(m) if s.is_empty() => format!("Max {m}"),
+        Some(m) if s == "Max" => format!("Max {m}"),
+        Some(m) => format!("{s} · Max {m}"),
+        None if s.is_empty() => "Claude".into(),
+        None => s,
+    }
+}
+
+/// The limits of an `oauth/usage` answer (new `limits[]` format, legacy `five_hour`/`seven_day`, spend).
+pub fn parse_claude_limits(root: &Value) -> Vec<Value> {
+    let mut out = Vec::new();
+    if let Some(list) = root["limits"].as_array() {
+        for l in list {
+            let kind = l["kind"].as_str().unwrap_or("");
+            let model = l["scope"]["model"]["display_name"].as_str();
+            let (label, window) = match kind {
+                "session" => ("5-hour session".to_string(), Some(5 * 3600)),
+                "weekly_all" => ("Weekly".into(), Some(7 * 86400)),
+                "weekly_scoped" => (format!("Weekly · {}", model.unwrap_or("model")), Some(7 * 86400)),
+                "" => ("Limit".into(), None),
+                k => (k.to_string(), None),
+            };
+            out.push(limit(
+                &label,
+                num(&l["percent"]).unwrap_or(0.0),
+                l["resets_at"].as_str().and_then(iso_ms),
+                window,
+                l["severity"].as_str(),
+                None,
+            ));
+        }
+    }
+    if out.is_empty() {
+        for (key, label, window) in [("five_hour", "5-hour session", 18_000), ("seven_day", "Weekly", 604_800)] {
+            if root[key].is_object() {
+                out.push(limit(
+                    label,
+                    num(&root[key]["utilization"]).unwrap_or(0.0),
+                    root[key]["resets_at"].as_str().and_then(iso_ms),
+                    Some(window),
+                    None,
+                    None,
+                ));
+            }
+        }
+    }
+    if out.is_empty() && root["spend"].is_object() && root["spend"]["enabled"] != json!(false) {
+        let money = |k: &str| {
+            let m = &root["spend"][k];
+            let minor = m["amount_minor"].as_f64()?;
+            let exp = m["exponent"].as_i64().unwrap_or(2).clamp(0, 6) as i32;
+            Some(minor / 10f64.powi(exp))
+        };
+        let (used, lim) = (money("used"), money("limit"));
+        let pct = num(&root["spend"]["percent"]).or_else(|| match (used, lim) {
+            (Some(u), Some(l)) if l > 0.0 => Some(u / l * 100.0),
+            _ => None,
+        });
+        if let Some(p) = pct {
+            let desc = used.zip(lim).map(|(u, l)| format!("${u:.2} / ${l:.2}"));
+            out.push(limit("Monthly spend", p, None, None, root["spend"]["severity"].as_str(), desc));
+        }
+    }
+    out
+}
+
+fn claude_extra(root: &Value) -> Option<String> {
+    let x = &root["extra_usage"];
+    if !x.is_object() {
+        return None;
+    }
+    let reached = x["spend_limit_reached"].as_bool().unwrap_or(false);
+    let enabled = x["is_enabled"].as_bool().unwrap_or(false);
+    let util = num(&x["utilization"]).unwrap_or(0.0);
+    match (reached, enabled) {
+        (true, true) => Some(format!("Limit reached · Extra usage on · {util:.0}%")),
+        (true, false) => Some("Limit reached".into()),
+        (false, true) => Some(format!("Extra usage on · {util:.0}%")),
+        _ => None,
+    }
+}
+
+fn fetch_claude(ctx: &ProviderCtx, paths: &Paths, ep: &Endpoints, now: i64) -> Result<Value> {
+    let (token, plan, expires) = read_claude_credentials(&paths.claude_dir().join(".credentials.json"))?;
+    if expires.is_some_and(|e| e > 0 && e <= now) {
+        anyhow::bail!("The Claude sign-in expired; it refreshes when Claude Code runs");
+    }
+    let auth = format!("Bearer {token}");
+    let body = ctx
+        .http
+        .get_json(
+            &ep.claude,
+            &[
+                ("Authorization", &auth),
+                ("anthropic-beta", "oauth-2025-04-20"),
+                ("Accept", "application/json"),
+            ],
+        )
+        .map_err(|e| anyhow::anyhow!("Could not fetch Claude quota: {}", short_error(&e)))?;
+    let limits = parse_claude_limits(&body);
+    if limits.is_empty() {
+        anyhow::bail!("Anthropic sent a quota reply this version does not recognize");
+    }
+    Ok(card("claude", "Claude", &plan, limits, claude_extra(&body), now))
+}
+
+/// An HTTP error cut short (ureq errors never carry request headers, but be safe).
+fn short_error(e: &anyhow::Error) -> String {
+    e.to_string().chars().take(120).collect()
+}
+
+// ---------------------------------------------------------------- Codex
+
+fn newest_rollouts(root: &Path, take: usize) -> Vec<(i64, PathBuf)> {
+    fn walk(dir: &Path, depth: usize, out: &mut Vec<(i64, PathBuf)>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                if depth < 5 {
+                    walk(&p, depth + 1, out);
+                }
+            } else if p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("rollout-") && n.ends_with(".jsonl"))
+            {
+                if let Some(t) = mtime_ms(&p) {
+                    out.push((t, p));
+                }
+            }
+        }
+    }
+    let mut v = Vec::new();
+    walk(root, 0, &mut v);
+    v.sort_by_key(|f| std::cmp::Reverse(f.0));
+    v.truncate(take);
+    v
+}
+
+/// Reads the codex card from the newest session logs; also the latest local session details.
+fn read_codex(paths: &Paths, now: i64) -> Result<(Value, Option<Value>)> {
+    let root = paths.codex_dir().join("sessions");
+    if !root.is_dir() {
+        anyhow::bail!("No Codex sessions on this PC");
+    }
+    for (mtime, file) in newest_rollouts(&root, 5) {
+        let Some(text) = tail_text(&file, 512 * 1024) else { continue };
+        let mut rate: Option<Value> = None;
+        let mut tokens: Option<Value> = None;
+        let mut model: Option<String> = None;
+        for line in text.lines().rev() {
+            if rate.is_none() && line.contains("\"rate_limits\"") {
+                if let Ok(v) = serde_json::from_str::<Value>(line) {
+                    if v["payload"]["rate_limits"].is_object() {
+                        if v["payload"]["info"].is_object() {
+                            tokens = Some(v["payload"]["info"].clone());
+                        }
+                        rate = Some(v["payload"]["rate_limits"].clone());
+                    }
+                }
+            }
+            if model.is_none() && line.contains("\"turn_context\"") {
+                if let Ok(v) = serde_json::from_str::<Value>(line) {
+                    model = v["payload"]["model"].as_str().map(String::from);
+                }
+            }
+            if rate.is_some() && model.is_some() {
+                break;
+            }
+        }
+        let Some(rl) = rate else { continue };
+        let mut limits = Vec::new();
+        for key in ["primary", "secondary"] {
+            let w = &rl[key];
+            if !w.is_object() {
+                continue;
+            }
+            let mins = num(&w["window_minutes"]).unwrap_or(0.0) as i64;
+            let label = match mins {
+                300 => "5-hour".to_string(),
+                10080 => "Weekly".into(),
+                m if m >= 1440 => format!("{}-day", m / 1440),
+                m if m > 0 => format!("{}-hour", m / 60),
+                _ => key.to_string(),
+            };
+            let mut resets = w["resets_at"]
+                .as_i64()
+                .map(|s| s * 1000)
+                .or_else(|| num(&w["resets_in_seconds"]).map(|s| mtime + (s * 1000.0) as i64));
+            let mut pct = num(&w["used_percent"]).unwrap_or(0.0);
+            // a window that already rolled over since the log line was written starts from zero again
+            if resets.is_some_and(|r| r <= now) {
+                pct = 0.0;
+                resets = None;
+            }
+            limits.push(limit(&label, pct, resets, (mins > 0).then_some(mins * 60), None, None));
+        }
+        let c = &rl["credits"];
+        let extra = if c["unlimited"].as_bool() == Some(true) {
+            Some("Credits: unlimited".to_string())
+        } else if c["has_credits"].as_bool() == Some(true) {
+            num(&c["balance"]).map(|b| format!("Credits: {b:.0}"))
+        } else {
+            None
+        };
+        let plan = rl["plan_type"].as_str().map_or_else(|| "Codex".into(), capitalize);
+        let cwd = super::util::head_line(&file, 64 * 1024)
+            .and_then(|l| serde_json::from_str::<Value>(&l).ok())
+            .and_then(|v| v["payload"]["cwd"].as_str().map(String::from));
+        let session = json!({
+            "model": model,
+            // only the folder name, never the full path
+            "folder": cwd.as_deref().and_then(|c| c.rsplit(['/', '\\']).find(|p| !p.is_empty())),
+            "context_used": tokens.as_ref().and_then(|t| num(&t["last_token_usage"]["total_tokens"])),
+            "context_window": tokens.as_ref().and_then(|t| num(&t["model_context_window"])),
+            "updated_at": mtime,
+        });
+        return Ok((card("codex", "Codex", &plan, limits, extra, mtime), Some(session)));
+    }
+    anyhow::bail!("No Codex rate-limit data in the recent sessions")
+}
+
+fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map_or_else(String::new, |f| f.to_uppercase().collect::<String>() + c.as_str())
+}
+
+// ---------------------------------------------------------------- key based providers
+
+fn api_key(ctx: &ProviderCtx, secret: &str, var: &str) -> Option<String> {
+    ctx.secrets
+        .get(secret)
+        .or_else(|| std::env::var(var).ok())
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+}
+
+fn window_label(sec: Option<i64>) -> &'static str {
+    match sec.map(|s| s as f64 / 86400.0) {
+        Some(d) if (6.0..=8.0).contains(&d) => "Weekly",
+        Some(d) if (27.0..=32.0).contains(&d) => "Monthly",
+        _ => "Credits",
+    }
+}
+
+type Reading = (Vec<Value>, Option<String>, Option<String>);
+
+/// Parses `GET ollama.com/api/balance` into `(limits, extra, plan)`.
+pub fn parse_ollama(body: &Value, now: i64) -> Option<Reading> {
+    let inc = &body["included"];
+    let usd = |v: &Value| num(v).filter(|n| *n >= 0.0);
+    let mut limits = Vec::new();
+    let mut plan = None;
+    match (usd(&inc["allowance_usd"]), usd(&inc["balance_usd"])) {
+        (Some(allow), Some(bal)) if allow > 0.0 => {
+            let from = inc["period"]["from"].as_str().and_then(iso_ms);
+            let until = inc["period"]["until"].as_str().and_then(iso_ms);
+            let window = from
+                .zip(until)
+                .filter(|(f, u)| u > f && *f <= now)
+                .map(|(f, u)| (u - f) / 1000);
+            limits.push(limit(window_label(window), (allow - bal) / allow * 100.0, until, window, None, None));
+            plan = Some(format!("${bal:.2} left"));
+        }
+        _ => {
+            for (key, label, w) in [("session", "Session", None), ("weekly", "Weekly", Some(7 * 86400))] {
+                if let Some(rem) = num(&inc[key]["remaining_percent"]) {
+                    limits.push(limit(label, 100.0 - rem, inc[key]["resets_at"].as_str().and_then(iso_ms), w, None, None));
+                }
+            }
+        }
+    }
+    let purchased = usd(&body["purchased"]["balance_usd"]);
+    if limits.is_empty() && purchased.is_none() {
+        return None;
+    }
+    let extra = purchased
+        .filter(|p| *p > 0.0 || limits.is_empty())
+        .map(|p| format!("Purchased ${p:.2}"));
+    Some((limits, extra, plan))
+}
+
+/// Parses `GET api.z.ai/api/monitor/usage/quota/limit` into `(limits, plan)`.
+pub fn parse_zai(body: &Value) -> Option<(Vec<Value>, Option<String>)> {
+    let d = &body["data"];
+    let list = d["limits"].as_array()?;
+    let mut out = Vec::new();
+    for (unit, label) in [(3, "5-hour"), (6, "Weekly")] {
+        let Some(e) = list.iter().find(|l| num(&l["unit"]) == Some(f64::from(unit))) else { continue };
+        let Some(p) = num(&e["percentage"]) else { continue };
+        let n = num(&e["number"]).unwrap_or(0.0) as i64;
+        let window = if unit == 3 { n * 3600 } else { n * 7 * 86400 };
+        let reset = num(&e["nextResetTime"]).filter(|r| *r > 0.0).map(|r| r as i64);
+        out.push(limit(label, p, reset, (window > 0).then_some(window), None, None));
+    }
+    if out.is_empty() {
+        return None;
+    }
+    let plan = d["level"].as_str().map(str::trim).filter(|l| !l.is_empty()).map(String::from);
+    Some((out, plan))
+}
+
+fn fetch_keyed(ctx: &ProviderCtx, id: &str, ep: &Endpoints, now: i64) -> Result<Value> {
+    let (name, secret, var, url, default_plan) = match id {
+        "ollama" => ("Ollama", "ollama_api_key", "OLLAMA_API_KEY", &ep.ollama, "Ollama Cloud"),
+        _ => ("Z.ai", "zai_api_key", "ZAI_API_KEY", &ep.zai, "GLM Coding Plan"),
+    };
+    let key = api_key(ctx, secret, var)
+        .ok_or_else(|| anyhow::anyhow!("Store an API key as the secret `{secret}` (or set {var})"))?;
+    let auth = format!("Bearer {key}");
+    let body = ctx
+        .http
+        .get_json(url, &[("Authorization", &auth), ("Accept", "application/json")])
+        .map_err(|e| anyhow::anyhow!("Could not fetch {name} quota: {}", short_error(&e)))?;
+    if id == "ollama" {
+        let (limits, extra, plan) = parse_ollama(&body, now)
+            .ok_or_else(|| anyhow::anyhow!("Ollama sent a reply this version does not recognize"))?;
+        Ok(card(id, name, plan.as_deref().unwrap_or(default_plan), limits, extra, now))
+    } else {
+        let (limits, plan) = parse_zai(&body)
+            .ok_or_else(|| anyhow::anyhow!("Z.ai sent a reply this version does not recognize"))?;
+        Ok(card(id, name, plan.as_deref().unwrap_or(default_plan), limits, None, now))
+    }
+}
+
+// ---------------------------------------------------------------- feed
+
+#[derive(Default)]
+struct Slot {
+    card: Option<Value>,
+    next_at: i64,
+}
+
+struct Quotas {
+    paths: Paths,
+    ep: Endpoints,
+    slots: Mutex<HashMap<String, Slot>>,
+    codex_session: Mutex<Option<Value>>,
+}
+
+impl Quotas {
+    fn new(paths: Paths, ep: Endpoints) -> Quotas {
+        Quotas { paths, ep, slots: Mutex::default(), codex_session: Mutex::default() }
+    }
+
+    fn card_for(&self, ctx: &ProviderCtx, id: &str, now: i64) -> Value {
+        if let Some((_, name)) = UNSUPPORTED.iter().find(|(i, _)| *i == id) {
+            return error_card(id, name, "Not supported by RustBox yet");
+        }
+        if !matches!(id, "claude" | "codex" | "ollama" | "zai") {
+            return error_card(id, &display_name(id), "Unknown provider");
+        }
+        let (prev, due) = {
+            let slots = self.slots.lock().unwrap();
+            let s = slots.get(id);
+            (s.and_then(|s| s.card.clone()), s.is_none_or(|s| s.next_at <= now))
+        };
+        if !due {
+            return prev.unwrap_or_else(|| error_card(id, &display_name(id), "waiting"));
+        }
+        let result = match id {
+            "claude" => fetch_claude(ctx, &self.paths, &self.ep, now),
+            "codex" => read_codex(&self.paths, now).map(|(c, s)| {
+                *self.codex_session.lock().unwrap() = s;
+                c
+            }),
+            _ => fetch_keyed(ctx, id, &self.ep, now),
+        };
+        let local = id == "codex";
+        let (card, delay) = match result {
+            Ok(c) => (c, if local { LOCAL_MS } else { HEALTHY_MS }),
+            Err(e) => {
+                // keep the last good reading next to the error
+                let mut c = prev
+                    .filter(|p| p["limits"].as_array().is_some_and(|l| !l.is_empty()))
+                    .unwrap_or_else(|| error_card(id, &display_name(id), ""));
+                c["error"] = json!(e.to_string());
+                (c, if local { LOCAL_MS } else { FAILED_MS })
+            }
+        };
+        self.slots
+            .lock()
+            .unwrap()
+            .insert(id.to_string(), Slot { card: Some(card.clone()), next_at: now + delay });
+        card
+    }
+}
+
+impl Provider for Quotas {
+    fn name(&self) -> &'static str {
+        "quotas"
+    }
+
+    fn interval(&self, _param: Option<&str>) -> Duration {
+        Duration::from_secs(30)
+    }
+
+    fn sample(&self, ctx: &ProviderCtx, param: Option<&str>) -> Result<Value> {
+        let param = param.unwrap_or("");
+        let (list, on) = param.split_once('|').unwrap_or((param, "true"));
+        if on == "false" || list.is_empty() {
+            return Ok(json!({ "providers": [], "codex_session": null }));
+        }
+        let now = ctx.clock.now_ms() as i64;
+        let mut seen = Vec::new();
+        let mut cards = Vec::new();
+        for id in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            if seen.contains(&id) {
+                continue;
+            }
+            seen.push(id);
+            cards.push(self.card_for(ctx, id, now));
+        }
+        let session = if seen.contains(&"codex") { self.codex_session.lock().unwrap().clone() } else { None };
+        Ok(json!({ "providers": cards, "codex_session": session }))
+    }
+}
+
+pub fn register(reg: &mut Registry, paths: Paths, ep: Endpoints) {
+    reg.register_provider(Box::new(Quotas::new(paths, ep)));
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::platform::{HttpClient, MemSecretStore, SecretStore, WidgetDataStore};
+    use crate::server::ManualClock;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    /// Fake server: `route(path, authorization header) -> (status, body)`.
+    pub(crate) fn serve(route: impl Fn(&str, &str) -> (u16, String) + Send + 'static) -> String {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let Ok(mut s) = s else { break };
+                let mut buf = [0u8; 8192];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                // drain a request body (POST) before answering, or the client sees a reset
+                let _ = s.set_read_timeout(Some(std::time::Duration::from_millis(60)));
+                while s.read(&mut buf).is_ok_and(|n| n > 0) {}
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let auth = req
+                    .lines()
+                    .find(|l| l.to_ascii_lowercase().starts_with("authorization:"))
+                    .and_then(|l| l.split_once(':').map(|x| x.1.trim().to_string()))
+                    .unwrap_or_default();
+                let (code, body) = route(&path, &auth);
+                let head = format!(
+                    "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = s.write_all(head.as_bytes());
+                let _ = s.write_all(body.as_bytes());
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    pub(crate) fn ctx(dir: &Path, secrets: Arc<MemSecretStore>, now: u64) -> ProviderCtx {
+        ProviderCtx {
+            secrets,
+            data_dir: dir.into(),
+            widget_data: Arc::new(WidgetDataStore::open(dir).unwrap()),
+            http: HttpClient::default(),
+            clock: Arc::new(ManualClock::new(now)),
+        }
+    }
+
+    pub(crate) fn write(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    const USAGE: &str = r#"{"limits":[
+        {"kind":"session","percent":42.5,"resets_at":"2030-01-01T05:00:00Z","severity":"normal"},
+        {"kind":"weekly_all","percent":81,"resets_at":"2030-01-05T00:00:00Z"},
+        {"kind":"weekly_scoped","percent":10,"scope":{"model":{"display_name":"Opus"}}}],
+        "extra_usage":{"is_enabled":true,"utilization":12.4}}"#;
+
+    fn quotas(home: &Path, ep: Endpoints) -> Quotas {
+        Quotas::new(Paths { home: home.into() }, ep)
+    }
+
+    #[test]
+    fn claude_limits_and_plan() {
+        let v: Value = serde_json::from_str(USAGE).unwrap();
+        let l = parse_claude_limits(&v);
+        assert_eq!(l.len(), 3);
+        assert_eq!(l[0]["label"], "5-hour session");
+        assert_eq!(l[1]["severity"], "warning");
+        assert_eq!(l[2]["label"], "Weekly · Opus");
+        assert_eq!(claude_extra(&v).unwrap(), "Extra usage on · 12%");
+        assert_eq!(claude_plan(Some("max"), Some("default_claude_max_5x")), "Max 5x");
+        assert_eq!(claude_plan(Some("team"), None), "Team");
+        let legacy: Value = serde_json::from_str(
+            r#"{"five_hour":{"utilization":3,"resets_at":"2030-01-01T00:00:00Z"},"seven_day":{"utilization":50}}"#,
+        )
+        .unwrap();
+        assert_eq!(parse_claude_limits(&legacy).len(), 2);
+    }
+
+    #[test]
+    fn claude_sends_the_token_only_to_the_endpoint_and_never_leaks_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        write(
+            &home.join(".claude/.credentials.json"),
+            r#"{"claudeAiOauth":{"accessToken":"sk-ant-secret-token","expiresAt":9999999999999,"subscriptionType":"pro"}}"#,
+        );
+        let url = serve(|path, auth| {
+            assert_eq!(path, "/usage");
+            if auth == "Bearer sk-ant-secret-token" {
+                (200, USAGE.to_string())
+            } else {
+                (401, "{}".into())
+            }
+        });
+        let q = quotas(&home, Endpoints { claude: format!("{url}/usage"), ..Endpoints::default() });
+        let c = ctx(dir.path(), Arc::new(MemSecretStore::new()), 1_000);
+        let d = q.sample(&c, Some("claude|true")).unwrap();
+        let card = &d["providers"][0];
+        assert_eq!(card["plan"], "Pro");
+        assert_eq!(card["limits"][0]["percent"], 42.5);
+        assert!(card["error"].is_null());
+        assert!(!d.to_string().contains("secret-token"));
+    }
+
+    #[test]
+    fn claude_failure_keeps_the_last_reading_and_backs_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        write(
+            &home.join(".claude/.credentials.json"),
+            r#"{"claudeAiOauth":{"accessToken":"tok","subscriptionType":"max"}}"#,
+        );
+        let hits = Arc::new(AtomicUsize::new(0));
+        let h2 = hits.clone();
+        let url = serve(move |_, _| {
+            if h2.fetch_add(1, Ordering::SeqCst) == 0 {
+                (200, USAGE.to_string())
+            } else {
+                (429, "{}".into())
+            }
+        });
+        let q = quotas(&home, Endpoints { claude: format!("{url}/u"), ..Endpoints::default() });
+        let secrets = Arc::new(MemSecretStore::new());
+        q.sample(&ctx(dir.path(), secrets.clone(), 1_000), Some("claude|true")).unwrap();
+        // within the cache window: no second request
+        q.sample(&ctx(dir.path(), secrets.clone(), 60_000), Some("claude|true")).unwrap();
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        let d = q.sample(&ctx(dir.path(), secrets.clone(), 200_000), Some("claude|true")).unwrap();
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        let card = &d["providers"][0];
+        assert_eq!(card["limits"][0]["percent"], 42.5, "old reading kept");
+        assert!(card["error"].as_str().unwrap().contains("Claude quota"));
+        // backed off for five minutes
+        q.sample(&ctx(dir.path(), secrets, 300_000), Some("claude|true")).unwrap();
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn claude_without_sign_in_or_expired() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("h");
+        let c = ctx(dir.path(), Arc::new(MemSecretStore::new()), 5_000);
+        let d = quotas(&home, Endpoints::default()).sample(&c, Some("claude|true")).unwrap();
+        assert!(d["providers"][0]["error"].as_str().unwrap().contains("not signed in"));
+        write(&home.join(".claude/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"t","expiresAt":10}}"#);
+        let d = quotas(&home, Endpoints::default()).sample(&c, Some("claude|true")).unwrap();
+        assert!(d["providers"][0]["error"].as_str().unwrap().contains("expired"));
+    }
+
+    #[test]
+    fn codex_reads_the_newest_session_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("h");
+        let s = home.join(".codex/sessions/2026/05/01");
+        let meta = r#"{"type":"session_meta","payload":{"cwd":"C:\\work\\my-project"}}"#;
+        let ctxl = r#"{"type":"turn_context","payload":{"model":"gpt-5-codex"}}"#;
+        let rl = r#"{"type":"event_msg","payload":{"type":"token_count","info":{"model_context_window":200000,"last_token_usage":{"total_tokens":50000}},"rate_limits":{"plan_type":"plus","primary":{"used_percent":33.0,"window_minutes":300,"resets_at":4102444800},"secondary":{"used_percent":90.0,"window_minutes":10080,"resets_at":1000},"credits":{"has_credits":true,"balance":"12"}}}}"#;
+        write(&s.join("rollout-a.jsonl"), &format!("{meta}\n{ctxl}\n{rl}\n"));
+        let c = ctx(dir.path(), Arc::new(MemSecretStore::new()), 2_000_000);
+        let d = quotas(&home, Endpoints::default()).sample(&c, Some("codex|true")).unwrap();
+        let card = &d["providers"][0];
+        assert_eq!(card["plan"], "Plus");
+        assert_eq!(card["limits"][0]["label"], "5-hour");
+        assert_eq!(card["limits"][0]["percent"], 33.0);
+        // the weekly window rolled over (resets_at in the past) -> back to zero
+        assert_eq!(card["limits"][1]["label"], "Weekly");
+        assert_eq!(card["limits"][1]["percent"], 0.0);
+        assert_eq!(card["extra"], "Credits: 12");
+        assert_eq!(d["codex_session"]["model"], "gpt-5-codex");
+        assert_eq!(d["codex_session"]["folder"], "my-project");
+        assert_eq!(d["codex_session"]["context_window"], 200000.0);
+    }
+
+    #[test]
+    fn keyed_providers_use_secrets_and_report_missing_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = serve(|path, auth| match (path, auth) {
+            ("/ollama", "Bearer ok-key") => (
+                200,
+                r#"{"included":{"allowance_usd":20,"balance_usd":15,"period":{"from":"2026-01-01T00:00:00Z","until":"2026-02-01T00:00:00Z"}},"purchased":{"balance_usd":4}}"#.into(),
+            ),
+            ("/zai", "Bearer z-key") => (
+                200,
+                r#"{"data":{"level":"pro","limits":[{"unit":3,"number":5,"percentage":20,"nextResetTime":4102444800000},{"unit":6,"number":1,"percentage":55}]}}"#.into(),
+            ),
+            _ => (401, "{}".into()),
+        });
+        let q = quotas(
+            dir.path(),
+            Endpoints { ollama: format!("{url}/ollama"), zai: format!("{url}/zai"), ..Endpoints::default() },
+        );
+        let secrets = Arc::new(MemSecretStore::new());
+        let t0 = 1_769_900_000_000;
+        let d = q.sample(&ctx(dir.path(), secrets.clone(), t0), Some("ollama,zai|true")).unwrap();
+        assert!(d["providers"][0]["error"].as_str().unwrap().contains("ollama_api_key"));
+        secrets.set("ollama_api_key", Some("ok-key".to_string())).unwrap();
+        secrets.set("zai_api_key", Some("z-key".to_string())).unwrap();
+        let d = q
+            .sample(&ctx(dir.path(), secrets, t0 + 400_000), Some("ollama,zai|true"))
+            .unwrap();
+        let o = &d["providers"][0];
+        assert_eq!(o["limits"][0]["label"], "Monthly");
+        assert_eq!(o["limits"][0]["percent"], 25.0);
+        assert_eq!(o["extra"], "Purchased $4.00");
+        let z = &d["providers"][1];
+        assert_eq!(z["plan"], "pro");
+        assert_eq!(z["limits"][1]["label"], "Weekly");
+        assert_eq!(z["limits"][1]["percent"], 55.0);
+        assert!(!d.to_string().contains("z-key"));
+    }
+
+    #[test]
+    fn off_flag_unsupported_and_unknown_providers() {
+        let dir = tempfile::tempdir().unwrap();
+        let q = quotas(dir.path(), Endpoints::default());
+        let c = ctx(dir.path(), Arc::new(MemSecretStore::new()), 1);
+        assert_eq!(q.sample(&c, Some("claude,codex|false")).unwrap()["providers"].as_array().unwrap().len(), 0);
+        let d = q.sample(&c, Some("grok,nope,grok|true")).unwrap();
+        assert_eq!(d["providers"].as_array().unwrap().len(), 2);
+        assert_eq!(d["providers"][0]["error"], "Not supported by RustBox yet");
+    }
+}

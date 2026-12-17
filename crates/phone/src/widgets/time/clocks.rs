@@ -45,13 +45,26 @@ pub fn weather_text(code: i64) -> &'static str {
 
 /// "PC" status line: `CPU 24%  RAM 51%  up 3h 12m`.
 pub fn status_line(w: &WidgetView) -> String {
-    match w.state {
+    let mut line = match w.state {
         Some(s) => {
             let up = fmt_dur(s.uptime_s as i64 * 1000);
             format!("CPU {:.0}%  ·  RAM {:.0}%  ·  up {up}", s.cpu.total, s.ram.percent)
         }
         None => String::new(),
+    };
+    // AI quota line (feed `quotas:<providers>|<status>` of the ai-code group)
+    let quotas = w
+        .feed_ids()
+        .into_iter()
+        .find(|id| id.starts_with("quotas:"))
+        .and_then(|id| w.feed(&id).filter(|f| f.ok).and_then(|f| crate::widgets::ai_code::common::quota_line(&f.data)));
+    if let Some(q) = quotas {
+        if !line.is_empty() {
+            line.push_str("  ·  ");
+        }
+        line.push_str(&q);
     }
+    line
 }
 
 /// "18°  Partly cloudy" from the `weather:<location>` feed, if any.

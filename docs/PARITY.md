@@ -25,24 +25,24 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 ## Widgets
 | Wave | Category | Type | Name | Status |
 |---|---|---|---|---|
-| 1 | Computer | `app-console` | App console | todo |
+| 1 | Computer | `app-console` | App console | done (basic): keys and dial from per-app profile lines in the widget options (the original keeps them in global settings); the dial is two tap halves, not a rotary; Windows only |
 | 1 | Computer | `apps` | All apps | done (basic) |
 | 1 | Computer | `batteries` | Device batteries | done (basic) |
-| 1 | Computer | `button` | Big button | todo |
+| 1 | Computer | `button` | Big button | done (basic): one `keys:`/`run:`/`ps:`/`open:` action from the options; no uploaded picture |
 | 1 | Computer | `chargecare` | Battery care | done (basic) |
-| 1 | Computer | `clipboard` | Clipboard history | todo |
-| 1 | Computer | `command` | Command | todo |
+| 1 | Computer | `clipboard` | Clipboard history | done: opt-in recording, memory only, private copies skipped, tap copies again (+ optional paste); not verified live |
+| 1 | Computer | `command` | Command | done (basic): PowerShell on Windows, `sh` elsewhere, one command field (no separate Linux/macOS command) |
 | 1 | Computer | `computer-time` | Computer time | done |
 | 1 | Computer | `docker` | Docker | done |
 | 1 | Computer | `gpu` | GPU details | done |
-| 1 | Computer | `lyrics` | Synced lyrics | todo |
-| 1 | Computer | `media` | Now playing | todo |
+| 1 | Computer | `lyrics` | Synced lyrics | done (basic): LRCLIB lookup (opt-in), synced/plain lines, offset and per-player offsets; `giveTo` not implemented, autoHide only declared; not verified live |
+| 1 | Computer | `media` | Now playing | done (basic): Windows SMTC title/artist/cover/progress, play/pause/prev/next and volume row; no phone-only source, listen-to-PC-audio, per-app volume or keep-playing; not verified live |
 | 1 | Computer | `processes` | Processes | done |
-| 1 | Computer | `shortcuts` | Shortcut grid | todo |
-| 1 | Computer | `spectrum` | Spectrum bars | todo |
+| 1 | Computer | `shortcuts` | Shortcut grid | done (basic): shortcuts are lines in the widget options (key combos, programs, PowerShell, open); no global shortcut store or uploaded pictures |
+| 1 | Computer | `spectrum` | Spectrum bars | done (basic): WASAPI loopback FFT, frames streamed in 1 s batches (about 1 s latency); source is always everything, album style uses the accent; not verified live |
 | 1 | Computer | `topprocs` | Top processes | done |
-| 1 | Computer | `trackpad` | Trackpad | todo |
-| 1 | Computer | `volume` | Volume | todo |
+| 1 | Computer | `trackpad` | Trackpad | done (basic): move/tap/hold-drag/two-finger right-click and scroll, edge scroll bar, batched at 10/s; no inertia, haptics or double-tap drag; not verified live |
+| 1 | Computer | `volume` | Volume | done: master volume slider (drag), mute; not verified live |
 | 1 | Layout | `pagebuttons` | Page buttons | done (basic): `ids`, `labels`, `title`; auto grid of buttons, current page highlighted, tap opens the page; editor has a page picker |
 | 1 | Layout | `stack` | Smart Stack | done (basic): vertical swipe / dots / `interval` rotation with slide animation, `showDots`; children get taps, long-press, actions (`<stack>.<n>`) and data (inside the stack's document); no nested stacks; the editor edits children as type + JSON options |
 | 1 | Personal | `agenda` | Agenda | todo |
@@ -220,3 +220,4 @@ Known gaps (honest list):
 ### Status log: layout + templates
 - Templates are catalogue data: `crates/protocol/templates/*.json` (auto-collected), `Template.pending_types` is computed from the catalogue; applying a template skips pending widgets (phone config stays valid). All 34 original templates exist (ids `home` and `system` became `home-media` / `system-charts` because the core templates keep those ids; 38 listed in total). `cargo test -p rustbox-protocol pending_templates_are_listed -- --nocapture` lists which still wait for widgets (AI quotas/sessions/github, push/inbox/rules, markets, decks, media/spectrum/lyrics/shortcuts/volume, mail, ...).
 - Verified: unit tests, landscape + portrait screenshots on desktop, editor in a browser (template dialog with pending badges, stack and pagebuttons options, no console errors). Not verified: on the real phone, swipe feel and auto-rotate over time, note/checklist saving inside a stack (the save is routed into the stack's document but only unit-checked).
+- Group `media-input` implemented (see rows; needs a live check on a phone); remaining in wave 1: layout (stack, pagebuttons) + templates.

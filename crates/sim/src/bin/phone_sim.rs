@@ -39,6 +39,8 @@ fn compact(e: &SseEvent) -> String {
             c.lan.enabled
         ),
         SseEvent::Page(p) => format!("page   {}", p.page),
+        SseEvent::Feed(f) => format!("feed   {} rev={} ok={}", f.id, f.rev, f.ok),
+        SseEvent::WidgetData(w) => format!("wdata  {}/{} rev={}", w.page, w.widget, w.rev),
     }
 }
 

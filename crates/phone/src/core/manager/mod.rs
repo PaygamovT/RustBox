@@ -555,6 +555,8 @@ impl Manager {
                 let seq = s.page_request.as_ref().map_or(0, |r| r.seq) + 1;
                 s.page_request = Some(PageRequest { seq, page: p.page });
             }
+            // v2 events are not used by the phone yet.
+            SseEvent::Feed(_) | SseEvent::WidgetData(_) => {}
         });
     }
 

@@ -173,6 +173,7 @@ impl Mock {
 
     fn info(&self) -> Info {
         Info {
+            protocol: rustbox_protocol::PROTOCOL_VERSION,
             version: env!("CARGO_PKG_VERSION").into(),
             os: "windows".into(),
             pc: PC_NAME.into(),
@@ -417,7 +418,7 @@ mod tests {
         )
         .await;
         assert_eq!(s, 200);
-        assert_eq!(v.as_array().unwrap().len(), 7);
+        assert_eq!(v.as_array().unwrap().len(), 8);
         let (s, v) = call(&app, Request::get("/api/info").body(Body::empty()).unwrap()).await;
         assert_eq!(s, 200);
         assert_eq!(v["pc"], PC_NAME);

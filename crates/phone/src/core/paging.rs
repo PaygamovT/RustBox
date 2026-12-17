@@ -84,6 +84,8 @@ pub struct GestureConfig {
     pub tap_slop: f32,
     /// Presses longer than this are not taps (ms).
     pub tap_max_ms: f32,
+    /// A press held still this long is a long press (ms).
+    pub long_press_ms: f32,
 }
 
 impl Default for GestureConfig {
@@ -95,6 +97,7 @@ impl Default for GestureConfig {
             axis_ratio: 1.5,
             tap_slop: 12.0,
             tap_max_ms: 600.0,
+            long_press_ms: 500.0,
         }
     }
 }
@@ -139,12 +142,30 @@ pub enum GestureEvent {
 pub struct Gesture {
     start: Option<(f32, f32, f32)>,
     last: (f32, f32),
+    /// A long press already fired for this press (the release is then ignored).
+    long_fired: bool,
 }
 
 impl Gesture {
     pub fn on_down(&mut self, x: f32, y: f32, t_ms: f32) {
         self.start = Some((x, y, t_ms));
         self.last = (x, y);
+        self.long_fired = false;
+    }
+
+    /// Poll while the finger is down: returns the press position once, when it
+    /// has been held (within the tap slop) for `cfg.long_press_ms`. The release
+    /// that follows yields no tap and no swipe.
+    pub fn poll_long_press(&mut self, t_ms: f32, cfg: &GestureConfig) -> Option<(f32, f32)> {
+        let (sx, sy, st) = self.start?;
+        if self.long_fired || t_ms - st < cfg.long_press_ms {
+            return None;
+        }
+        if (self.last.0 - sx).hypot(self.last.1 - sy) > cfg.tap_slop {
+            return None;
+        }
+        self.long_fired = true;
+        Some((sx, sy))
     }
 
     pub fn on_move(&mut self, x: f32, y: f32) {
@@ -176,6 +197,9 @@ impl Gesture {
         cfg: &GestureConfig,
     ) -> Option<GestureEvent> {
         let (sx, sy, st) = self.start.take()?;
+        if std::mem::take(&mut self.long_fired) {
+            return Some(GestureEvent::Cancelled);
+        }
         let (dx, dy, dt) = (x - sx, y - sy, t_ms - st);
         if is_tap(dx, dy, dt, cfg) {
             return Some(GestureEvent::Tap { x, y });
@@ -198,6 +222,34 @@ mod tests {
                 ..Page::default()
             })
             .collect()
+    }
+
+    #[test]
+    fn long_press_fires_once_and_swallows_the_release() {
+        let cfg = GestureConfig::default();
+        let mut g = Gesture::default();
+        g.on_down(10.0, 10.0, 0.0);
+        assert_eq!(g.poll_long_press(100.0, &cfg), None);
+        assert_eq!(g.poll_long_press(600.0, &cfg), Some((10.0, 10.0)));
+        assert_eq!(g.poll_long_press(700.0, &cfg), None);
+        assert_eq!(
+            g.on_up(10.0, 10.0, 710.0, 800.0, &cfg),
+            Some(GestureEvent::Cancelled)
+        );
+    }
+
+    #[test]
+    fn moving_cancels_long_press_and_short_press_is_a_tap() {
+        let cfg = GestureConfig::default();
+        let mut g = Gesture::default();
+        g.on_down(10.0, 10.0, 0.0);
+        g.on_move(80.0, 10.0);
+        assert_eq!(g.poll_long_press(900.0, &cfg), None);
+        g.on_down(5.0, 5.0, 1000.0);
+        assert_eq!(
+            g.on_up(6.0, 5.0, 1100.0, 800.0, &cfg),
+            Some(GestureEvent::Tap { x: 6.0, y: 5.0 })
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Desktop preview of the phone panel.
 //!
 //! ```text
-//! phone_desktop [--agent host:port] [--key KEY] [--demo] [--portrait]
+//! phone_desktop [--agent host:port] [--key KEY] [--demo | --demo-counter] [--portrait]
 //!               [--size WxH] [--data-dir DIR]
 //!               [--screenshot out.png] [--after-secs N]
 //! ```
@@ -12,7 +12,7 @@ use rustbox_phone::ui::{self, AppOptions};
 
 fn usage() -> ! {
     eprintln!(
-        "usage: phone_desktop [--agent host:port] [--key KEY] [--demo] [--portrait]\n\
+        "usage: phone_desktop [--agent host:port] [--key KEY] [--demo | --demo-counter] [--portrait]\n\
          \x20                    [--size WxH] [--data-dir DIR] [--screenshot out.png] [--after-secs N]"
     );
     std::process::exit(2)
@@ -50,6 +50,10 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<AppOptions, String> 
                 ));
             }
             "--demo" => opts.demo = true,
+            "--demo-counter" => {
+                opts.demo = true;
+                opts.demo_counter = true;
+            }
             "--portrait" => portrait = true,
             "-h" | "--help" => usage(),
             other => return Err(format!("unknown argument {other}")),

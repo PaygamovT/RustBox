@@ -15,3 +15,4 @@ pub mod pairform;
 pub mod pairlink;
 pub mod storage;
 pub mod tls;
+pub mod toast;

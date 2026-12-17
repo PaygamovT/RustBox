@@ -9,3 +9,5 @@ pub mod core;
 
 #[cfg(feature = "ui")]
 pub mod ui;
+#[cfg(feature = "ui")]
+pub mod widgets;

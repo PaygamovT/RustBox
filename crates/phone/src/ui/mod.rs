@@ -1,9 +1,9 @@
 //! macroquad shell shared by the Android activity and the desktop preview.
 
+pub mod image;
 mod pairscreen;
-mod shapes;
-mod text;
-mod widgets;
+pub mod shapes;
+pub mod text;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,16 +12,17 @@ use macroquad::prelude::*;
 use macroquad::window::Conf;
 use rustbox_protocol::{Config, PairData, Theme, DEFAULT_PHONE_PORT};
 
-use crate::core::demo::{demo_config, demo_state};
+use crate::core::demo::{demo_config, demo_counter_config, demo_feed, demo_state};
 use crate::core::layout::{dot_hit, layout_page, page_dots, Insets, Orientation, Rect};
 use crate::core::manager::{self, ConnState, Handle, ManagerConfig, PairProgress, Snapshot};
-use crate::core::model::{build_model, ClockTime, Histories, Palette};
+use crate::core::model::{ClockTime, Histories, Palette};
 use crate::core::paging::{Gesture, GestureConfig, GestureEvent, Pager};
 use crate::core::pairform::PairForm;
 use crate::core::storage::{FileStorage, MemStorage, Storage};
+use crate::core::toast::Toasts;
+use crate::widgets::{Press, TapOutcome, WidgetHost, WidgetRegistry, WidgetView};
 use shapes::{color, rounded_rect};
 use text::{Fonts, Weight};
-use widgets::{draw_widget, Ctx};
 
 /// Android package name (must match `android/AndroidManifest.xml`).
 pub const ANDROID_PACKAGE: &str = "com.rustbox.phone";
@@ -36,6 +37,8 @@ pub struct AppOptions {
     pub data_dir: Option<PathBuf>,
     /// Synthetic data, no agent needed.
     pub demo: bool,
+    /// With `demo`: one page showing clock, stat, demo-counter and an unsupported type.
+    pub demo_counter: bool,
     /// Save a PNG after this many seconds and exit.
     pub screenshot: Option<(PathBuf, f64)>,
     /// Initial window size (desktop only).
@@ -56,13 +59,19 @@ pub fn window_conf(opts: &AppOptions) -> Conf {
     }
 }
 
-/// Safe-area margins (cutout / gesture bar), tuned for fullscreen Android.
+/// Landscape side margin on Android (logical px = dp): the 3-button navigation
+/// bar is ~48 dp wide and sits on a side that depends on the rotation, so both
+/// sides get it. macroquad/miniquad 0.4 expose no safe-area insets, hence a
+/// constant; tune here if a device needs more.
+pub const ANDROID_LANDSCAPE_SIDE_MARGIN: f32 = 52.0;
+
+/// Safe-area margins (cutout / navigation bar), tuned for fullscreen Android.
 fn insets_for(android: bool, orientation: Orientation) -> Insets {
     match (android, orientation) {
         (false, _) => Insets::default(),
         (true, Orientation::Landscape) => Insets {
-            left: 28.0,
-            right: 28.0,
+            left: ANDROID_LANDSCAPE_SIDE_MARGIN,
+            right: ANDROID_LANDSCAPE_SIDE_MARGIN,
             top: 4.0,
             bottom: 4.0,
         },
@@ -144,12 +153,28 @@ struct App {
     seen_page_seq: u64,
     banner: Option<(String, f64)>,
     last_demo_ev: u64,
+    host: WidgetHost,
+    toasts: Toasts,
+    /// Demo mode: local counter behind the fake `demo` feed.
+    demo_n: i64,
+}
+
+/// Per-frame geometry the tap handlers need.
+struct FrameGeom {
+    size: (f32, f32),
+    insets: Insets,
+    gap: f32,
+    dots_h: f32,
+    pal: Palette,
+    theme: Theme,
 }
 
 impl App {
     fn new(opts: AppOptions) -> Self {
         let handle = (!opts.demo).then(|| start_manager(&opts));
-        let config = if opts.demo {
+        let config = if opts.demo_counter {
+            demo_counter_config()
+        } else if opts.demo {
             demo_config()
         } else {
             Config::default()
@@ -178,6 +203,8 @@ impl App {
                     page_request: None,
                     pair: PairProgress::Idle,
                     last_error: String::new(),
+                    feeds: Default::default(),
+                    widget_data: Default::default(),
                 }),
             handle,
             seen_rev: u64::MAX,
@@ -192,6 +219,9 @@ impl App {
             seen_page_seq: 0,
             banner: None,
             last_demo_ev: u64::MAX,
+            host: WidgetHost::new(WidgetRegistry::with_all()),
+            toasts: Toasts::default(),
+            demo_n: 0,
             opts,
         }
     }
@@ -205,6 +235,8 @@ impl App {
                 self.hist.push_state(&st);
             }
             self.snap.state = Some(st);
+            let feed = demo_feed(self.demo_n, 1_760_000_000_000);
+            self.snap.feeds.insert("demo".into(), feed);
             return;
         }
         let Some(h) = &self.handle else { return };
@@ -220,6 +252,7 @@ impl App {
             if *cfg != self.config {
                 self.config = cfg.clone();
                 self.pager.set_count(self.config.pages.len());
+                self.host.retain(&self.config);
             }
         }
         if let Some(req) = &snap.page_request {
@@ -267,6 +300,14 @@ impl App {
         let gap = theme.gap as f32;
         let page_count = self.config.pages.len();
         self.pager.set_count(page_count);
+        let geom = FrameGeom {
+            size: (w, h),
+            insets,
+            gap,
+            dots_h,
+            pal,
+            theme: theme.clone(),
+        };
 
         // --- input
         let now_ms = (get_time() * 1000.0) as f32;
@@ -275,6 +316,9 @@ impl App {
             self.gesture.on_down(mx, my, now_ms);
         } else if is_mouse_button_down(MouseButton::Left) {
             self.gesture.on_move(mx, my);
+            if let Some((x, y)) = self.gesture.poll_long_press(now_ms, &self.gcfg) {
+                self.press_widget(Press::Long, x, y, &geom);
+            }
         }
         let strip = layout_page(
             &self.config.pages.first().cloned().unwrap_or_default(),
@@ -290,7 +334,7 @@ impl App {
                 Some(GestureEvent::Swipe(s)) => {
                     self.pager.apply_swipe(s);
                 }
-                Some(GestureEvent::Tap { x, y }) => self.on_tap(x, y, strip),
+                Some(GestureEvent::Tap { x, y }) => self.on_tap(x, y, strip, &geom),
                 _ => {}
             }
         }
@@ -312,12 +356,9 @@ impl App {
 
         // --- pages
         let fonts = &self.fonts;
-        let ctx = Ctx {
-            fonts,
-            pal,
-            radius: theme.radius as f32,
-        };
         let clock = ClockTime::now();
+        let time = get_time();
+        let mut frame_toasts = Vec::new();
         for (i, page) in self.config.pages.iter().enumerate() {
             let off = (i as f32 - self.page_pos) * w;
             if off.abs() >= w {
@@ -326,9 +367,31 @@ impl App {
             let layout = layout_page(page, self.config.grid, gap, (w, h), insets, dots_h);
             for pw in &layout.widgets {
                 let widget = &page.widgets[pw.index];
-                let model = build_model(widget, self.snap.state.as_ref(), &self.hist, clock);
+                let view = WidgetView {
+                    page: &page.id,
+                    widget,
+                    state: self.snap.state.as_ref(),
+                    feeds: &self.snap.feeds,
+                    data: self
+                        .snap
+                        .widget_data
+                        .get(&(page.id.clone(), widget.id.clone())),
+                    theme: &theme,
+                    pal,
+                    history: &self.hist,
+                    now: clock,
+                    time,
+                };
                 let r = Rect::new(pw.rect.x + off, pw.rect.y, pw.rect.w, pw.rect.h);
-                draw_widget(&ctx, r, &model);
+                self.host.draw(fonts, &mut frame_toasts, r, &view);
+            }
+        }
+        for t in frame_toasts {
+            self.toasts.push(t, time);
+        }
+        if let Some(h) = &self.handle {
+            for t in h.take_toasts() {
+                self.toasts.push(t, time);
             }
         }
         if self.config.pages.is_empty() {
@@ -348,9 +411,87 @@ impl App {
         }
         self.footer(strip, pal);
         self.draw_banner(w, pal);
+        self.draw_toasts(w, h, pal);
     }
 
-    fn on_tap(&mut self, x: f32, y: f32, strip: Rect) {
+    /// Hit-test the current page and deliver a tap / long press to the widget under it.
+    fn press_widget(&mut self, press: Press, x: f32, y: f32, g: &FrameGeom) {
+        // Mid-swipe the rectangles are shifted: ignore until the page has settled.
+        if (self.page_pos - self.pager.current() as f32).abs() > 0.02 {
+            return;
+        }
+        let Some(page) = self.config.pages.get(self.pager.current()) else {
+            return;
+        };
+        let layout = layout_page(page, self.config.grid, g.gap, g.size, g.insets, g.dots_h);
+        let Some(index) = layout.hit_test(x, y) else {
+            return;
+        };
+        let Some(placed) = layout.widgets.iter().find(|p| p.index == index) else {
+            return;
+        };
+        let widget = &page.widgets[index];
+        let view = WidgetView {
+            page: &page.id,
+            widget,
+            state: self.snap.state.as_ref(),
+            feeds: &self.snap.feeds,
+            data: self
+                .snap
+                .widget_data
+                .get(&(page.id.clone(), widget.id.clone())),
+            theme: &g.theme,
+            pal: g.pal,
+            history: &self.hist,
+            now: ClockTime::now(),
+            time: get_time(),
+        };
+        let out = self.host.press(press, placed.rect, vec2(x, y), &view);
+        self.dispatch(out);
+    }
+
+    fn dispatch(&mut self, out: TapOutcome) {
+        let now = get_time();
+        for t in out.toasts {
+            self.toasts.push(t, now);
+        }
+        if let Some(req) = out.action {
+            match &self.handle {
+                Some(h) => h.action(req),
+                None if req.action == "demo.bump" => self.demo_n += 1,
+                None => {}
+            }
+        }
+        if let (Some((page, widget, data)), Some(h)) = (out.data_write, &self.handle) {
+            h.put_widget_data(&page, &widget, data);
+        }
+    }
+
+    fn draw_toasts(&mut self, w: f32, h: f32, pal: Palette) {
+        let now = get_time();
+        let live: Vec<String> = self
+            .toasts
+            .active(now)
+            .iter()
+            .map(|t| t.text.clone())
+            .collect();
+        for (i, text) in live.iter().rev().enumerate() {
+            let r = Rect::new(w * 0.1, h - 66.0 - i as f32 * 36.0, w * 0.8, 30.0);
+            rounded_rect(r, 10.0, shapes::with_alpha(pal.fg, 0.92));
+            self.fonts.draw_aligned(
+                text,
+                r.x + 10.0,
+                r.y + 20.0,
+                r.w - 20.0,
+                14.0,
+                text::Align::Center,
+                Weight::Regular,
+                color(pal.bg),
+            );
+        }
+    }
+
+    fn on_tap(&mut self, x: f32, y: f32, strip: Rect, g: &FrameGeom) {
         let dots = page_dots(self.pager.count(), self.pager.current(), strip);
         if let Some(i) = dot_hit(&dots, strip, x, y) {
             self.pager.goto(i);
@@ -360,7 +501,9 @@ impl App {
         let chip = Rect::new(strip.x, strip.y, strip.w * 0.3, strip.h);
         if chip.contains(x, y) && self.handle.is_some() {
             self.force_pair = true;
+            return;
         }
+        self.press_widget(Press::Tap, x, y, g);
     }
 
     fn footer(&self, strip: Rect, pal: Palette) {

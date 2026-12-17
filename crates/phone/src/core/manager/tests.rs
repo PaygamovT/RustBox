@@ -43,6 +43,14 @@ struct AgentState {
     pair: PairData,
     wrong_codes: AtomicUsize,
     extra_events: Mutex<Vec<String>>,
+    /// Config served by `/api/config` and the stream.
+    config: Mutex<Config>,
+    /// `GET /api/feed/<id>` bodies by decoded id.
+    feeds: Mutex<std::collections::HashMap<String, String>>,
+    /// Status line + body returned by `POST /api/action`.
+    action_reply: Mutex<(String, String)>,
+    /// (method, path, body) of every action / widget-data request.
+    bodies: Mutex<Vec<(String, String, String)>>,
 }
 
 impl AgentState {
@@ -172,12 +180,24 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, st: Arc<AgentState>)
             respond(&mut s, "200 OK", &serde_json::to_string(&state).unwrap()).await;
         }
         ("GET", "/api/config") => {
-            respond(
-                &mut s,
-                "200 OK",
-                &serde_json::to_string(&Config::default()).unwrap(),
-            )
-            .await;
+            let c = serde_json::to_string(&*st.config.lock().unwrap()).unwrap();
+            respond(&mut s, "200 OK", &c).await;
+        }
+        ("GET", p) if p.starts_with("/api/feed/") => {
+            let id = p["/api/feed/".len()..].replace("%3A", ":");
+            let body = st.feeds.lock().unwrap().get(&id).cloned();
+            match body {
+                Some(b) => respond(&mut s, "200 OK", &b).await,
+                None => respond(&mut s, "404 Not Found", r#"{"error":"no feed"}"#).await,
+            }
+        }
+        ("POST", "/api/action") | ("PUT", _) if req.path.starts_with("/api/") => {
+            st.bodies
+                .lock()
+                .unwrap()
+                .push((req.method.clone(), req.path.clone(), body));
+            let (status, reply) = st.action_reply.lock().unwrap().clone();
+            respond(&mut s, &status, &reply).await;
         }
         ("GET", "/api/stream") => {
             let _ = s
@@ -187,7 +207,7 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, st: Arc<AgentState>)
                 .await;
             let mode = *st.mode.lock().unwrap();
             let mut first = SseEvent::Hello(info()).to_sse_string();
-            first += &SseEvent::Config(Config::default()).to_sse_string();
+            first += &SseEvent::Config(st.config.lock().unwrap().clone()).to_sse_string();
             for e in st.extra_events.lock().unwrap().iter() {
                 first += e;
             }
@@ -237,6 +257,10 @@ async fn start_agent(mode: Mode, tls: bool) -> FakeAgent {
         },
         wrong_codes: AtomicUsize::new(0),
         extra_events: Mutex::new(Vec::new()),
+        config: Mutex::new(Config::default()),
+        feeds: Mutex::new(Default::default()),
+        action_reply: Mutex::new(("200 OK".into(), r#"{"ok":true,"data":null}"#.into())),
+        bodies: Mutex::new(Vec::new()),
     });
     let mut cert_fp = String::new();
     let mut acceptor = None;
@@ -282,6 +306,7 @@ fn fast() -> Timings {
         request: Duration::from_secs(2),
         stall: Duration::from_millis(300),
         poll: Duration::from_millis(40),
+        feed_grace: Duration::from_millis(30),
         backoff_base: Duration::from_millis(50),
         backoff_max: Duration::from_millis(200),
     }
@@ -608,4 +633,241 @@ fn utf8_tail_is_kept() {
     buf.extend_from_slice(&euro[2..]);
     assert_eq!(take_utf8(&mut buf), "\u{20ac}");
     assert!(buf.is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// v2: feeds, actions, widget data
+
+fn demo_config() -> Config {
+    use rustbox_protocol::{Page, Widget};
+    Config {
+        pages: vec![Page {
+            id: "home".into(),
+            widgets: vec![Widget {
+                id: "w1".into(),
+                kind: "demo-counter".into(),
+                ..Widget::default()
+            }],
+            ..Page::default()
+        }],
+        ..Config::default()
+    }
+}
+
+fn feed_json(id: &str, rev: u64, n: u64) -> String {
+    serde_json::to_string(&rustbox_protocol::FeedEvent {
+        id: id.into(),
+        rev,
+        t: 1000 + rev as i64,
+        data: serde_json::json!({ "n": n }),
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+#[tokio::test]
+async fn feed_events_fill_the_cache() {
+    let agent = start_agent(Mode::Normal, false).await;
+    *agent.st.config.lock().unwrap() = demo_config();
+    agent.st.extra_events.lock().unwrap().push(
+        SseEvent::Feed(serde_json::from_str(&feed_json("demo", 1, 7)).unwrap()).to_sse_string(),
+    );
+    let h = spawn(
+        Arc::new(MemStorage::new(Some(creds(1, "")))),
+        cfg(agent.port),
+    );
+    let s = wait_for(&h, "feed", |s| s.feeds.contains_key("demo")).await;
+    assert_eq!(s.feeds["demo"].data["n"], 7);
+}
+
+#[tokio::test]
+async fn missing_feed_is_fetched_after_connect() {
+    let agent = start_agent(Mode::Normal, false).await;
+    *agent.st.config.lock().unwrap() = demo_config();
+    agent
+        .st
+        .feeds
+        .lock()
+        .unwrap()
+        .insert("demo".into(), feed_json("demo", 4, 9));
+    let h = spawn(
+        Arc::new(MemStorage::new(Some(creds(1, "")))),
+        cfg(agent.port),
+    );
+    let s = wait_for(&h, "fetched feed", |s| s.feeds.contains_key("demo")).await;
+    assert_eq!(s.feeds["demo"].rev, 4);
+    assert!(agent.st.count("/api/feed/demo") >= 1);
+}
+
+#[tokio::test]
+async fn feeds_are_polled_while_the_stream_is_down() {
+    let agent = start_agent(Mode::Silent, false).await;
+    *agent.st.config.lock().unwrap() = demo_config();
+    agent
+        .st
+        .feeds
+        .lock()
+        .unwrap()
+        .insert("demo".into(), feed_json("demo", 1, 1));
+    let h = spawn(
+        Arc::new(MemStorage::new(Some(creds(1, "")))),
+        cfg(agent.port),
+    );
+    wait_for(&h, "first feed", |s| s.feeds.contains_key("demo")).await;
+    // The agent moves on; the phone must pick it up by polling after the stall.
+    agent
+        .st
+        .feeds
+        .lock()
+        .unwrap()
+        .insert("demo".into(), feed_json("demo", 5, 42));
+    let s = wait_for(&h, "polled update", |s| {
+        s.feeds.get("demo").is_some_and(|f| f.rev == 5)
+    })
+    .await;
+    assert_eq!(s.feeds["demo"].data["n"], 42);
+}
+
+#[test]
+fn merge_feed_ignores_stale_and_duplicates_but_accepts_restarts() {
+    use rustbox_protocol::FeedEvent;
+    let ev = |rev, t| FeedEvent {
+        id: "f".into(),
+        rev,
+        t,
+        ..Default::default()
+    };
+    let mut m = std::collections::HashMap::new();
+    assert!(merge_feed(&mut m, ev(5, 100)));
+    assert!(!merge_feed(&mut m, ev(5, 100)), "duplicate");
+    assert!(!merge_feed(&mut m, ev(4, 90)), "stale");
+    assert!(merge_feed(&mut m, ev(6, 110)));
+    assert!(
+        merge_feed(&mut m, ev(1, 500)),
+        "agent restarted: newer time wins"
+    );
+    assert_eq!(m["f"].rev, 1);
+}
+
+#[tokio::test]
+async fn action_success_is_silent_and_posts_the_request() {
+    let agent = start_agent(Mode::Normal, false).await;
+    let h = spawn(
+        Arc::new(MemStorage::new(Some(creds(1, "")))),
+        cfg(agent.port),
+    );
+    wait_for(&h, "stream", |s| s.streaming).await;
+    h.action(ActionRequest {
+        page: "home".into(),
+        widget: "w1".into(),
+        action: "demo.bump".into(),
+        args: serde_json::json!({"by": 1}),
+    });
+    let start = Instant::now();
+    while agent.st.bodies.lock().unwrap().is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(5), "no action POST");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let (m, p, b) = agent.st.bodies.lock().unwrap()[0].clone();
+    assert_eq!((m.as_str(), p.as_str()), ("POST", "/api/action"));
+    let v: serde_json::Value = serde_json::from_str(&b).unwrap();
+    assert_eq!(v["action"], "demo.bump");
+    assert_eq!(v["args"]["by"], 1);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(h.take_toasts().is_empty(), "success must be silent");
+}
+
+async fn wait_toast(h: &Handle) -> String {
+    let start = Instant::now();
+    loop {
+        if let Some(t) = h.take_toasts().into_iter().next() {
+            return t;
+        }
+        // Generous: connect attempts to a dead port can take seconds on some hosts.
+        assert!(start.elapsed() < Duration::from_secs(15), "no toast");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+#[tokio::test]
+async fn action_failures_become_toasts() {
+    let agent = start_agent(Mode::Normal, false).await;
+    let h = spawn(
+        Arc::new(MemStorage::new(Some(creds(1, "")))),
+        cfg(agent.port),
+    );
+    wait_for(&h, "stream", |s| s.streaming).await;
+    let req = || ActionRequest {
+        action: "demo.bump".into(),
+        ..Default::default()
+    };
+    // handler failure: HTTP 200 with ok:false
+    *agent.st.action_reply.lock().unwrap() =
+        ("200 OK".into(), r#"{"ok":false,"error":"boom"}"#.into());
+    h.action(req());
+    assert_eq!(wait_toast(&h).await, "demo.bump: boom");
+    // HTTP error status with {"error": ..}
+    *agent.st.action_reply.lock().unwrap() = (
+        "404 Not Found".into(),
+        r#"{"error":"no handler for demo.bump"}"#.into(),
+    );
+    h.action(req());
+    assert_eq!(wait_toast(&h).await, "demo.bump: no handler for demo.bump");
+}
+
+#[tokio::test]
+async fn action_without_a_connection_toasts() {
+    let port = closed_port().await;
+    let h = spawn(Arc::new(MemStorage::new(Some(creds(1, "")))), cfg(port));
+    h.action(ActionRequest {
+        action: "demo.bump".into(),
+        ..Default::default()
+    });
+    assert_eq!(wait_toast(&h).await, "demo.bump: not connected");
+}
+
+#[tokio::test]
+async fn widget_data_round_trip() {
+    let agent = start_agent(Mode::Normal, false).await;
+    agent.st.extra_events.lock().unwrap().push(
+        SseEvent::WidgetData(rustbox_protocol::WidgetDataEvent {
+            page: "home".into(),
+            widget: "w1".into(),
+            rev: 3,
+            data: serde_json::json!({"items": ["a"]}),
+        })
+        .to_sse_string(),
+    );
+    let h = spawn(
+        Arc::new(MemStorage::new(Some(creds(1, "")))),
+        cfg(agent.port),
+    );
+    let s = wait_for(&h, "widget_data", |s| !s.widget_data.is_empty()).await;
+    let key = ("home".to_string(), "w1".to_string());
+    assert_eq!(s.widget_data[&key].rev, 3);
+    // Write: snapshot updates optimistically and the PUT reaches the agent.
+    h.put_widget_data("home", "w1", serde_json::json!({"items": ["a", "b"]}));
+    let s = wait_for(&h, "optimistic", |s| {
+        s.widget_data[&key].data["items"].as_array().unwrap().len() == 2
+    })
+    .await;
+    assert_eq!(s.widget_data[&key].rev, 3);
+    let start = Instant::now();
+    while agent.st.bodies.lock().unwrap().is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(5), "no PUT");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let (m, p, b) = agent.st.bodies.lock().unwrap()[0].clone();
+    assert_eq!(
+        (m.as_str(), p.as_str()),
+        ("PUT", "/api/widget-data/home/w1")
+    );
+    assert_eq!(b, r#"{"items":["a","b"]}"#);
+    // A failed write reports a toast.
+    *agent.st.action_reply.lock().unwrap() = (
+        "413 Payload Too Large".into(),
+        r#"{"error":"too big"}"#.into(),
+    );
+    h.put_widget_data("home", "w1", serde_json::json!({}));
+    assert_eq!(wait_toast(&h).await, "widget data: too big");
 }

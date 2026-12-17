@@ -6,13 +6,16 @@
 //! Wi-Fi hosts over pinned TLS -> SSE `/api/stream`. A stalled or closed stream
 //! triggers reconnects with backoff while `GET /api/state` is polled.
 
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rustbox_protocol::{
-    check_string, Config, Info, PairClaimRequest, PairClaimResponse, PairData, SseEvent, SseParser,
-    State, DEFAULT_PHONE_PORT, KEY_HEADER, SSE_STALL_SECS,
+    active_feed_ids, check_string, ActionRequest, ActionResponse, Config, FeedEvent, Info,
+    PairClaimRequest, PairClaimResponse, PairData, SseEvent, SseParser, State, WidgetDataEvent,
+    DEFAULT_PHONE_PORT, KEY_HEADER, SSE_STALL_SECS,
 };
+use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
@@ -42,6 +45,9 @@ pub struct Timings {
     pub stall: Duration,
     /// Poll interval while the stream is down.
     pub poll: Duration,
+    /// After the stream's `config` event: wait this long for the agent to push the
+    /// cached feeds, then fetch the ones still missing with `GET /api/feed/<id>`.
+    pub feed_grace: Duration,
     pub backoff_base: Duration,
     pub backoff_max: Duration,
 }
@@ -53,6 +59,7 @@ impl Default for Timings {
             request: Duration::from_secs(5),
             stall: Duration::from_secs(SSE_STALL_SECS),
             poll: Duration::from_secs(2),
+            feed_grace: Duration::from_millis(300),
             backoff_base: Duration::from_secs(1),
             backoff_max: Duration::from_secs(10),
         }
@@ -138,6 +145,43 @@ pub struct Snapshot {
     pub page_request: Option<PageRequest>,
     pub pair: PairProgress,
     pub last_error: String,
+    /// Latest event of every feed seen (`feed` events + `GET /api/feed/<id>`).
+    pub feeds: HashMap<String, FeedEvent>,
+    /// User data of widgets, keyed by `(page id, widget id)`.
+    pub widget_data: HashMap<(String, String), WidgetData>,
+}
+
+/// Content of one widget's user-data document (`docs/PROTOCOL.md` section 10).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WidgetData {
+    pub rev: u64,
+    pub data: Value,
+}
+
+/// Merge a feed event into the cache. Duplicates and clearly older samples
+/// (lower `rev` AND not newer in time) are ignored; a lower `rev` with a newer
+/// timestamp is an agent restart and is accepted.
+pub fn merge_feed(feeds: &mut HashMap<String, FeedEvent>, ev: FeedEvent) -> bool {
+    if let Some(old) = feeds.get(&ev.id) {
+        if old.rev == ev.rev && old.t == ev.t {
+            return false;
+        }
+        if ev.rev < old.rev && ev.t <= old.t {
+            return false;
+        }
+    }
+    feeds.insert(ev.id.clone(), ev);
+    true
+}
+
+/// Active feed ids of the current config that are not cached yet.
+pub fn missing_feeds(s: &Snapshot) -> Vec<String> {
+    s.config.as_ref().map_or_else(Vec::new, |c| {
+        active_feed_ids(c)
+            .into_iter()
+            .filter(|id| !s.feeds.contains_key(id))
+            .collect()
+    })
 }
 
 impl Snapshot {
@@ -154,6 +198,8 @@ impl Snapshot {
             page_request: None,
             pair: PairProgress::Idle,
             last_error: String::new(),
+            feeds: HashMap::new(),
+            widget_data: HashMap::new(),
         }
     }
 }
@@ -161,12 +207,25 @@ impl Snapshot {
 enum Command {
     Claim(ClaimRequest),
     Forget,
+    Action(ActionRequest),
+    PutData {
+        page: String,
+        widget: String,
+        data: Value,
+    },
+    FetchData {
+        page: String,
+        widget: String,
+    },
 }
+
+type Toasts = Arc<Mutex<VecDeque<String>>>;
 
 /// Cloneable-by-Arc handle used by the UI thread.
 pub struct Handle {
     shared: Arc<Mutex<Snapshot>>,
     tx: mpsc::UnboundedSender<Command>,
+    toasts: Toasts,
 }
 
 impl Handle {
@@ -187,6 +246,35 @@ impl Handle {
     /// Drop the stored credentials.
     pub fn forget(&self) {
         let _ = self.tx.send(Command::Forget);
+    }
+
+    /// `POST /api/action` in the background. Success is silent; a failure
+    /// (transport, HTTP status or `ok:false`) shows up in [`Handle::take_toasts`].
+    pub fn action(&self, req: ActionRequest) {
+        let _ = self.tx.send(Command::Action(req));
+    }
+
+    /// `PUT /api/widget-data/<page>/<widget>`. The snapshot is updated at once
+    /// (optimistic); a failure is reported through [`Handle::take_toasts`].
+    pub fn put_widget_data(&self, page: &str, widget: &str, data: Value) {
+        let _ = self.tx.send(Command::PutData {
+            page: page.into(),
+            widget: widget.into(),
+            data,
+        });
+    }
+
+    /// `GET /api/widget-data/<page>/<widget>` into the snapshot (initial load).
+    pub fn fetch_widget_data(&self, page: &str, widget: &str) {
+        let _ = self.tx.send(Command::FetchData {
+            page: page.into(),
+            widget: widget.into(),
+        });
+    }
+
+    /// Drain pending toast messages (failed actions and data writes).
+    pub fn take_toasts(&self) -> Vec<String> {
+        self.toasts.lock().unwrap().drain(..).collect()
     }
 }
 
@@ -220,14 +308,17 @@ fn build(
 ) -> (Handle, impl std::future::Future<Output = ()> + Send) {
     let shared = Arc::new(Mutex::new(Snapshot::new()));
     let (tx, rx) = mpsc::unbounded_channel();
+    let toasts: Toasts = Arc::default();
     let mgr = Manager {
         shared: shared.clone(),
         rx,
         storage,
         cfg,
         alive: true,
+        link: None,
+        toasts: toasts.clone(),
     };
-    (Handle { shared, tx }, mgr.run())
+    (Handle { shared, tx, toasts }, mgr.run())
 }
 
 // ---------------------------------------------------------------------------
@@ -296,8 +387,19 @@ impl Endpoint {
     }
 
     async fn get(&self, t: &Timings, path: &str, key: Option<&str>) -> Result<Vec<u8>, HttpError> {
+        self.call(t, "GET", path, key, None).await
+    }
+
+    async fn call(
+        &self,
+        t: &Timings,
+        method: &str,
+        path: &str,
+        key: Option<&str>,
+        body: Option<&str>,
+    ) -> Result<Vec<u8>, HttpError> {
         let stream = self.connect(t).await?;
-        let req = http::build_request("GET", path, &self.host_header(), &Self::headers(key), None);
+        let req = http::build_request(method, path, &self.host_header(), &Self::headers(key), body);
         http::request(stream, &req, t.request).await
     }
 
@@ -334,6 +436,41 @@ struct Manager {
     storage: Arc<dyn Storage>,
     cfg: ManagerConfig,
     alive: bool,
+    /// Endpoint + key that last worked; actions and data writes go there.
+    link: Option<(Endpoint, String)>,
+    toasts: Toasts,
+}
+
+/// Human text of a failed request (`{"error": "..."}` bodies are unwrapped).
+fn describe_error(e: &HttpError) -> String {
+    match e {
+        HttpError::Status(code, body) => serde_json::from_str::<Value>(body)
+            .ok()
+            .and_then(|v| v["error"].as_str().map(str::to_string))
+            .unwrap_or_else(|| format!("http {code}")),
+        other => other.to_string(),
+    }
+}
+
+fn push_toast(toasts: &Toasts, msg: String) {
+    let mut q = toasts.lock().unwrap();
+    if q.len() >= 16 {
+        q.pop_front();
+    }
+    q.push_back(msg);
+}
+
+/// Update a snapshot shared with a spawned task.
+fn update_shared(shared: &Mutex<Snapshot>, f: impl FnOnce(&mut Snapshot)) {
+    let mut s = shared.lock().unwrap();
+    f(&mut s);
+    s.rev += 1;
+}
+
+async fn fetch_feed(ep: &Endpoint, t: &Timings, key: &str, id: &str) -> Option<FeedEvent> {
+    let path = format!("/api/feed/{}", http::url_encode(id));
+    let body = ep.get(t, &path, Some(key)).await.ok()?;
+    serde_json::from_slice(&body).ok()
 }
 
 impl Manager {
@@ -388,6 +525,7 @@ impl Manager {
         let t = self.cfg.timings.clone();
         let mut backoff = Backoff::new(t.backoff_base, t.backoff_max);
         while self.alive {
+            self.drain_commands().await;
             let mut creds = self.load_creds();
             if creds.is_none() {
                 creds = self.fetch_usb_pair().await;
@@ -425,6 +563,7 @@ impl Manager {
             if let Some(c) = self.storage.load() {
                 self.poll_once(&c).await;
             }
+            self.drain_commands().await;
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 break;
@@ -447,7 +586,9 @@ impl Manager {
                             s.conn = ep.kind();
                             s.streaming = false;
                         });
+                        self.link = Some((ep.clone(), creds.key.clone()));
                         self.fetch_config_if_missing(&ep, &creds.key).await;
+                        self.poll_feeds(&ep, &creds.key).await;
                         return;
                     }
                 }
@@ -455,6 +596,42 @@ impl Manager {
             }
         }
         self.set_conn(ConnState::Offline, false);
+    }
+
+    /// Poll fallback: refresh every active feed over plain requests.
+    async fn poll_feeds(&self, ep: &Endpoint, key: &str) {
+        let ids: Vec<String> = {
+            let s = self.shared.lock().unwrap();
+            s.config
+                .as_ref()
+                .map(|c| active_feed_ids(c).into_iter().collect())
+                .unwrap_or_default()
+        };
+        for id in ids {
+            if let Some(ev) = fetch_feed(ep, &self.cfg.timings, key, &id).await {
+                self.update(|s| {
+                    merge_feed(&mut s.feeds, ev);
+                });
+            }
+        }
+    }
+
+    /// After a config event on the stream: give the agent `feed_grace` to push
+    /// its cached feeds, then fetch whatever is still missing.
+    fn spawn_fetch_missing(&self, ep: Endpoint, key: String) {
+        let shared = self.shared.clone();
+        let t = self.cfg.timings.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(t.feed_grace).await;
+            let ids = missing_feeds(&shared.lock().unwrap());
+            for id in ids {
+                if let Some(ev) = fetch_feed(&ep, &t, &key, &id).await {
+                    update_shared(&shared, |s| {
+                        merge_feed(&mut s.feeds, ev);
+                    });
+                }
+            }
+        });
     }
 
     async fn fetch_config_if_missing(&self, ep: &Endpoint, key: &str) {
@@ -510,6 +687,7 @@ impl Manager {
             }
         };
         backoff.reset();
+        self.link = Some((ep.clone(), key.to_string()));
         self.set_conn(ep.kind(), true);
         let mut parser = SseParser::new();
         let mut tail: Vec<u8> = Vec::new();
@@ -532,7 +710,11 @@ impl Manager {
                     let text = take_utf8(&mut tail);
                     for raw in parser.push(&text) {
                         if let Ok(ev) = raw.parse() {
+                            let is_config = matches!(ev, SseEvent::Config(_));
                             self.apply(ev);
+                            if is_config {
+                                self.spawn_fetch_missing(ep.clone(), key.to_string());
+                            }
                         }
                     }
                 }
@@ -550,14 +732,42 @@ impl Manager {
         self.update(|s| match ev {
             SseEvent::Hello(info) => s.info = Some(info),
             SseEvent::Stats(state) => s.state = Some(state),
-            SseEvent::Config(cfg) => s.config = Some(cfg),
+            SseEvent::Config(cfg) => {
+                let active = active_feed_ids(&cfg);
+                s.feeds.retain(|id, _| active.contains(id));
+                s.config = Some(cfg);
+            }
             SseEvent::Page(p) => {
                 let seq = s.page_request.as_ref().map_or(0, |r| r.seq) + 1;
                 s.page_request = Some(PageRequest { seq, page: p.page });
             }
-            // v2 events are not used by the phone yet.
-            SseEvent::Feed(_) | SseEvent::WidgetData(_) => {}
+            SseEvent::Feed(ev) => {
+                merge_feed(&mut s.feeds, ev);
+            }
+            SseEvent::WidgetData(WidgetDataEvent {
+                page,
+                widget,
+                rev,
+                data,
+            }) => {
+                s.widget_data
+                    .insert((page, widget), WidgetData { rev, data });
+            }
         });
+    }
+
+    /// Serve queued commands without waiting (connect attempts can take seconds).
+    async fn drain_commands(&mut self) {
+        loop {
+            match self.rx.try_recv() {
+                Ok(cmd) => self.on_command(Some(cmd)).await,
+                Err(mpsc::error::TryRecvError::Empty) => return,
+                Err(mpsc::error::TryRecvError::Disconnected) => {
+                    self.alive = false;
+                    return;
+                }
+            }
+        }
     }
 
     async fn sleep_or_command(&mut self, d: Duration) {
@@ -578,6 +788,9 @@ impl Manager {
                     s.pair = PairProgress::Idle;
                 });
             }
+            Some(Command::Action(req)) => self.spawn_action(req),
+            Some(Command::PutData { page, widget, data }) => self.spawn_put(page, widget, data),
+            Some(Command::FetchData { page, widget }) => self.spawn_fetch_data(page, widget),
             Some(Command::Claim(req)) => {
                 self.update(|s| s.pair = PairProgress::Working);
                 let result = self.claim(&req).await;
@@ -590,6 +803,90 @@ impl Manager {
                 self.load_creds();
             }
         }
+    }
+
+    fn spawn_action(&self, req: ActionRequest) {
+        let Some((ep, key)) = self.link.clone() else {
+            push_toast(&self.toasts, format!("{}: not connected", req.action));
+            return;
+        };
+        let (t, toasts) = (self.cfg.timings.clone(), self.toasts.clone());
+        tokio::spawn(async move {
+            let body = serde_json::to_string(&req).unwrap_or_default();
+            let fail = |why: String| push_toast(&toasts, format!("{}: {why}", req.action));
+            match ep
+                .call(&t, "POST", "/api/action", Some(&key), Some(&body))
+                .await
+            {
+                Ok(bytes) => match serde_json::from_slice::<ActionResponse>(&bytes) {
+                    Ok(r) if !r.ok => fail(r.error.unwrap_or_else(|| "failed".into())),
+                    Ok(_) => {}
+                    Err(_) => fail("bad response".into()),
+                },
+                Err(e) => fail(describe_error(&e)),
+            }
+        });
+    }
+
+    fn data_path(page: &str, widget: &str) -> String {
+        format!(
+            "/api/widget-data/{}/{}",
+            http::url_encode(page),
+            http::url_encode(widget)
+        )
+    }
+
+    fn spawn_put(&self, page: String, widget: String, data: Value) {
+        self.update(|s| {
+            let rev = s
+                .widget_data
+                .get(&(page.clone(), widget.clone()))
+                .map_or(0, |d| d.rev);
+            s.widget_data.insert(
+                (page.clone(), widget.clone()),
+                WidgetData {
+                    rev,
+                    data: data.clone(),
+                },
+            );
+        });
+        let Some((ep, key)) = self.link.clone() else {
+            push_toast(&self.toasts, "widget data: not connected".into());
+            return;
+        };
+        let (t, toasts) = (self.cfg.timings.clone(), self.toasts.clone());
+        tokio::spawn(async move {
+            let body = serde_json::to_string(&data).unwrap_or_default();
+            let path = Self::data_path(&page, &widget);
+            if let Err(e) = ep.call(&t, "PUT", &path, Some(&key), Some(&body)).await {
+                push_toast(&toasts, format!("widget data: {}", describe_error(&e)));
+            }
+        });
+    }
+
+    fn spawn_fetch_data(&self, page: String, widget: String) {
+        let Some((ep, key)) = self.link.clone() else {
+            return;
+        };
+        let (t, shared) = (self.cfg.timings.clone(), self.shared.clone());
+        tokio::spawn(async move {
+            let path = Self::data_path(&page, &widget);
+            let Ok(body) = ep.get(&t, &path, Some(&key)).await else {
+                return;
+            };
+            if let Ok(data) = serde_json::from_slice::<Value>(&body) {
+                update_shared(&shared, |s| {
+                    let e = s.widget_data.entry((page, widget)).or_insert(WidgetData {
+                        rev: 0,
+                        data: Value::Null,
+                    });
+                    // Never overwrite something newer delivered by SSE meanwhile.
+                    if e.rev == 0 {
+                        e.data = data;
+                    }
+                });
+            }
+        });
     }
 
     /// `POST /api/pair/claim` over pinned TLS; stores the result on success.

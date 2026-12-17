@@ -14,6 +14,44 @@ pub fn demo_config() -> Config {
     }
 }
 
+/// Page with a clock, a stat and a `demo-counter` (`--demo-counter` screenshots).
+pub fn demo_counter_config() -> Config {
+    use rustbox_protocol::{Page, Widget};
+    let w = |id: &str, kind: &str, x, y, w, h| Widget {
+        id: id.into(),
+        kind: kind.into(),
+        x,
+        y,
+        w,
+        h,
+        ..Widget::default()
+    };
+    Config {
+        pages: vec![Page {
+            id: "platform".into(),
+            title: "Platform".into(),
+            widgets: vec![
+                w("c", "clock", 0, 0, 3, 2),
+                w("s", "stat", 3, 0, 3, 2),
+                w("d", "demo-counter", 0, 2, 3, 2),
+                w("x", "weather", 3, 2, 3, 2),
+            ],
+        }],
+        ..Config::default()
+    }
+}
+
+/// Feed event of the built-in `demo` provider with counter `n` (fake agent).
+pub fn demo_feed(n: i64, t_ms: i64) -> rustbox_protocol::FeedEvent {
+    rustbox_protocol::FeedEvent {
+        id: "demo".into(),
+        rev: n as u64 + 1,
+        t: t_ms,
+        data: serde_json::json!({ "n": n, "t": t_ms }),
+        ..Default::default()
+    }
+}
+
 /// A smoothly varying state at time `t` seconds; `ev` increments once per second.
 pub fn demo_state(t: f64) -> State {
     let wave = |period: f64, phase: f64, lo: f64, hi: f64| {

@@ -11,7 +11,7 @@ crate-type = ["cdylib", "lib"]
 [features]
 default = ["ui"]
 # Drawing/UI shell (macroquad). The `core` module never depends on it.
-ui = ["dep:macroquad"]
+ui = ["dep:macroquad", "dep:image"]
 
 [[bin]]
 name = "phone_desktop"
@@ -28,6 +28,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 sha2 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 macroquad = { version = "0.4", default-features = false, optional = true }
+# Same major as macroquad's own copy; adds JPEG on top of its PNG/TGA.
+image = { version = "0.24", default-features = false, features = ["png", "jpeg"], optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "net", "time", "io-util", "sync", "macros", "test-util"] }

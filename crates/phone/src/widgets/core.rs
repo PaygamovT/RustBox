@@ -1,28 +1,31 @@
-//! Drawing of widget view models.
+//! The seven MVP widgets (clock, stat, gauge, chart, meters, net, ping).
+//!
+//! One [`ModelWidget`] serves all of them: the view model comes from
+//! [`build_model`] (pure, unit-tested in `core::model`) and is drawn here.
 
 use macroquad::prelude::*;
 
-use super::shapes::*;
-use super::text::{Fonts, Weight};
+use super::{DrawCtx as Ctx, WidgetImpl, WidgetRegistry, WidgetView};
 use crate::core::history::HISTORY_LEN;
 use crate::core::layout::Rect;
-use crate::core::model::{load_color, MeterRow, Palette, Series, WidgetModel};
+use crate::core::model::{build_model, load_color, MeterRow, Series, WidgetModel};
+use crate::ui::shapes::*;
+use crate::ui::text::Weight;
 
-pub struct Ctx<'a> {
-    pub fonts: &'a Fonts,
-    pub pal: Palette,
-    pub radius: f32,
+/// Registers the MVP widget types.
+pub fn register(reg: &mut WidgetRegistry) {
+    for kind in ["clock", "stat", "gauge", "chart", "meters", "net", "ping"] {
+        reg.register(kind, || Box::new(ModelWidget));
+    }
 }
 
-impl Ctx<'_> {
-    fn fg(&self) -> Color {
-        color(self.pal.fg)
-    }
-    fn muted(&self) -> Color {
-        color(self.pal.muted())
-    }
-    fn track(&self) -> Color {
-        color(crate::core::model::mix(self.pal.card(), self.pal.fg, 0.16))
+/// Stateless widget: model from the config + state, then [`draw_model`].
+struct ModelWidget;
+
+impl WidgetImpl for ModelWidget {
+    fn draw(&mut self, cx: &mut Ctx, rect: Rect, w: &WidgetView) {
+        let model = build_model(w.widget, w.state, w.history, w.now);
+        draw_model(cx, rect, &model);
     }
 }
 
@@ -34,8 +37,7 @@ fn small(r: Rect) -> f32 {
     (r.h * 0.13).clamp(9.0, 15.0)
 }
 
-pub fn draw_widget(c: &Ctx, r: Rect, m: &WidgetModel) {
-    rounded_rect(r, c.radius, color(c.pal.card()));
+fn draw_model(c: &Ctx, r: Rect, m: &WidgetModel) {
     let pad = pad_of(r);
     let inner = Rect::new(r.x + pad, r.y + pad, r.w - 2.0 * pad, r.h - 2.0 * pad);
     if inner.w < 8.0 || inner.h < 8.0 {

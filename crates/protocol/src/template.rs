@@ -282,8 +282,51 @@ fn def(
     }
 }
 
-/// The widget catalogue (single source of truth for valid widget types).
+mod generated {
+    include!(concat!(env!("OUT_DIR"), "/catalogue_files.rs"));
+}
+
+/// Widget groups loaded from `catalogue/*.json` as `(file name, definitions)`.
+/// Panics (so tests fail loudly) when a file is malformed.
+pub fn catalogue_groups() -> Vec<(&'static str, Vec<WidgetDef>)> {
+    generated::CATALOGUE_FILES
+        .iter()
+        .map(|(name, text)| {
+            let defs: Vec<WidgetDef> =
+                serde_json::from_str(text).unwrap_or_else(|e| panic!("catalogue/{name}.json: {e}"));
+            (*name, defs)
+        })
+        .collect()
+}
+
+/// The widget catalogue (single source of truth for valid widget types): the core definitions
+/// below plus every group file in `catalogue/`. A type defined twice keeps the first definition.
 pub fn builtin_widget_defs() -> Vec<WidgetDef> {
+    let mut all = core_widget_defs();
+    for (_, defs) in catalogue_groups() {
+        for d in defs {
+            if !all.iter().any(|x| x.kind == d.kind) {
+                all.push(d);
+            }
+        }
+    }
+    all
+}
+
+/// Every valid widget type name.
+pub fn known_widget_types() -> Vec<&'static str> {
+    static TYPES: OnceLock<Vec<&'static str>> = OnceLock::new();
+    TYPES
+        .get_or_init(|| {
+            crate::template::builtin_widget_defs()
+                .into_iter()
+                .map(|d| &*Box::leak(d.kind.into_boxed_str()))
+                .collect()
+        })
+        .clone()
+}
+
+fn core_widget_defs() -> Vec<WidgetDef> {
     use OptionKind::{Bool, Enum, Multi};
     vec![
         def(
@@ -342,7 +385,48 @@ pub fn widget_def(type_: &str) -> Option<&'static WidgetDef> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Config, KNOWN_WIDGET_TYPES};
+
+    #[test]
+    fn catalogue_groups_are_well_formed() {
+        const CATS: [&str; 8] = [
+            "Web & data",
+            "Time",
+            "Personal",
+            "Weather & sky",
+            "Computer",
+            "AI & code",
+            "Layout",
+            "Control Deck",
+        ];
+        let mut seen: std::collections::BTreeMap<String, &str> = Default::default();
+        for d in core_widget_defs() {
+            seen.insert(d.kind.clone(), "core");
+        }
+        for (file, defs) in catalogue_groups() {
+            for d in defs {
+                assert!(
+                    !d.kind.is_empty() && !d.name.is_empty(),
+                    "{file}: empty type/name"
+                );
+                assert!(
+                    CATS.contains(&d.category.as_str()),
+                    "{file}: {} bad category {:?}",
+                    d.kind,
+                    d.category
+                );
+                assert!(
+                    d.w >= 1 && d.h >= 1 && d.min_w <= d.w && d.min_h <= d.h,
+                    "{file}: {} bad size",
+                    d.kind
+                );
+                if let Some(prev) = seen.insert(d.kind.clone(), file) {
+                    panic!("{file}: widget type {} already defined in {prev}", d.kind);
+                }
+            }
+        }
+    }
+
+    use crate::config::Config;
 
     #[test]
     fn templates_present_and_valid() {
@@ -374,11 +458,11 @@ mod tests {
     #[test]
     fn widget_defs_cover_known_types_and_round_trip() {
         let defs = builtin_widget_defs();
-        for k in KNOWN_WIDGET_TYPES {
+        for k in known_widget_types() {
             assert!(defs.iter().any(|d| d.kind == k), "no def for {k}");
             assert_eq!(widget_def(k).unwrap().kind, k);
         }
-        assert_eq!(defs.len(), KNOWN_WIDGET_TYPES.len());
+        assert_eq!(defs.len(), known_widget_types().len());
         assert!(widget_def("nope").is_none());
         for d in &defs {
             let j = serde_json::to_string(d).unwrap();

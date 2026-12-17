@@ -5,20 +5,10 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+#[cfg(test)]
+use crate::template::known_widget_types;
 use crate::template::{builtin_templates, widget_def, OptionDef, OptionKind};
 
-/// Widget types of the built-in catalogue. Prefer [`widget_def`], which is the
-/// source of truth; a test keeps this list in step with the catalogue.
-pub const KNOWN_WIDGET_TYPES: [&str; 8] = [
-    "clock",
-    "stat",
-    "gauge",
-    "chart",
-    "meters",
-    "net",
-    "ping",
-    "demo-counter",
-];
 /// Upper bound for `grid.cols`.
 pub const MAX_GRID_COLS: u32 = 24;
 /// Upper bound for `grid.rows`.
@@ -404,7 +394,7 @@ mod tests {
 
     #[test]
     fn all_known_types_accepted() {
-        for (i, t) in KNOWN_WIDGET_TYPES.iter().enumerate() {
+        for (i, t) in known_widget_types().iter().enumerate() {
             assert!(cfg(vec![w("a", t, i as u32, 0, 1, 1)]).validate().is_ok());
         }
     }
@@ -412,8 +402,8 @@ mod tests {
     #[test]
     fn known_types_match_catalogue() {
         let defs = crate::template::builtin_widget_defs();
-        assert_eq!(defs.len(), KNOWN_WIDGET_TYPES.len());
-        for t in KNOWN_WIDGET_TYPES {
+        assert_eq!(defs.len(), known_widget_types().len());
+        for t in known_widget_types() {
             assert!(widget_def(t).is_some(), "{t}");
         }
     }

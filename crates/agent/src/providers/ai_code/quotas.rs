@@ -39,6 +39,23 @@ impl Default for Endpoints {
     }
 }
 
+impl Endpoints {
+    /// Development override: `RUSTBOX_CLAUDE_USAGE_URL`, `RUSTBOX_OLLAMA_URL`, `RUSTBOX_ZAI_URL`
+    /// (http/https only). Tokens go wherever these point, so leave them unset in normal use.
+    pub fn from_env() -> Endpoints {
+        let mut e = Endpoints::default();
+        let pick = |var: &str, slot: &mut String| {
+            if let Some(v) = std::env::var(var).ok().filter(|v| super::util::split_url(v).is_some()) {
+                *slot = v;
+            }
+        };
+        pick("RUSTBOX_CLAUDE_USAGE_URL", &mut e.claude);
+        pick("RUSTBOX_OLLAMA_URL", &mut e.ollama);
+        pick("RUSTBOX_ZAI_URL", &mut e.zai);
+        e
+    }
+}
+
 /// Providers whose card exists but cannot be read by this version.
 const UNSUPPORTED: [(&str, &str); 10] = [
     ("antigravity", "Antigravity"),

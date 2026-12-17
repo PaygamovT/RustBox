@@ -221,6 +221,8 @@ async fn feed_polling_and_diagnostics() {
         .json()
         .await
         .unwrap();
+    // the clock tile of the default layout adds its quota status feed (group ai-code)
+    let list: Vec<FeedInfo> = list.into_iter().filter(|f| f.provider != "quotas").collect();
     assert_eq!(list.len(), 1);
     assert_eq!(
         (list[0].id.as_str(), list[0].provider.as_str()),

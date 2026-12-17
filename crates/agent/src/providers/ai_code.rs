@@ -16,7 +16,8 @@
 //! Safety: tokens are only read, never refreshed or written, only sent to the provider's own API
 //! (Claude: `api.anthropic.com`, Ollama, Z.ai) or to the forge host the user named (no redirects),
 //! and never appear in feeds, errors or logs. CLI state is read from the user's home (override with
-//! `RUSTBOX_AI_HOME` for tests); GitHub's API base can be overridden with `RUSTBOX_GITHUB_API`.
+//! `RUSTBOX_AI_HOME` for tests); development-only overrides of the API bases: `RUSTBOX_GITHUB_API`,
+//! `RUSTBOX_CLAUDE_USAGE_URL`, `RUSTBOX_OLLAMA_URL`, `RUSTBOX_ZAI_URL`.
 //! There are no actions.
 
 use std::path::PathBuf;
@@ -84,7 +85,7 @@ impl Paths {
 
 pub fn register(reg: &mut Registry) {
     let paths = Paths::from_env();
-    quotas::register(reg, paths.clone(), QuotaEndpoints::default());
+    quotas::register(reg, paths.clone(), QuotaEndpoints::from_env());
     forge::register(reg, ForgeEndpoints::from_env());
     local::register(reg, paths);
 }

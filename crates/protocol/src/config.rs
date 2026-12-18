@@ -35,6 +35,10 @@ pub struct Theme {
     pub accent: String,
     pub radius: u32,
     pub gap: u32,
+    /// Glassy cards (gradient fill, thin border) and ambient background tint.
+    pub glass: bool,
+    /// Ambient tint colour mixed into the glass cards and the background.
+    pub tint: String,
 }
 
 impl Default for Theme {
@@ -45,6 +49,8 @@ impl Default for Theme {
             accent: "#4da3ff".into(),
             radius: 12,
             gap: 6,
+            glass: true,
+            tint: "#8b5cf6".into(),
         }
     }
 }

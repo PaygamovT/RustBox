@@ -69,6 +69,16 @@ pub fn sparkline(r: Rect, points: &[f32], slots: usize, thickness: f32, col: Col
     let step = r.w / (slots - 1) as f32;
     let x_of = |i: usize| r.right() - (points.len() - 1 - i) as f32 * step;
     let y_of = |v: f32| r.bottom() - v.clamp(0.0, 1.0) * r.h;
+    super::style::sparkline_fill(
+        r,
+        points,
+        slots,
+        [
+            (col.r * 255.0) as u8,
+            (col.g * 255.0) as u8,
+            (col.b * 255.0) as u8,
+        ],
+    );
     for i in 1..points.len() {
         draw_line(
             x_of(i - 1),

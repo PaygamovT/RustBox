@@ -472,6 +472,9 @@ pub struct Palette {
     pub bg: Rgb,
     pub fg: Rgb,
     pub accent: Rgb,
+    /// Ambient tint of glass cards / background.
+    pub tint: Rgb,
+    pub glass: bool,
 }
 
 impl Palette {
@@ -486,6 +489,8 @@ impl Palette {
             bg: pick(&t.bg, &d.bg),
             fg: pick(&t.fg, &d.fg),
             accent: pick(&t.accent, &d.accent),
+            tint: pick(&t.tint, &d.tint),
+            glass: t.glass,
         }
     }
 

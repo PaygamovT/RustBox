@@ -45,6 +45,8 @@ export function renderPage(root, cfg, page, env) {
   root.style.setProperty('--pv-bg', t.bg);
   root.style.setProperty('--pv-fg', t.fg);
   root.style.setProperty('--pv-accent', t.accent);
+  root.style.setProperty('--pv-tint', t.tint || '#8b5cf6');
+  root.classList.toggle('pv-glass', t.glass !== false);
   root.style.setProperty('--pv-radius', `${t.radius}px`);
   root.style.setProperty('--pv-gap', `${t.gap}px`);
   root.style.setProperty('--cols', cols);

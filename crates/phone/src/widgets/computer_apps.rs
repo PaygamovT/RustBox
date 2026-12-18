@@ -8,7 +8,7 @@
 #![allow(clippy::too_many_arguments)]
 
 #[path = "computer_apps/common.rs"]
-mod common;
+pub(crate) mod common;
 #[path = "computer_apps/discord.rs"]
 mod discord;
 #[path = "computer_apps/dictate.rs"]

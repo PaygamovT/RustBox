@@ -74,16 +74,20 @@ fn draw_cell(cx: &DrawCtx, c: &Cell, armed: bool, time: f64) {
     let r = c.rect;
     let radius = (r.h * 0.18).min(14.0);
     let base = cx.track();
-    rounded_rect(r, radius, base);
     let tone = if armed { Tone::Fail } else { c.tone };
-    if let Some(col) = tone_color(cx, tone) {
-        let pulse = if tone == Tone::Running { 0.18 + 0.12 * ((time * 4.0).sin() as f32 * 0.5 + 0.5) } else { 0.22 };
-        rounded_rect(r, radius, Color::new(col.r, col.g, col.b, pulse));
-        circle(r.x + 8.0, r.y + 8.0, 3.5, col);
+    match tone_color(cx, tone) {
+        Some(col) => {
+            let a = if tone == Tone::Running { 0.18 + 0.12 * ((time * 4.0).sin() as f32 * 0.5 + 0.5) } else { 0.22 };
+            // one blended fill (two stacked translucent fills leave dark corners)
+            let mix = |b: f32, t: f32| b * (1.0 - a) + t * a;
+            rounded_rect(r, radius, Color::new(mix(base.r, col.r), mix(base.g, col.g), mix(base.b, col.b), 1.0));
+            circle(r.x + 8.0, r.y + 8.0, 3.5, col);
+        }
+        None => rounded_rect(r, radius, base),
     }
     let label = if armed { "Tap again" } else { c.label.as_str() };
     let wide = r.w > r.h * 2.0;
-    let size = (r.h * 0.22).clamp(10.0, 17.0);
+    let size = if r.w > r.h * 2.0 { (r.h * 0.3).clamp(12.0, 17.0) } else { (r.h * 0.22).clamp(10.0, 17.0) };
     if c.small {
         cx.fonts.draw_icon(&c.icon, r.x + r.w / 2.0, r.y + r.h / 2.0, (r.h * 0.4).clamp(12.0, 24.0), cx.fg());
     } else if wide {

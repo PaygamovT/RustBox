@@ -125,7 +125,7 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 3 | AI & code | `quotaring` | Quota ring | done (basic): ring with pace marker for the first three limits of Claude/Codex/Ollama/Z.ai; the other providers of the picker show "not supported"; not verified live |
 | 3 | AI & code | `quotas` | AI quotas | done (basic): cards/list, burn-rate forecast, pace marker, page size + rotation, Codex latest session line; providers: Claude (reads `~/.claude/.credentials.json`, never refreshes), Codex (local session logs, no CLI app-server), Ollama, Z.ai (secrets `ollama_api_key` / `zai_api_key` or env); Antigravity, Grok, OpenCode(+Go), MiniMax, Command Code, Cline, Mistral Vibe, Kiro, Kimi, Cursor show "not supported"; default providers are Claude + Codex; not verified live |
 | 3 | AI & code | `sessions` | AI sessions | done (basic): Claude Code and Codex sessions from their local transcripts (working / waiting for a tool or approval / idle), grid or list; no hooks, so no Allow/Deny from the phone, no WorkBuddy/Vibe/Cursor/OpenCode/Grok/Antigravity sessions; `autoHide` hides the content only (`giveTo` not implemented) |
-| 4 | Control Deck | `app-dock` | Application dock | todo |
+| 4 | Control Deck | `app-dock` | Application dock | done (basic): programs/links listed in the options (original: computer-side control ids); no per-app icons |
 | 4 | Control Deck | `app-volume` | Application volume | todo |
 | 4 | Control Deck | `audio-balance` | Channel balance | todo |
 | 4 | Control Deck | `audio-devices` | Audio devices | todo |
@@ -137,16 +137,16 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 4 | Control Deck | `audio-profiles` | Audio profiles | todo |
 | 4 | Control Deck | `audio-routing` | Application routing | todo |
 | 4 | Control Deck | `brightness` | Display brightness | todo |
-| 4 | Control Deck | `desktops` | Virtual desktops | todo |
-| 4 | Control Deck | `dev-servers` | Development servers | todo |
+| 4 | Control Deck | `desktops` | Virtual desktops | done (basic): previous/next/jump via Ctrl+Win+arrows, current desktop read from the registry; cannot create or remove desktops |
+| 4 | Control Deck | `dev-servers` | Development servers | done: start, stop (second tap), running/stopped state with last output; options layout/colours; the agent keeps the child process, servers stop with the agent only when the agent drops them (stop_all is not wired to shutdown) |
 | 4 | Control Deck | `device-volume` | Device volume | todo |
 | 4 | Control Deck | `discord-controls` | Discord controls | todo |
-| 4 | Control Deck | `display-profiles` | Display profiles | todo |
+| 4 | Control Deck | `display-profiles` | Display profiles | basic: `display:extend|clone|internal|external` (DisplaySwitch.exe) or any `run:` tool; no resolution/refresh/arrangement of its own |
 | 4 | Control Deck | `equalizer` | Equalizer | todo |
 | 4 | Control Deck | `external-mixer` | External mixer | todo |
 | 4 | Control Deck | `focus-profile` | Focus profiles | todo |
-| 4 | Control Deck | `hotkeys` | Keyboard shortcuts | todo |
-| 4 | Control Deck | `macro-pad` | Macro pad | todo |
+| 4 | Control Deck | `hotkeys` | Keyboard shortcuts | done (basic): key combinations listed in the options; the original assigns shortcuts per application |
+| 4 | Control Deck | `macro-pad` | Macro pad | done: chains of keys/type/wait/run/open (max 16 steps, 15 s of waits) with running/ok/failed state |
 | 4 | Control Deck | `media-favorites` | Spotify favorites | todo |
 | 4 | Control Deck | `media-modes` | Shuffle and repeat | todo |
 | 4 | Control Deck | `media-queue` | Spotify queue | todo |
@@ -160,7 +160,7 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 4 | Control Deck | `meeting-timer` | Meeting timer | todo |
 | 4 | Control Deck | `microphone` | Microphone | todo |
 | 4 | Control Deck | `mics-camera-off` | Mics off, camera off | todo |
-| 4 | Control Deck | `midi-pad` | MIDI pad | todo |
+| 4 | Control Deck | `midi-pad` | MIDI pad | done (basic): note/cc/pc to ONE named MIDI output device via winmm (e.g. loopMIDI); no virtual device of its own, no MIDI input |
 | 4 | Control Deck | `obs-camera` | OBS virtual camera | todo |
 | 4 | Control Deck | `obs-mixer` | OBS mixer | todo |
 | 4 | Control Deck | `obs-recording` | OBS recording and stream | todo |
@@ -168,28 +168,28 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 4 | Control Deck | `obs-scenes` | OBS scenes | todo |
 | 4 | Control Deck | `obs-sources` | OBS sources | todo |
 | 4 | Control Deck | `obs-transition` | OBS transition | todo |
-| 4 | Control Deck | `osc-pad` | OSC pad | todo |
+| 4 | Control Deck | `osc-pad` | OSC pad | done: OSC 1.0 over UDP to the one configured host and port (int/float/string/bool args) |
 | 4 | Control Deck | `panic-mute` | Emergency mute | todo |
 | 4 | Control Deck | `pc-listen` | Listen to PC audio | todo |
 | 4 | Control Deck | `phone-queue` | Phone queue | todo |
 | 4 | Control Deck | `playlists` | Playlists | todo |
 | 4 | Control Deck | `plex-playlists` | Plex playlists | todo |
 | 4 | Control Deck | `plex-queue` | Plex queue | todo |
-| 4 | Control Deck | `power-controls` | Power controls | todo |
-| 4 | Control Deck | `power-plans` | Power plans | todo |
+| 4 | Control Deck | `power-controls` | Power controls | done (basic): sleep/hibernate/restart/shutdown behind an `enabled` option, each needs a second tap (also confirmed by the agent) with 15 s spacing; cancel via `shutdown /a`; the original uses hold-to-confirm |
+| 4 | Control Deck | `power-plans` | Power plans | done: plans listed by `powercfg /list`, switch with `/setactive`; optional name filter |
 | 4 | Control Deck | `presentation` | Presentation remote | todo |
-| 4 | Control Deck | `project-launcher` | Project launcher | todo |
+| 4 | Control Deck | `project-launcher` | Project launcher | done (basic): folders/files from the options, opened in the explorer or with an `opener` program; no git/IDE detection |
 | 4 | Control Deck | `push-to-talk` | Push to talk | todo |
 | 4 | Control Deck | `radio` | Internet radio | todo |
-| 4 | Control Deck | `script-pad` | Script pad | todo |
-| 4 | Control Deck | `services` | Computer services | todo |
-| 4 | Control Deck | `snippets` | Text snippets | todo |
+| 4 | Control Deck | `script-pad` | Script pad | done: `ps:` / `run:` lines with timeout, 4 KB output cap, ok/failed state; original scripts live on the computer, ours in the options |
+| 4 | Control Deck | `services` | Computer services | done (basic): start (always), stop/restart (option `allowStop`, second tap) through sc.exe; needs an administrator agent for most services |
+| 4 | Control Deck | `snippets` | Text snippets | done (basic): text typed with SendInput (max 500 chars); the text is part of the widget options so the phone config contains it (the original keeps it computer-side) |
 | 4 | Control Deck | `soundboard` | Soundboard | todo |
 | 4 | Control Deck | `spotify-library` | Spotify library | todo |
-| 4 | Control Deck | `system-keys` | Lock and displays | todo |
-| 4 | Control Deck | `task-runner` | Build and test | todo |
-| 4 | Control Deck | `window-layouts` | Window layouts | todo |
-| 4 | Control Deck | `workflow-runner` | GitHub workflows | todo |
+| 4 | Control Deck | `system-keys` | Lock and displays | done: lock and displays-off |
+| 4 | Control Deck | `task-runner` | Build and test | done: commands with a working folder, running/passed/failed with last output line; no history or log view |
+| 4 | Control Deck | `window-layouts` | Window layouts | basic: per-program rectangle/max/min rules applied through a generated PowerShell (MoveWindow); matches the first window of each process only |
+| 4 | Control Deck | `workflow-runner` | GitHub workflows | basic: GitHub workflow_dispatch with a token secret (second tap); shows only "started"/failure, no run status or logs |
 
 Note: our MVP also has `net` and `ping` widget types that the original covers through `stat`/`chart` options; they stay.
 
@@ -237,3 +237,9 @@ Shared edits outside the group: `HttpClient::post_form` in `crates/agent/src/pla
 - Wave 1 complete (time, weather-personal, system, media-input, layout+templates), wave 2 (web-public, web-accounts, computer-apps) and wave 3 (ai-code) merged on main. Post-merge fix: feed name clash `push` (web-public vs onair rules) -> onair now uses `rulepush`.
 - Everything beyond the earlier live checks is verified only against fixtures/stub servers; real accounts/devices (IMAP, Slack, OBS, Discord, Steam, printers, Home Assistant, GitHub, quotas) are not verified live.
 - Remaining: wave 4 (Control Deck, 65 widgets), wave 5 (platform), pending templates (see `pending_templates_are_listed` test).
+
+### Status log: wave 4 group `deck-control`
+- Agent `providers/deck_control.rs` (+ `deck_control/`), catalogue `deck-control.json`, phone `widgets/deck_control.rs` (+ `deck_control/`), editor `widgets/deck_control.js`. Feeds `deck-jobs`, `deck-services:{items}`, `deck-plans`, `deck-desktops`; actions `deck.run|stop|service|plan|desktop|system|power`. Windows only, other systems answer `supported: false` / an error.
+- Safety model: the phone sends an index into the widget's own option list, never text; the agent re-reads the widget from the current config; destructive actions (power, service stop/restart, dev-server stop, workflow dispatch) need two calls (first arms for 8 s, second carries `confirm`); 10 actions per 5 s, key presses via the shared limiter, power actions 15 s apart; timeouts and 4 KB output caps; MIDI only to the configured device, OSC only to the configured host:port, GitHub token only to api.github.com without redirects.
+- Shared edits outside the group: `providers/media_input.rs` makes `exec` and `keys` `pub(crate)` (command runner, key parser and rate limiter are reused, not copied).
+- Verified: unit tests with a fake system (nothing touches the PC), real loopback UDP for OSC, landscape and portrait `phone_desktop` screenshots against the real agent (read-only feeds: sc query, powercfg /list, reg query). **Not verified live**: any actual action on a PC (shutdown, restart, sleep, service stop, key/typing injection into real windows, window moving, display switching, virtual desktop switching), real MIDI devices (winmm), a real OSC receiver app, a real GitHub dispatch, the editor previews in a browser.

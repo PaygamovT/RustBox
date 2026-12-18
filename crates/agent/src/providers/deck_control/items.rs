@@ -326,7 +326,7 @@ pub enum OscArg {
 
 fn pad4(buf: &mut Vec<u8>) {
     buf.push(0);
-    while buf.len() % 4 != 0 {
+    while !buf.len().is_multiple_of(4) {
         buf.push(0);
     }
 }
@@ -456,7 +456,7 @@ pub fn reg_binary(out: &str, value: &str) -> Option<String> {
 
 /// (index of the current desktop, number of desktops) from the two registry values.
 pub fn desktop_position(ids_hex: &str, current_hex: &str) -> Option<(usize, usize)> {
-    if ids_hex.len() % 32 != 0 || current_hex.len() != 32 || ids_hex.is_empty() {
+    if !ids_hex.len().is_multiple_of(32) || current_hex.len() != 32 || ids_hex.is_empty() {
         return None;
     }
     let ids: Vec<&str> = (0..ids_hex.len()).step_by(32).map(|i| &ids_hex[i..i + 32]).collect();

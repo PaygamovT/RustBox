@@ -185,7 +185,7 @@ fn services(w: &WidgetView, r: Rect) -> Result<Vec<Cell>, String> {
             .unwrap_or("...");
         let busy = jobs.and_then(|d| job(d, &w.widget.id, i)).is_some_and(|j| j.state == JobState::Running);
         let btn = if allow { 3.0 } else { 1.0 };
-        let bw = (rect.h * 1.1).min(52.0);
+        let bw = (rect.h * 1.1).min(52.0).min(rect.w * 0.55 / btn - 4.0).max(18.0);
         let main = Rect::new(rect.x, rect.y, rect.w - btn * (bw + 4.0), rect.h);
         let mut c = Cell::new(main, "⚙", &e.label);
         c.sub = if busy { "restarting...".into() } else { state.to_string() };
@@ -305,7 +305,8 @@ fn power(w: &WidgetView, r: Rect) -> Result<Vec<Cell>, String> {
         return Err("Turn a button on in the widget settings".into());
     }
     defs.push(("✖", "Cancel", "abort"));
-    let cols = if r.w >= r.h * 1.3 { defs.len().min(5) } else { 2 };
+    let per = r.w / defs.len() as f32;
+    let cols = if per >= 76.0 { defs.len() } else if r.w >= 220.0 { 3 } else { 2 };
     Ok(defs
         .iter()
         .zip(grid(r, defs.len(), cols))

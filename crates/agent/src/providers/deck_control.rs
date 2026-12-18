@@ -465,13 +465,8 @@ impl Deck {
             "goto" => {
                 let target = index.filter(|i| *i < count).ok_or_else(|| anyhow!("no such desktop"))?;
                 let (cur, _) = self.desktop_state().ok_or_else(|| anyhow!("cannot read the current desktop"))?;
-                let mut v = Vec::new();
-                for _ in 0..cur.saturating_sub(target) {
-                    v.push("ctrl+win+left");
-                }
-                for _ in 0..target.saturating_sub(cur) {
-                    v.push("ctrl+win+right");
-                }
+                let mut v = vec!["ctrl+win+left"; cur.saturating_sub(target)];
+                v.extend(std::iter::repeat_n("ctrl+win+right", target.saturating_sub(cur)));
                 v
             }
             other => bail!("unknown desktop operation '{other}'"),

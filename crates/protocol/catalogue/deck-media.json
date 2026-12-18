@@ -1,0 +1,176 @@
+[
+  {
+    "type": "media-sources", "name": "Media sources", "category": "Control Deck", "icon": "🎵",
+    "desc": "Choose which media player the Control Deck operates (Windows media sessions).",
+    "w": 6, "h": 4, "min_w": 2, "min_h": 2,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" }
+    ],
+    "feeds": ["dmedia"],
+    "actions": ["dmedia.select"]
+  },
+  {
+    "type": "media-remote", "name": "Media remote", "category": "Control Deck", "icon": "⏯️",
+    "desc": "Control a selected player rather than only the system media session.",
+    "w": 6, "h": 4, "min_w": 2, "min_h": 2,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "hideTitle", "label": "Hide widget title", "kind": "bool", "default": false },
+      { "key": "player", "label": "Pinned player (name as shown in Media sources; blank = Media sources selection)", "kind": "string", "default": "" },
+      { "key": "showSources", "label": "Show media sources", "kind": "bool", "default": false }
+    ],
+    "feeds": ["dmedia"],
+    "actions": ["dmedia.control", "dmedia.select"]
+  },
+  {
+    "type": "media-seek", "name": "Playback position", "category": "Control Deck", "icon": "⏩",
+    "desc": "Seek within the selected media session: tap the bar or use the skip buttons.",
+    "w": 6, "h": 4, "min_w": 2, "min_h": 2,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "player", "label": "Pinned player (blank = Media sources selection)", "kind": "string", "default": "" }
+    ],
+    "feeds": ["dmedia"],
+    "actions": ["dmedia.seek"]
+  },
+  {
+    "type": "media-modes", "name": "Shuffle and repeat", "category": "Control Deck", "icon": "🔀",
+    "desc": "Shuffle and repeat when the selected player supports them.",
+    "w": 6, "h": 4, "min_w": 2, "min_h": 2,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "player", "label": "Pinned player (blank = Media sources selection)", "kind": "string", "default": "" }
+    ],
+    "feeds": ["dmedia"],
+    "actions": ["dmedia.mode"]
+  },
+  {
+    "type": "media-sleep", "name": "Music sleep timer", "category": "Control Deck", "icon": "🌙",
+    "desc": "Fade the selected application during the final 30 seconds, pause playback, then restore its volume.",
+    "w": 6, "h": 4, "min_w": 2, "min_h": 2,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "player", "label": "Pinned player (blank = Media sources selection)", "kind": "string", "default": "" },
+      { "key": "minutes", "label": "Minutes", "kind": "number", "default": 30, "min": 1, "max": 360 }
+    ],
+    "feeds": ["dmedia", "dmedia-sleep"],
+    "actions": ["dmedia.sleep"]
+  },
+  {
+    "type": "media-favorites", "name": "Spotify favorites", "category": "Control Deck", "icon": "💚",
+    "desc": "Save the current Spotify track to your library (or remove it again). Needs a Spotify token secret.",
+    "w": 6, "h": 4, "min_w": 2, "min_h": 2,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "token", "label": "Spotify token secret (refresh token; scopes user-library-read, user-library-modify, user-read-playback-state)", "kind": "secret", "default": "spotify_token" },
+      { "key": "client", "label": "Spotify client id secret (empty or missing = the token is a plain access token)", "kind": "secret", "default": "spotify_client_id" }
+    ],
+    "feeds": ["spotify-now:{token}|{client}"],
+    "actions": ["spotify.save"]
+  },
+  {
+    "type": "media-queue", "name": "Spotify queue", "category": "Control Deck", "icon": "🎛️",
+    "desc": "What is playing and what comes next on Spotify, with covers; tap a track to play it. Needs a Spotify token secret.",
+    "w": 6, "h": 4, "min_w": 2, "min_h": 2,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "covers", "label": "Show covers (the agent fetches them from Spotify's image server)", "kind": "bool", "default": true },
+      { "key": "controls", "label": "Player buttons", "kind": "bool", "default": true },
+      { "key": "token", "label": "Spotify token secret (refresh token; scopes user-read-playback-state, user-modify-playback-state)", "kind": "secret", "default": "spotify_token" },
+      { "key": "client", "label": "Spotify client id secret (empty or missing = the token is a plain access token)", "kind": "secret", "default": "spotify_client_id" }
+    ],
+    "feeds": ["spotify-queue:{token}|{client}|{covers}"],
+    "actions": ["spotify.play", "spotify.control"]
+  },
+  {
+    "type": "spotify-library", "name": "Spotify library", "category": "Control Deck", "icon": "🎶",
+    "desc": "Your Spotify playlists and liked songs; tap a track to play it inside its playlist.",
+    "w": 6, "h": 5, "min_w": 4, "min_h": 4,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "covers", "label": "Show covers (the agent fetches them from Spotify's image server)", "kind": "bool", "default": true },
+      { "key": "token", "label": "Spotify token secret (refresh token; scopes playlist-read-private, user-library-read, user-modify-playback-state)", "kind": "secret", "default": "spotify_token" },
+      { "key": "client", "label": "Spotify client id secret (empty or missing = the token is a plain access token)", "kind": "secret", "default": "spotify_client_id" }
+    ],
+    "feeds": ["spotify-lib:{token}|{client}|{covers}"],
+    "actions": ["spotify.open", "spotify.play"]
+  },
+  {
+    "type": "playlists", "name": "Playlists", "category": "Control Deck", "icon": "🎶",
+    "desc": "Start configured Spotify playlists with one tap.",
+    "w": 6, "h": 4, "min_w": 2, "min_h": 2,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "items", "label": "Playlists ('Name|link', one per line; a playlist or album link, spotify: uri or id)", "kind": "list", "default": [] },
+      { "key": "token", "label": "Spotify token secret (refresh token; scope user-modify-playback-state)", "kind": "secret", "default": "spotify_token" },
+      { "key": "client", "label": "Spotify client id secret (empty or missing = the token is a plain access token)", "kind": "secret", "default": "spotify_client_id" }
+    ],
+    "feeds": ["spotify-now:{token}|{client}"],
+    "actions": ["spotify.playlist"]
+  },
+  {
+    "type": "plex-queue", "name": "Plex queue", "category": "Control Deck", "icon": "🎛️",
+    "desc": "What is playing and what comes next on a Plex player such as Plexamp; tap a track to play it.",
+    "w": 6, "h": 4, "min_w": 4, "min_h": 4,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "url", "label": "Plex server address (http://host:32400)", "kind": "url", "default": "http://127.0.0.1:32400" },
+      { "key": "token", "label": "Plex token secret", "kind": "secret", "default": "plex_token" },
+      { "key": "player", "label": "Player name (auto = the player that is playing)", "kind": "string", "default": "auto" }
+    ],
+    "feeds": ["plex-queue:{url}|{token}|{player}"],
+    "actions": ["plex.play"]
+  },
+  {
+    "type": "phone-queue", "name": "Phone queue", "category": "Control Deck", "icon": "📱",
+    "desc": "The play queue of the music app on this Android phone. Needs an Android media-session bridge that RustBox does not have yet; the widget only says so.",
+    "w": 6, "h": 4, "min_w": 3, "min_h": 3,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" }
+    ],
+    "feeds": [],
+    "actions": []
+  },
+  {
+    "type": "plex-playlists", "name": "Plex playlists", "category": "Control Deck", "icon": "🎶",
+    "desc": "Start Plex audio playlists on a Plex player.",
+    "w": 6, "h": 4, "min_w": 3, "min_h": 3,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "url", "label": "Plex server address (http://host:32400)", "kind": "url", "default": "http://127.0.0.1:32400" },
+      { "key": "token", "label": "Plex token secret", "kind": "secret", "default": "plex_token" },
+      { "key": "player", "label": "Player name (auto = the first player found)", "kind": "string", "default": "auto" },
+      { "key": "ids", "label": "Playlists to show (ids or titles, one per line; none = all)", "kind": "list", "default": [] }
+    ],
+    "feeds": ["plex-playlists:{url}|{token}|{player}"],
+    "actions": ["plex.playlist"]
+  },
+  {
+    "type": "soundboard", "name": "Soundboard", "category": "Control Deck", "icon": "🔔",
+    "desc": "Play the sounds of one folder (mp3, wav, ogg, flac, m4a) on this computer through a chosen output device. Only files of that folder can ever play.",
+    "w": 6, "h": 4, "min_w": 2, "min_h": 2,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "folder", "label": "Sound folder on the PC", "kind": "string", "default": "" },
+      { "key": "device", "label": "Output device (part of its name; blank = default)", "kind": "string", "default": "" },
+      { "key": "volume", "label": "Volume %", "kind": "number", "default": 80, "min": 0, "max": 100 }
+    ],
+    "feeds": ["soundboard:{folder}"],
+    "actions": ["sound.play", "sound.stop"]
+  },
+  {
+    "type": "radio", "name": "Internet radio", "category": "Control Deck", "icon": "📻",
+    "desc": "Play configured radio streams on the computer (mp3, aac, ogg streams over http/https).",
+    "w": 6, "h": 4, "min_w": 2, "min_h": 2,
+    "options": [
+      { "key": "title", "label": "Title", "kind": "string", "default": "" },
+      { "key": "stations", "label": "Stations ('Name|stream url', one per line)", "kind": "list", "default": [] },
+      { "key": "view", "label": "View", "kind": "enum", "default": "grid", "values": ["grid", "carousel"] },
+      { "key": "ids", "label": "Only these stations (names, one per line; none = all)", "kind": "list", "default": [] },
+      { "key": "device", "label": "Output device (part of its name; blank = default)", "kind": "string", "default": "" },
+      { "key": "volume", "label": "Volume %", "kind": "number", "default": 70, "min": 0, "max": 100 }
+    ],
+    "feeds": ["radio"],
+    "actions": ["radio.play", "radio.stop"]
+  }
+]

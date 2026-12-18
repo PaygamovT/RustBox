@@ -41,14 +41,14 @@ mod mqtt;
 #[path = "web_accounts/mqtt_feed.rs"]
 mod mqtt_feed;
 #[path = "web_accounts/net.rs"]
-mod net;
+pub(crate) mod net;
 #[path = "web_accounts/printers.rs"]
 mod printers;
 #[path = "web_accounts/slack.rs"]
 mod slack;
 #[cfg(test)]
 #[path = "web_accounts/testutil.rs"]
-mod testutil;
+pub(crate) mod testutil;
 #[path = "web_accounts/tls.rs"]
 mod tls;
 #[path = "web_accounts/trello.rs"]

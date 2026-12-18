@@ -131,6 +131,11 @@ mod imp {
 
     pub fn query() -> Result<Option<Media>> {
         let Some(s) = session()? else { return Ok(None) };
+        describe(&s).map(Some)
+    }
+
+    /// What one session says (also used by the Control Deck widgets for sessions other than the current one).
+    pub fn describe(s: &Session) -> Result<Media> {
         let props = s.TryGetMediaPropertiesAsync()?.join()?;
         let info = s.GetPlaybackInfo()?;
         let status = match info.PlaybackStatus()? {
@@ -167,7 +172,7 @@ mod imp {
         let flag = |f: fn(&windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackControls) -> windows::core::Result<bool>| {
             ctl.as_ref().and_then(|c| f(c).ok()).unwrap_or(false)
         };
-        Ok(Some(Media {
+        Ok(Media {
             app: friendly_app(&s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default()),
             title: props.Title()?.to_string(),
             artist: props.Artist()?.to_string(),
@@ -178,7 +183,7 @@ mod imp {
             can_prev: flag(|c| c.IsPreviousEnabled()),
             can_next: flag(|c| c.IsNextEnabled()),
             can_toggle: flag(|c| c.IsPlayPauseToggleEnabled()) || flag(|c| c.IsPlayEnabled()),
-        }))
+        })
     }
 
     pub fn thumbnail() -> Result<Option<Vec<u8>>> {
@@ -214,6 +219,9 @@ mod imp {
         Ok(())
     }
 }
+
+#[cfg(windows)]
+pub(crate) use imp::describe;
 
 #[cfg(not(windows))]
 mod imp {

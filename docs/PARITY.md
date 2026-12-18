@@ -45,7 +45,7 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 1 | Computer | `volume` | Volume | done: master volume slider (drag), mute; not verified live |
 | 1 | Layout | `pagebuttons` | Page buttons | done (basic): `ids`, `labels`, `title`; auto grid of buttons, current page highlighted, tap opens the page; editor has a page picker |
 | 1 | Layout | `stack` | Smart Stack | done (basic): vertical swipe / dots / `interval` rotation with slide animation, `showDots`; children get taps, long-press, actions (`<stack>.<n>`) and data (inside the stack's document); no nested stacks; the editor edits children as type + JSON options |
-| 1 | Personal | `agenda` | Agenda | todo |
+| 1 | Personal | `agenda` | Agenda | done (basic): ICS files/URLs only (option `source`), no Windows/macOS system calendar; autoHide hides the content but the card stays; not verified live against Google/Outlook URLs |
 | 1 | Personal | `battery` | Phone battery | done |
 | 1 | Personal | `breathe` | Breathe | done |
 | 1 | Personal | `checklist` | Checklist | done |

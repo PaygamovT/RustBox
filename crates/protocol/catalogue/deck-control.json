@@ -1,0 +1,823 @@
+[
+ {
+  "type": "app-dock",
+  "name": "Application dock",
+  "category": "Control Deck",
+  "icon": "🚀",
+  "desc": "Launch the applications and folders you list. Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "Notepad | notepad.exe | 📝"
+    ],
+    "help": "One per line: label | program or path | icon. Programs: C:\\Tools\\app.exe --flag, or open:https://... for a link or folder."
+   },
+   {
+    "key": "columns",
+    "label": "Columns",
+    "kind": "number",
+    "default": 3,
+    "min": 1,
+    "max": 8
+   }
+  ],
+  "feeds": [],
+  "actions": [
+   "deck.run"
+  ]
+ },
+ {
+  "type": "hotkeys",
+  "name": "Keyboard shortcuts",
+  "category": "Control Deck",
+  "icon": "⌨️",
+  "desc": "Key combinations sent to the window in front on the computer. Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "Copy | ctrl+c | 📋",
+     "Paste | ctrl+v | 📥"
+    ],
+    "help": "One per line: label | keys | icon. Keys: ctrl+shift+m, alt+tab, f13 ..."
+   },
+   {
+    "key": "columns",
+    "label": "Columns",
+    "kind": "number",
+    "default": 3,
+    "min": 1,
+    "max": 8
+   }
+  ],
+  "feeds": [],
+  "actions": [
+   "deck.run"
+  ]
+ },
+ {
+  "type": "macro-pad",
+  "name": "Macro pad",
+  "category": "Control Deck",
+  "icon": "🧩",
+  "desc": "Run chains of keys, text, waits and programs. Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "Save all | keys:ctrl+s ;; wait:200 ;; keys:alt+f4 | 💾"
+    ],
+    "help": "One per line: label | step ;; step ;; step | icon. Steps: keys:ctrl+c, type:text, wait:500 (ms), run:program args, open:https://... At most 16 steps and 15 s of waiting."
+   },
+   {
+    "key": "columns",
+    "label": "Columns",
+    "kind": "number",
+    "default": 3,
+    "min": 1,
+    "max": 8
+   }
+  ],
+  "feeds": [
+   "deck-jobs"
+  ],
+  "actions": [
+   "deck.run"
+  ]
+ },
+ {
+  "type": "snippets",
+  "name": "Text snippets",
+  "category": "Control Deck",
+  "icon": "📝",
+  "desc": "Type your saved snippets into the window in front on the computer. Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "Email | ✉ | me@example.com"
+    ],
+    "help": "One per line: label | icon | text (up to 500 characters; \\n makes a new line). The text is typed on the computer."
+   },
+   {
+    "key": "columns",
+    "label": "Columns",
+    "kind": "number",
+    "default": 2,
+    "min": 1,
+    "max": 8
+   },
+   {
+    "key": "hideText",
+    "label": "Do not show the text",
+    "kind": "bool",
+    "default": true
+   }
+  ],
+  "feeds": [],
+  "actions": [
+   "deck.run"
+  ]
+ },
+ {
+  "type": "script-pad",
+  "name": "Script pad",
+  "category": "Control Deck",
+  "icon": "▶️",
+  "desc": "Run the scripts and programs you list and show whether they worked. Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "Date | ps:Get-Date | 🕒"
+    ],
+    "help": "One per line: label | command | icon. Command: ps:PowerShell text, or run:program args. Output is limited to 4 KB."
+   },
+   {
+    "key": "columns",
+    "label": "Columns",
+    "kind": "number",
+    "default": 3,
+    "min": 1,
+    "max": 8
+   },
+   {
+    "key": "timeout",
+    "label": "Timeout (seconds)",
+    "kind": "number",
+    "default": 30,
+    "min": 2,
+    "max": 600
+   }
+  ],
+  "feeds": [
+   "deck-jobs"
+  ],
+  "actions": [
+   "deck.run"
+  ]
+ },
+ {
+  "type": "task-runner",
+  "name": "Build and test",
+  "category": "Control Deck",
+  "icon": "🛠️",
+  "desc": "Run build and test tasks with running, passed and failed feedback. Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "Test | run:cargo test | D:\\projects\\app"
+    ],
+    "help": "One per line: label | command | folder. Command: ps:text or run:program args; the folder is where it runs."
+   },
+   {
+    "key": "timeout",
+    "label": "Timeout (seconds)",
+    "kind": "number",
+    "default": 600,
+    "min": 5,
+    "max": 3600
+   }
+  ],
+  "feeds": [
+   "deck-jobs"
+  ],
+  "actions": [
+   "deck.run"
+  ]
+ },
+ {
+  "type": "dev-servers",
+  "name": "Development servers",
+  "category": "Control Deck",
+  "icon": "💻",
+  "desc": "Start and stop development servers started by the agent. Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "Web | run:npm run dev | D:\\projects\\web"
+    ],
+    "help": "One per line: label | command | folder. Command: run:npm run dev, or ps:text. Stop asks for a second tap."
+   },
+   {
+    "key": "layout",
+    "label": "Layout",
+    "kind": "enum",
+    "default": "cards",
+    "values": [
+     "cards",
+     "list"
+    ]
+   },
+   {
+    "key": "customColors",
+    "label": "Custom card colours",
+    "kind": "bool",
+    "default": false,
+    "when": {
+     "key": "layout",
+     "eq": "cards"
+    }
+   },
+   {
+    "key": "runningColor",
+    "label": "Running card colour",
+    "kind": "color",
+    "default": "#34d399",
+    "when": {
+     "key": "customColors",
+     "eq": true
+    }
+   },
+   {
+    "key": "stoppedColor",
+    "label": "Stopped card colour",
+    "kind": "color",
+    "default": "#94a3b8",
+    "when": {
+     "key": "customColors",
+     "eq": true
+    }
+   }
+  ],
+  "feeds": [
+   "deck-jobs"
+  ],
+  "actions": [
+   "deck.run",
+   "deck.stop"
+  ]
+ },
+ {
+  "type": "project-launcher",
+  "name": "Project launcher",
+  "category": "Control Deck",
+  "icon": "📂",
+  "desc": "Open the projects and folders you list in an editor or the file explorer. Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "Notes | C:\\Users\\me\\Documents | 📂"
+    ],
+    "help": "One per line: label | folder or file | icon."
+   },
+   {
+    "key": "columns",
+    "label": "Columns",
+    "kind": "number",
+    "default": 2,
+    "min": 1,
+    "max": 8
+   },
+   {
+    "key": "opener",
+    "label": "Open with (program)",
+    "kind": "string",
+    "default": "",
+    "help": "Blank = file explorer. Example: code (Visual Studio Code)."
+   }
+  ],
+  "feeds": [],
+  "actions": [
+   "deck.run"
+  ]
+ },
+ {
+  "type": "display-profiles",
+  "name": "Display profiles",
+  "category": "Control Deck",
+  "icon": "🖥️",
+  "desc": "Switch the monitors with the profiles you list. Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "Extend | display:extend | 🖥",
+     "PC screen only | display:internal | 💻"
+    ],
+    "help": "One per line: label | action | icon. Action: display:extend, display:clone, display:internal, display:external, or run:program args (for example a monitor tool)."
+   },
+   {
+    "key": "columns",
+    "label": "Columns",
+    "kind": "number",
+    "default": 2,
+    "min": 1,
+    "max": 8
+   }
+  ],
+  "feeds": [],
+  "actions": [
+   "deck.run"
+  ]
+ },
+ {
+  "type": "window-layouts",
+  "name": "Window layouts",
+  "category": "Control Deck",
+  "icon": "🪟",
+  "desc": "Move and size the windows of the programs you list. Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "Code left | Code.exe:0,0,960,1040 ;; chrome.exe:960,0,960,1040 | 🪟"
+    ],
+    "help": "One per line: label | rule ;; rule | icon. Rule: program.exe:x,y,width,height in pixels, or program.exe:max / program.exe:min."
+   },
+   {
+    "key": "columns",
+    "label": "Columns",
+    "kind": "number",
+    "default": 2,
+    "min": 1,
+    "max": 8
+   }
+  ],
+  "feeds": [
+   "deck-jobs"
+  ],
+  "actions": [
+   "deck.run"
+  ]
+ },
+ {
+  "type": "midi-pad",
+  "name": "MIDI pad",
+  "category": "Control Deck",
+  "icon": "🎹",
+  "desc": "Send the MIDI messages you list to one MIDI output device. Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "device",
+    "label": "MIDI output device (name contains)",
+    "kind": "string",
+    "default": "",
+    "help": "Required. Only this device is ever used. Windows lists them in Sound settings; for loopMIDI use its port name."
+   },
+   {
+    "key": "channel",
+    "label": "Channel",
+    "kind": "number",
+    "default": 1,
+    "min": 1,
+    "max": 16
+   },
+   {
+    "key": "hold",
+    "label": "Note length (ms)",
+    "kind": "number",
+    "default": 150,
+    "min": 20,
+    "max": 5000
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "C4 | note:60 | 🎹",
+     "Volume | cc:7:100 | 🔊"
+    ],
+    "help": "One per line: label | message | icon. Messages: note:60 or note:60:100 (key:velocity), cc:7:100 (controller:value), pc:5 (program)."
+   },
+   {
+    "key": "columns",
+    "label": "Columns",
+    "kind": "number",
+    "default": 4,
+    "min": 1,
+    "max": 8
+   }
+  ],
+  "feeds": [],
+  "actions": [
+   "deck.run"
+  ]
+ },
+ {
+  "type": "osc-pad",
+  "name": "OSC pad",
+  "category": "Control Deck",
+  "icon": "🎚️",
+  "desc": "Send the OSC messages you list to one host and port over UDP. Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "host",
+    "label": "Target host",
+    "kind": "string",
+    "default": "127.0.0.1",
+    "help": "Required. Messages go only here."
+   },
+   {
+    "key": "port",
+    "label": "Port",
+    "kind": "number",
+    "default": 9000,
+    "min": 1,
+    "max": 65535
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "Cue | /cue/1/go | 🎚"
+    ],
+    "help": "One per line: label | /address arg arg | icon. Args: 12 (integer), 0.5 (float), true, false, or s:text."
+   },
+   {
+    "key": "columns",
+    "label": "Columns",
+    "kind": "number",
+    "default": 3,
+    "min": 1,
+    "max": 8
+   }
+  ],
+  "feeds": [],
+  "actions": [
+   "deck.run"
+  ]
+ },
+ {
+  "type": "workflow-runner",
+  "name": "GitHub workflows",
+  "category": "Control Deck",
+  "icon": "🐙",
+  "desc": "Start the GitHub Actions workflows you list (workflow_dispatch). Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "secret",
+    "label": "GitHub token secret",
+    "kind": "secret",
+    "default": "github_token",
+    "help": "Name of the stored secret with a token that may run workflows (actions: write)."
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "CI | owner/repo | ci.yml | main"
+    ],
+    "help": "One per line: label | owner/repo | workflow.yml | branch (default main)."
+   }
+  ],
+  "feeds": [
+   "deck-jobs"
+  ],
+  "actions": [
+   "deck.run"
+  ]
+ },
+ {
+  "type": "services",
+  "name": "Computer services",
+  "category": "Control Deck",
+  "icon": "⚙️",
+  "desc": "Start, stop and restart the Windows services you list (needs administrator rights on the agent for most services). Only the lines listed here can ever run; the phone sends just the line number.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "items",
+    "label": "Items",
+    "kind": "list",
+    "default": [
+     "Print spooler | Spooler"
+    ],
+    "help": "One per line: label | service name. Names without commas, as in the Services app."
+   },
+   {
+    "key": "allowStop",
+    "label": "Allow stop and restart",
+    "kind": "bool",
+    "default": false,
+    "help": "Off: only starting is possible. Stop and restart always ask for a second tap."
+   }
+  ],
+  "feeds": [
+   "deck-services:{items}"
+  ],
+  "actions": [
+   "deck.service"
+  ]
+ },
+ {
+  "type": "desktops",
+  "name": "Virtual desktops",
+  "category": "Control Deck",
+  "icon": "🖥️",
+  "desc": "Switch Windows virtual desktops.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "count",
+    "label": "Desktops shown",
+    "kind": "number",
+    "default": 4,
+    "min": 2,
+    "max": 9
+   }
+  ],
+  "feeds": [
+   "deck-desktops"
+  ],
+  "actions": [
+   "deck.desktop"
+  ]
+ },
+ {
+  "type": "power-plans",
+  "name": "Power plans",
+  "category": "Control Deck",
+  "icon": "⚡",
+  "desc": "Choose a computer power plan.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "plans",
+    "label": "Only these plans (names)",
+    "kind": "list",
+    "default": [],
+    "help": "Blank = all plans of the computer."
+   }
+  ],
+  "feeds": [
+   "deck-plans"
+  ],
+  "actions": [
+   "deck.plan"
+  ]
+ },
+ {
+  "type": "system-keys",
+  "name": "Lock and displays",
+  "category": "Control Deck",
+  "icon": "🔒",
+  "desc": "Lock the computer or switch its displays off.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "showLock",
+    "label": "Show Lock",
+    "kind": "bool",
+    "default": true
+   },
+   {
+    "key": "showDisplayOff",
+    "label": "Show Displays off",
+    "kind": "bool",
+    "default": true
+   }
+  ],
+  "feeds": [],
+  "actions": [
+   "deck.system"
+  ]
+ },
+ {
+  "type": "power-controls",
+  "name": "Power controls",
+  "category": "Control Deck",
+  "icon": "⏻",
+  "desc": "Sleep, hibernate, restart or shut the computer down. Off until you allow it here; every button needs a second tap.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "enabled",
+    "label": "Allow power actions",
+    "kind": "bool",
+    "default": false,
+    "help": "Safety switch. Off: nothing happens."
+   },
+   {
+    "key": "showSleep",
+    "label": "Show Sleep",
+    "kind": "bool",
+    "default": true
+   },
+   {
+    "key": "showHibernate",
+    "label": "Show Hibernate",
+    "kind": "bool",
+    "default": false
+   },
+   {
+    "key": "showRestart",
+    "label": "Show Restart",
+    "kind": "bool",
+    "default": true
+   },
+   {
+    "key": "showShutdown",
+    "label": "Show Shut down",
+    "kind": "bool",
+    "default": true
+   }
+  ],
+  "feeds": [],
+  "actions": [
+   "deck.power"
+  ]
+ }
+]

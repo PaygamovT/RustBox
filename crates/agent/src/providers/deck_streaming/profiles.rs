@@ -127,39 +127,31 @@ fn obs_of<'a>(slot: &'a mut Option<Obs>, ctx: &ProviderCtx, w: &Widget) -> Resul
     slot.as_mut().ok_or_else(|| anyhow!("OBS is not connected"))
 }
 
+/// Bring an OBS output to the wanted state, only sending the request when it is not there yet.
+fn set_output(o: &mut Obs, status: &str, start: &str, stop: &str, want: bool) -> Result<()> {
+    let active = o.request(status, None)?["outputActive"].as_bool().unwrap_or(false);
+    if active != want {
+        o.request(if want { start } else { stop }, None)?;
+    }
+    Ok(())
+}
+
 fn run_obs(o: &mut Obs, step: &Step) -> Result<()> {
-    let active = |o: &mut Obs, kind: &str| -> Result<bool> { Ok(o.request(kind, None)?["outputActive"].as_bool().unwrap_or(false)) };
     match step {
         Step::ObsScene(name) => {
             let (_, scenes) = o.scenes()?;
             if !scenes.iter().any(|s| s == name) {
                 bail!("OBS has no scene named '{name}'");
             }
-            o.request("SetCurrentProgramScene", Some(serde_json::json!({ "sceneName": name })))?;
+            o.request("SetCurrentProgramScene", Some(serde_json::json!({ "sceneName": name }))).map(|_| ())
         }
-        Step::ObsRecord(on) => {
-            if active(o, "GetRecordStatus")? != *on {
-                o.request(if *on { "StartRecord" } else { "StopRecord" }, None)?;
-            }
-        }
-        Step::ObsCamera(on) => {
-            if active(o, "GetVirtualCamStatus")? != *on {
-                o.request(if *on { "StartVirtualCam" } else { "StopVirtualCam" }, None)?;
-            }
-        }
-        Step::ObsReplay(on) => {
-            if active(o, "GetReplayBufferStatus")? != *on {
-                o.request(if *on { "StartReplayBuffer" } else { "StopReplayBuffer" }, None)?;
-            }
-        }
-        Step::ObsStreamStop => {
-            if active(o, "GetStreamStatus")? {
-                o.request("StopStream", None)?;
-            }
-        }
-        _ => {}
+        Step::ObsRecord(on) => set_output(o, "GetRecordStatus", "StartRecord", "StopRecord", *on),
+        Step::ObsCamera(on) => set_output(o, "GetVirtualCamStatus", "StartVirtualCam", "StopVirtualCam", *on),
+        Step::ObsReplay(on) => set_output(o, "GetReplayBufferStatus", "StartReplayBuffer", "StopReplayBuffer", *on),
+        // only ever towards "off": a routine cannot go live
+        Step::ObsStreamStop => set_output(o, "GetStreamStatus", "StartStream", "StopStream", false),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 impl ActionHandler for ProfileActions {

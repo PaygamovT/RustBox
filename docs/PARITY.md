@@ -140,11 +140,11 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 4 | Control Deck | `desktops` | Virtual desktops | todo |
 | 4 | Control Deck | `dev-servers` | Development servers | todo |
 | 4 | Control Deck | `device-volume` | Device volume | todo |
-| 4 | Control Deck | `discord-controls` | Discord controls | todo |
+| 4 | Control Deck | `discord-controls` | Discord controls | done (basic): Mute / Deafen / Leave of the current voice channel through the Discord IPC of `computer_apps` (same feed and `discord.control` action, needs `control`); the original sends assigned hotkeys instead; shows Discord setup states; connected state not screenshotted (no Discord stub here); not verified live |
 | 4 | Control Deck | `display-profiles` | Display profiles | todo |
 | 4 | Control Deck | `equalizer` | Equalizer | todo |
 | 4 | Control Deck | `external-mixer` | External mixer | todo |
-| 4 | Control Deck | `focus-profile` | Focus profiles | todo |
+| 4 | Control Deck | `focus-profile` | Focus profiles | done (basic): routines you write in the widget (`Name: step; step`) with steps keys / focus / wait / obs-scene / obs-record / obs-camera / obs-replay / obs-stream stop; validated whole before running, OBS scenes checked live, `control` off by default; the original runs routines configured in the desktop Control Deck (no power plans, services, Focus Assist); keys and window focus need Windows, not verified live |
 | 4 | Control Deck | `hotkeys` | Keyboard shortcuts | todo |
 | 4 | Control Deck | `macro-pad` | Macro pad | todo |
 | 4 | Control Deck | `media-favorites` | Spotify favorites | todo |
@@ -154,20 +154,20 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 4 | Control Deck | `media-seek` | Playback position | todo |
 | 4 | Control Deck | `media-sleep` | Music sleep timer | todo |
 | 4 | Control Deck | `media-sources` | Media sources | todo |
-| 4 | Control Deck | `meeting-controls` | Meeting controls | todo |
-| 4 | Control Deck | `meeting-profile` | Meeting profiles | todo |
-| 4 | Control Deck | `meeting-status` | Meeting status | todo |
-| 4 | Control Deck | `meeting-timer` | Meeting timer | todo |
+| 4 | Control Deck | `meeting-controls` | Meeting controls | done (basic): Mic / Camera / Share / Hand / Leave press the shortcut of Zoom, Teams or Meet presets or your own (ctrl/alt/shift + key, system combos refused) after bringing the call app forward by process name; Leave needs a second tap; Mic/Camera light up from the `onair` feed; no real mute state (the shortcuts toggle); Windows only; not verified against real call apps |
+| 4 | Control Deck | `meeting-profile` | Meeting profiles | done (basic): same routines engine as `focus-profile` (see there), seeded for calls; not verified live |
+| 4 | Control Deck | `meeting-status` | Meeting status | done: microphone, camera and OBS recording / streaming tiles from the `onair` and `obs` feeds (Windows consent store; microphone also on Linux); no meeting-app detection beyond the using app names |
+| 4 | Control Deck | `meeting-timer` | Meeting timer | done: elapsed timer kept by the agent (`meeting-timers.json`, survives restarts and a sleeping phone), shared by timer id, Start/Pause/Reset, red with overtime after the set minutes |
 | 4 | Control Deck | `microphone` | Microphone | todo |
 | 4 | Control Deck | `mics-camera-off` | Mics off, camera off | todo |
 | 4 | Control Deck | `midi-pad` | MIDI pad | todo |
-| 4 | Control Deck | `obs-camera` | OBS virtual camera | todo |
-| 4 | Control Deck | `obs-mixer` | OBS mixer | todo |
-| 4 | Control Deck | `obs-recording` | OBS recording and stream | todo |
-| 4 | Control Deck | `obs-replay` | OBS replay buffer | todo |
-| 4 | Control Deck | `obs-scenes` | OBS scenes | todo |
-| 4 | Control Deck | `obs-sources` | OBS sources | todo |
-| 4 | Control Deck | `obs-transition` | OBS transition | todo |
+| 4 | Control Deck | `obs-camera` | OBS virtual camera | done: start / stop the OBS virtual camera (shows unavailable when OBS has none); against an obs-websocket stub only |
+| 4 | Control Deck | `obs-mixer` | OBS mixer | done (basic): audio inputs with a -60..0 dB fader (tap to set, no drag) and mute, horizontal or vertical layout, up to 16 inputs; no meters; stub only |
+| 4 | Control Deck | `obs-recording` | OBS recording and stream | done: REC / LIVE timers, record, pause/resume and stream; going live needs a second tap on the phone and `confirm` at the agent; stub only |
+| 4 | Control Deck | `obs-replay` | OBS replay buffer | done: replay buffer start / stop / save, shows when the buffer is not enabled in OBS; stub only |
+| 4 | Control Deck | `obs-scenes` | OBS scenes | done: scene buttons (current highlighted), scene names checked against OBS's live list; stub only |
+| 4 | Control Deck | `obs-sources` | OBS sources | done (basic): show / hide the sources of the current scene (top layer first, up to 40, no groups or nested scenes); item id checked against the live list; stub only |
+| 4 | Control Deck | `obs-transition` | OBS transition | done: transition buttons and duration -/+ (50 ms steps, clamped 50..20000); stub only |
 | 4 | Control Deck | `osc-pad` | OSC pad | todo |
 | 4 | Control Deck | `panic-mute` | Emergency mute | todo |
 | 4 | Control Deck | `pc-listen` | Listen to PC audio | todo |
@@ -177,7 +177,7 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 4 | Control Deck | `plex-queue` | Plex queue | todo |
 | 4 | Control Deck | `power-controls` | Power controls | todo |
 | 4 | Control Deck | `power-plans` | Power plans | todo |
-| 4 | Control Deck | `presentation` | Presentation remote | todo |
+| 4 | Control Deck | `presentation` | Presentation remote | done (basic): Prev / Next / Start (F5) / Blank (B) / End (Esc) for PowerPoint (POWERPNT), LibreOffice (soffice) or the window in front, window brought forward first; Windows only; not verified against a real slide show |
 | 4 | Control Deck | `project-launcher` | Project launcher | todo |
 | 4 | Control Deck | `push-to-talk` | Push to talk | todo |
 | 4 | Control Deck | `radio` | Internet radio | todo |
@@ -237,3 +237,9 @@ Shared edits outside the group: `HttpClient::post_form` in `crates/agent/src/pla
 - Wave 1 complete (time, weather-personal, system, media-input, layout+templates), wave 2 (web-public, web-accounts, computer-apps) and wave 3 (ai-code) merged on main. Post-merge fix: feed name clash `push` (web-public vs onair rules) -> onair now uses `rulepush`.
 - Everything beyond the earlier live checks is verified only against fixtures/stub servers; real accounts/devices (IMAP, Slack, OBS, Discord, Steam, printers, Home Assistant, GitHub, quotas) are not verified live.
 - Remaining: wave 4 (Control Deck, 65 widgets), wave 5 (platform), pending templates (see `pending_templates_are_listed` test).
+
+### Status log: wave 4 group `deck-streaming`
+- Agent `providers/deck_streaming.rs` (+ `deck_streaming/`: `obsdeck`, `keys`, `meeting`, `profiles`), catalogue `deck-streaming.json`, phone `widgets/deck_streaming.rs` (+ `deck_streaming/`), editor `widgets/deck_streaming.js`. Feeds `obsdeck:<url>|<password secret>|<section>` (one short obs-websocket 5 connection per sample, reusing `computer_apps::obs`) and `meetingtimer:<id>`; actions `obsdeck.control`, `meeting.key`, `presentation.control`, `profile.run`, `meetingtimer.toggle/reset`; Discord and `meeting-status` reuse the `discord` / `onair` / `obs` feeds.
+- Safety: every action needs the widget's own `control` option (default off, read from the current config at the moment of the tap), the operation must belong to the widget type, OBS scene / input / transition names and scene-item ids are checked against OBS's live lists, shortcuts are parsed from options (ctrl/alt/shift only, no Windows key, no system combos), routines are validated completely before the first step and can never start a stream, passwords only come from the secret store.
+- Shared edits outside the group: `computer_apps::obs`, `computer_apps::ws` (agent) and `computer_apps::common` (phone) are now `pub(crate)` so the group reuses them.
+- Verified: unit tests (obs-websocket stub with live-name checks, shortcut parsing, routines, timer persistence, tap pad), end-to-end agent + Python obs-websocket stub + `phone_desktop` screenshots in landscape and portrait (OBS widgets, mixer horizontal/vertical, meeting widgets, presentation, profiles, timer, camera); actions run against the real agent. **Not verified live**: a real OBS, real Zoom/Teams/Meet/PowerPoint/LibreOffice (`SendInput`, window focus), a real Discord client for `discord-controls` (connected state not screenshotted), microphone/camera consent-store output.

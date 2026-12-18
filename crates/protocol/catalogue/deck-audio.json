@@ -1,0 +1,781 @@
+[
+  {
+    "type": "audio-mixer",
+    "name": "Application mixer",
+    "category": "Control Deck",
+    "icon": "🎚️",
+    "desc": "Volume and mute for each application that plays sound, with live level meters (Windows).",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "application",
+        "label": "Application (blank = all)",
+        "kind": "string",
+        "default": "",
+        "help": "Program name such as chrome or spotify; blank shows every application."
+      },
+      {
+        "key": "layout",
+        "label": "Fader layout",
+        "kind": "enum",
+        "default": "horizontal",
+        "values": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      {
+        "key": "meterStyle",
+        "label": "Level meter",
+        "kind": "enum",
+        "default": "bar",
+        "values": [
+          "bar",
+          "vertical"
+        ],
+        "help": "vertical = tall bars with peak hold."
+      }
+    ],
+    "feeds": [
+      "audio-sessions"
+    ],
+    "actions": [
+      "audio.app.volume",
+      "audio.app.mute"
+    ]
+  },
+  {
+    "type": "app-volume",
+    "name": "Application volume",
+    "category": "Control Deck",
+    "icon": "🎚️",
+    "desc": "A pinned application audio fader.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "application",
+        "label": "Application (blank = all)",
+        "kind": "string",
+        "default": "",
+        "help": "Program name such as chrome or spotify; blank shows every application."
+      },
+      {
+        "key": "layout",
+        "label": "Fader layout",
+        "kind": "enum",
+        "default": "horizontal",
+        "values": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      {
+        "key": "meterStyle",
+        "label": "Level meter",
+        "kind": "enum",
+        "default": "bar",
+        "values": [
+          "bar",
+          "vertical"
+        ],
+        "help": "vertical = tall bars with peak hold."
+      }
+    ],
+    "feeds": [
+      "audio-sessions"
+    ],
+    "actions": [
+      "audio.app.volume",
+      "audio.app.mute"
+    ]
+  },
+  {
+    "type": "device-volume",
+    "name": "Device volume",
+    "category": "Control Deck",
+    "icon": "🔊",
+    "desc": "Control a specific output device independently.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "device",
+        "label": "Device (name or id, blank = default output)",
+        "kind": "string",
+        "default": "",
+        "help": "Part of the device name as Windows shows it, or its id. Blank = the default device."
+      },
+      {
+        "key": "layout",
+        "label": "Fader layout",
+        "kind": "enum",
+        "default": "horizontal",
+        "values": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      {
+        "key": "meterStyle",
+        "label": "Level meter",
+        "kind": "enum",
+        "default": "bar",
+        "values": [
+          "bar",
+          "vertical"
+        ],
+        "help": "vertical = tall bars with peak hold."
+      }
+    ],
+    "feeds": [
+      "audio-devices"
+    ],
+    "actions": [
+      "audio.volume",
+      "audio.mute"
+    ]
+  },
+  {
+    "type": "audio-balance",
+    "name": "Channel balance",
+    "category": "Control Deck",
+    "icon": "↔️",
+    "desc": "Separate left and right channel controls.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "device",
+        "label": "Device (name or id, blank = default output)",
+        "kind": "string",
+        "default": "",
+        "help": "Part of the device name as Windows shows it, or its id. Blank = the default device."
+      },
+      {
+        "key": "meterStyle",
+        "label": "Level meter",
+        "kind": "enum",
+        "default": "bar",
+        "values": [
+          "bar",
+          "vertical"
+        ],
+        "help": "vertical = tall bars with peak hold."
+      }
+    ],
+    "feeds": [
+      "audio-devices"
+    ],
+    "actions": [
+      "audio.balance"
+    ]
+  },
+  {
+    "type": "equalizer",
+    "name": "Equalizer",
+    "category": "Control Deck",
+    "icon": "🎚️",
+    "desc": "Ten-band equalizer. On Windows it drives the free Equalizer APO driver when that is installed (not included).",
+    "w": 8,
+    "h": 4,
+    "min_w": 4,
+    "min_h": 3,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "control",
+        "label": "Allow changing the equalizer from the phone",
+        "kind": "bool",
+        "default": false
+      }
+    ],
+    "feeds": [
+      "audio-eq"
+    ],
+    "actions": [
+      "audio.eq",
+      "audio.eq.reset"
+    ]
+  },
+  {
+    "type": "audio-meter",
+    "name": "Audio levels",
+    "category": "Control Deck",
+    "icon": "📶",
+    "desc": "Live endpoint audio meters.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "device",
+        "label": "Device (name or id, blank = default output)",
+        "kind": "string",
+        "default": "",
+        "help": "Part of the device name as Windows shows it, or its id. Blank = the default device."
+      },
+      {
+        "key": "meterStyle",
+        "label": "Level meter",
+        "kind": "enum",
+        "default": "bar",
+        "values": [
+          "bar",
+          "vertical"
+        ],
+        "help": "vertical = tall bars with peak hold."
+      }
+    ],
+    "feeds": [
+      "audio-devices",
+      "audio-meter"
+    ],
+    "actions": []
+  },
+  {
+    "type": "panic-mute",
+    "name": "Emergency mute",
+    "category": "Control Deck",
+    "icon": "🔇",
+    "desc": "Mute computer outputs and microphones with one tap; tap again to restore.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      }
+    ],
+    "feeds": [
+      "audio-devices"
+    ],
+    "actions": [
+      "audio.panic"
+    ]
+  },
+  {
+    "type": "mics-camera-off",
+    "name": "Mics off, camera off",
+    "category": "Control Deck",
+    "icon": "🚫",
+    "desc": "Mute every microphone with one tap; speakers stay as they are. Stopping the camera is not available yet.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      }
+    ],
+    "feeds": [
+      "audio-devices"
+    ],
+    "actions": [
+      "audio.micsoff"
+    ]
+  },
+  {
+    "type": "microphone",
+    "name": "Microphone",
+    "category": "Control Deck",
+    "icon": "🎙️",
+    "desc": "Microphone gain, mute and live activity, with a Mute only layout.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "device",
+        "label": "Device (name or id, blank = default microphone)",
+        "kind": "string",
+        "default": "",
+        "help": "Part of the device name as Windows shows it, or its id. Blank = the default device."
+      },
+      {
+        "key": "layout",
+        "label": "Layout",
+        "kind": "enum",
+        "default": "classic",
+        "values": [
+          "classic",
+          "big",
+          "mute"
+        ]
+      }
+    ],
+    "feeds": [
+      "audio-devices",
+      "audio-meter"
+    ],
+    "actions": [
+      "audio.volume",
+      "audio.mute"
+    ]
+  },
+  {
+    "type": "audio-inputs",
+    "name": "Microphone selection",
+    "category": "Control Deck",
+    "icon": "🎙️",
+    "desc": "Choose the default input device.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "role",
+        "label": "Windows audio role",
+        "kind": "enum",
+        "default": "all",
+        "values": [
+          "all",
+          "media",
+          "communications",
+          "console"
+        ]
+      },
+      {
+        "key": "layout",
+        "label": "Layout",
+        "kind": "enum",
+        "default": "vertical",
+        "values": [
+          "horizontal",
+          "grid",
+          "vertical"
+        ]
+      },
+      {
+        "key": "devices",
+        "label": "Devices to show",
+        "kind": "list",
+        "default": [],
+        "help": "One device name (or part of it) per line; empty = all devices."
+      },
+      {
+        "key": "labels",
+        "label": "Device labels ('name = label', one per line)",
+        "kind": "list",
+        "default": []
+      }
+    ],
+    "feeds": [
+      "audio-devices"
+    ],
+    "actions": [
+      "audio.default"
+    ]
+  },
+  {
+    "type": "audio-outputs",
+    "name": "Output selection",
+    "category": "Control Deck",
+    "icon": "🎧",
+    "desc": "Switch speakers, headphones or HDMI outputs.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "role",
+        "label": "Windows audio role",
+        "kind": "enum",
+        "default": "all",
+        "values": [
+          "all",
+          "media",
+          "communications",
+          "console"
+        ]
+      },
+      {
+        "key": "layout",
+        "label": "Layout",
+        "kind": "enum",
+        "default": "vertical",
+        "values": [
+          "horizontal",
+          "grid",
+          "vertical"
+        ]
+      },
+      {
+        "key": "devices",
+        "label": "Devices to show",
+        "kind": "list",
+        "default": [],
+        "help": "One device name (or part of it) per line; empty = all devices."
+      },
+      {
+        "key": "labels",
+        "label": "Device labels ('name = label', one per line)",
+        "kind": "list",
+        "default": []
+      }
+    ],
+    "feeds": [
+      "audio-devices"
+    ],
+    "actions": [
+      "audio.default"
+    ]
+  },
+  {
+    "type": "audio-devices",
+    "name": "Audio devices",
+    "category": "Control Deck",
+    "icon": "🎧",
+    "desc": "Output and microphone selection in one card: tap a device to make it the default.",
+    "w": 6,
+    "h": 6,
+    "min_w": 3,
+    "min_h": 3,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "role",
+        "label": "Windows audio role",
+        "kind": "enum",
+        "default": "all",
+        "values": [
+          "all",
+          "media",
+          "communications",
+          "console"
+        ]
+      },
+      {
+        "key": "layout",
+        "label": "Layout",
+        "kind": "enum",
+        "default": "vertical",
+        "values": [
+          "horizontal",
+          "grid",
+          "vertical"
+        ]
+      },
+      {
+        "key": "outputDevices",
+        "label": "Output devices to show",
+        "kind": "list",
+        "default": [],
+        "help": "One device name (or part of it) per line; empty = all devices."
+      },
+      {
+        "key": "inputDevices",
+        "label": "Microphone devices to show",
+        "kind": "list",
+        "default": [],
+        "help": "One device name (or part of it) per line; empty = all devices."
+      },
+      {
+        "key": "labels",
+        "label": "Device labels ('name = label', one per line)",
+        "kind": "list",
+        "default": []
+      }
+    ],
+    "feeds": [
+      "audio-devices"
+    ],
+    "actions": [
+      "audio.default"
+    ]
+  },
+  {
+    "type": "push-to-talk",
+    "name": "Push to talk",
+    "category": "Control Deck",
+    "icon": "🎙️",
+    "desc": "Hold to open the microphone; release or disconnect restores its previous state.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "device",
+        "label": "Device (name or id, blank = default microphone)",
+        "kind": "string",
+        "default": "",
+        "help": "Part of the device name as Windows shows it, or its id. Blank = the default device."
+      }
+    ],
+    "feeds": [
+      "audio-devices"
+    ],
+    "actions": [
+      "audio.ptt"
+    ]
+  },
+  {
+    "type": "audio-profiles",
+    "name": "Audio profiles",
+    "category": "Control Deck",
+    "icon": "🎛️",
+    "desc": "Apply audio profiles (default devices, volume, mic mute) written in the widget settings.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "profiles",
+        "label": "Profiles",
+        "kind": "list",
+        "default": [],
+        "help": "One per line: Name | out=<output device> | in=<microphone> | volume=40 | mic=mute or open | app:spotify=30. Devices by name (or part of it). Example: Headset | out=Headphones | in=Headset Mic | volume=35 | mic=open"
+      }
+    ],
+    "feeds": [
+      "audio-devices"
+    ],
+    "actions": [
+      "audio.profile"
+    ]
+  },
+  {
+    "type": "audio-ducking",
+    "name": "Audio ducking",
+    "category": "Control Deck",
+    "icon": "🔉",
+    "desc": "Lower application audio while the microphone is active.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "level",
+        "label": "Ducked volume (% of original)",
+        "kind": "number",
+        "default": 25,
+        "min": 0,
+        "max": 100
+      }
+    ],
+    "feeds": [
+      "audio-duck:{level}"
+    ],
+    "actions": []
+  },
+  {
+    "type": "brightness",
+    "name": "Display brightness",
+    "category": "Control Deck",
+    "icon": "☀️",
+    "desc": "Brightness of monitors exposing DDC/CI controls and of laptop panels.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "device",
+        "label": "Monitor (name, blank = first)",
+        "kind": "string",
+        "default": ""
+      }
+    ],
+    "feeds": [
+      "audio-brightness"
+    ],
+    "actions": [
+      "brightness.set"
+    ]
+  },
+  {
+    "type": "pc-listen",
+    "name": "Listen to PC audio",
+    "category": "Control Deck",
+    "icon": "🎧",
+    "desc": "Listen to computer audio on the phone. Streaming is not available yet: the card shows the PC output level.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "keepPlaying",
+        "label": "Keep playing on other pages",
+        "kind": "bool",
+        "default": false
+      }
+    ],
+    "feeds": [
+      "audio-meter"
+    ],
+    "actions": []
+  },
+  {
+    "type": "audio-routing",
+    "name": "Application routing",
+    "category": "Control Deck",
+    "icon": "🔀",
+    "desc": "Per-application output routing written in the widget settings (listing only; Windows has no supported way to change it from here).",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "routes",
+        "label": "Routes",
+        "kind": "list",
+        "default": [],
+        "help": "One per line: application | output device name. Shown next to the applications that are playing."
+      }
+    ],
+    "feeds": [
+      "audio-sessions"
+    ],
+    "actions": []
+  },
+  {
+    "type": "external-mixer",
+    "name": "External mixer",
+    "category": "Control Deck",
+    "icon": "🎛️",
+    "desc": "Virtual mixer controls (Voicemeeter, VB-Audio). The card detects the driver; control needs its remote API, which is not included.",
+    "w": 6,
+    "h": 4,
+    "min_w": 2,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "strips",
+        "label": "Strips",
+        "kind": "list",
+        "default": [],
+        "help": "One name per line, e.g. Hardware 1"
+      }
+    ],
+    "feeds": [
+      "audio-ext"
+    ],
+    "actions": []
+  }
+]

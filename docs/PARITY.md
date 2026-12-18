@@ -126,24 +126,24 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 3 | AI & code | `quotas` | AI quotas | done (basic): cards/list, burn-rate forecast, pace marker, page size + rotation, Codex latest session line; providers: Claude (reads `~/.claude/.credentials.json`, never refreshes), Codex (local session logs, no CLI app-server), Ollama, Z.ai (secrets `ollama_api_key` / `zai_api_key` or env); Antigravity, Grok, OpenCode(+Go), MiniMax, Command Code, Cline, Mistral Vibe, Kiro, Kimi, Cursor show "not supported"; default providers are Claude + Codex; not verified live |
 | 3 | AI & code | `sessions` | AI sessions | done (basic): Claude Code and Codex sessions from their local transcripts (working / waiting for a tool or approval / idle), grid or list; no hooks, so no Allow/Deny from the phone, no WorkBuddy/Vibe/Cursor/OpenCode/Grok/Antigravity sessions; `autoHide` hides the content only (`giveTo` not implemented) |
 | 4 | Control Deck | `app-dock` | Application dock | todo |
-| 4 | Control Deck | `app-volume` | Application volume | todo |
-| 4 | Control Deck | `audio-balance` | Channel balance | todo |
-| 4 | Control Deck | `audio-devices` | Audio devices | todo |
-| 4 | Control Deck | `audio-ducking` | Audio ducking | todo |
-| 4 | Control Deck | `audio-inputs` | Microphone selection | todo |
-| 4 | Control Deck | `audio-meter` | Audio levels | todo |
-| 4 | Control Deck | `audio-mixer` | Application mixer | todo |
-| 4 | Control Deck | `audio-outputs` | Output selection | todo |
-| 4 | Control Deck | `audio-profiles` | Audio profiles | todo |
-| 4 | Control Deck | `audio-routing` | Application routing | todo |
-| 4 | Control Deck | `brightness` | Display brightness | todo |
+| 4 | Control Deck | `app-volume` | Application volume | done (basic): per-program fader + mute + level from the default output's sessions (Core Audio), pin one program with `application`; meter refreshes once a second (instant peak, no peak hold from the agent); not verified on a phone |
+| 4 | Control Deck | `audio-balance` | Channel balance | done (basic): left/right channel faders (only devices exposing two channel volumes); level meter of the default output; not verified live |
+| 4 | Control Deck | `audio-devices` | Audio devices | done: outputs and microphones in one card, tap sets the default device (all/media/communications/console role), device filters and labels; switching uses the undocumented `IPolicyConfig` COM interface (as every audio switcher does), the device must be in the live list and pass the widget's filter; not verified live (switching changes the user's real default device) |
+| 4 | Control Deck | `audio-ducking` | Audio ducking | done (basic): while the default microphone is above a level for 0.2 s every program's volume drops to `level`% and returns 1.5 s after the voice stops; runs only while the widget is on a visible page and the phone is connected (the original runs always); originals persist in `audio-duck.json` and are restored on the next start; not verified live |
+| 4 | Control Deck | `audio-inputs` | Microphone selection | done: default microphone choice, role/layout/devices/labels like outputs; not verified live |
+| 4 | Control Deck | `audio-meter` | Audio levels | done (basic): output left/right + microphone left/right at 20 fps (frames per 1 s sample, like `spectrum`), or one named device at 1 Hz; bar and vertical-with-peak-hold styles; not verified on a phone |
+| 4 | Control Deck | `audio-mixer` | Application mixer | done (basic): every program that plays sound, fader + mute + meter, horizontal or vertical, optional `application` pin; programs are grouped by exe name, sessions of the default output only; not verified on a phone |
+| 4 | Control Deck | `audio-outputs` | Output selection | done: default output choice (see `audio-devices`); not verified live |
+| 4 | Control Deck | `audio-profiles` | Audio profiles | done (basic): profiles are lines in the widget (`Name | out=.. | in=.. | volume=.. | mic=mute/open | app:name=NN`), not profiles saved elsewhere on the PC; devices resolved by name against the live list; not verified live |
+| 4 | Control Deck | `audio-routing` | Application routing | basic: lists the configured `application | output` routes and whether the application is playing; no routing action (Windows has only an undocumented, version-dependent interface for per-app outputs, not attempted); the card says so |
+| 4 | Control Deck | `brightness` | Display brightness | done (basic): DDC/CI monitors through the Windows monitor API and laptop panels through WMI (PowerShell, fixed script, integer only); set from the phone, monitor chosen by name or listed from the live monitors; not verified live (this PC has no DDC/CI monitor to try) |
 | 4 | Control Deck | `desktops` | Virtual desktops | todo |
 | 4 | Control Deck | `dev-servers` | Development servers | todo |
-| 4 | Control Deck | `device-volume` | Device volume | todo |
+| 4 | Control Deck | `device-volume` | Device volume | done: fader + mute for a chosen output (name/id, blank = default), live level; not verified on a phone |
 | 4 | Control Deck | `discord-controls` | Discord controls | todo |
 | 4 | Control Deck | `display-profiles` | Display profiles | todo |
-| 4 | Control Deck | `equalizer` | Equalizer | todo |
-| 4 | Control Deck | `external-mixer` | External mixer | todo |
+| 4 | Control Deck | `equalizer` | Equalizer | basic: ten bands -12..+12 dB written to an `rustbox-eq.txt` for Equalizer APO (third-party driver, not included; the user adds `Include: rustbox-eq.txt`); status line says when APO is missing or its config folder is read-only; the original's Linux PipeWire path is not implemented; not verified (APO not installed here) |
+| 4 | Control Deck | `external-mixer` | External mixer | basic: detects Voicemeeter and VB-Audio Cable and lists the configured strip names; no control (needs Voicemeeter's remote API DLL, a third-party driver) |
 | 4 | Control Deck | `focus-profile` | Focus profiles | todo |
 | 4 | Control Deck | `hotkeys` | Keyboard shortcuts | todo |
 | 4 | Control Deck | `macro-pad` | Macro pad | todo |
@@ -158,8 +158,8 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 4 | Control Deck | `meeting-profile` | Meeting profiles | todo |
 | 4 | Control Deck | `meeting-status` | Meeting status | todo |
 | 4 | Control Deck | `meeting-timer` | Meeting timer | todo |
-| 4 | Control Deck | `microphone` | Microphone | todo |
-| 4 | Control Deck | `mics-camera-off` | Mics off, camera off | todo |
+| 4 | Control Deck | `microphone` | Microphone | done: gain fader, mute, live level, `classic` / `big` / `mute only` layouts; not verified on a phone |
+| 4 | Control Deck | `mics-camera-off` | Mics off, camera off | basic: mutes every microphone with one tap (state shown); the OBS virtual camera is not stopped (the OBS client lives in another widget group and is not shared) |
 | 4 | Control Deck | `midi-pad` | MIDI pad | todo |
 | 4 | Control Deck | `obs-camera` | OBS virtual camera | todo |
 | 4 | Control Deck | `obs-mixer` | OBS mixer | todo |
@@ -169,8 +169,8 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 4 | Control Deck | `obs-sources` | OBS sources | todo |
 | 4 | Control Deck | `obs-transition` | OBS transition | todo |
 | 4 | Control Deck | `osc-pad` | OSC pad | todo |
-| 4 | Control Deck | `panic-mute` | Emergency mute | todo |
-| 4 | Control Deck | `pc-listen` | Listen to PC audio | todo |
+| 4 | Control Deck | `panic-mute` | Emergency mute | done: mutes every output and microphone remembering what was muted before; second tap restores that (after an agent restart it unmutes everything); not verified on a phone |
+| 4 | Control Deck | `pc-listen` | Listen to PC audio | missing (card only): shows the PC output level and says audio is not streamed to the phone; the original's opt-in audio stream and `keepPlaying` are not implemented |
 | 4 | Control Deck | `phone-queue` | Phone queue | todo |
 | 4 | Control Deck | `playlists` | Playlists | todo |
 | 4 | Control Deck | `plex-playlists` | Plex playlists | todo |
@@ -179,7 +179,7 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 4 | Control Deck | `power-plans` | Power plans | todo |
 | 4 | Control Deck | `presentation` | Presentation remote | todo |
 | 4 | Control Deck | `project-launcher` | Project launcher | todo |
-| 4 | Control Deck | `push-to-talk` | Push to talk | todo |
+| 4 | Control Deck | `push-to-talk` | Push to talk | done: hold the button to open the chosen microphone, release restores the previous mute; the phone refreshes every second and the agent drops the press after 3 s without a refresh (phone gone); not verified on a phone |
 | 4 | Control Deck | `radio` | Internet radio | todo |
 | 4 | Control Deck | `script-pad` | Script pad | todo |
 | 4 | Control Deck | `services` | Computer services | todo |

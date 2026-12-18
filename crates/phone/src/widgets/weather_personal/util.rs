@@ -32,8 +32,7 @@ pub fn day_key(t: ClockTime) -> String {
 /// Both are cut with an ellipsis instead of overlapping.
 pub fn title_row(cx: &DrawCtx, r: crate::core::layout::Rect, title: &str, sub: &str) -> f32 {
     let size = 12.0;
-    let tw = cx.fonts.width(title, size, Weight::Bold).min(r.w * 0.6);
-    cx.fonts.draw_aligned(title, r.x, r.y + size, tw + 1.0, size, crate::ui::text::Align::Left, Weight::Bold, cx.muted());
+    let tw = crate::ui::style::section_label(cx.fonts, &cx.pal, title, r.x, r.y + size, size, r.w*0.6, 0.0);
     if !sub.is_empty() {
         let x = r.x + tw + 8.0;
         cx.fonts.draw_aligned(sub, x, r.y + size, (r.right() - x).max(0.0), size, crate::ui::text::Align::Right, Weight::Regular, cx.muted());

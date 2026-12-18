@@ -129,7 +129,7 @@ impl WidgetImpl for Stat {
         // sparkline behind the text, lower part
         let plot = Rect::new(r.x, r.y + r.h * 0.5, r.w, r.h * 0.5);
         sparkline(plot, &pts, crate::core::history::HISTORY_LEN, 2.0, with_alpha(cx.pal.series(m.color()), 0.55));
-        cx.fonts.draw_aligned(&label, r.x, r.y + ts, r.w, ts, Align::Left, Weight::Regular, cx.muted());
+        crate::ui::style::section_label(cx.fonts, &cx.pal, &label, r.x, r.y + ts, ts, r.w, 0.0);
         let lines = if sub2.is_empty() { 1.0 } else { 2.0 };
         let big = ((r.h - ts - 6.0 - lines * (ts + 3.0)) * 0.92).clamp(14.0, 64.0);
         let base = r.y + ts + 6.0 + big * 0.82;
@@ -186,7 +186,7 @@ impl WidgetImpl for Gauge {
         if uw > 0.0 {
             cx.fonts.draw(&rd.unit, x0 + vw + 3.0, cy0 + vs * 0.2, us, Weight::Regular, cx.muted());
         }
-        cx.fonts.draw_fit(m.label(), cx0, r.y + side + ts + 1.0, ts, r.w, 0.5, Weight::Regular, cx.muted());
+        crate::ui::style::section_label(cx.fonts, &cx.pal, m.label(), cx0, r.y + side + ts + 1.0, ts, r.w, 0.5);
         if sub_h > 0.0 {
             cx.fonts.draw_fit(&rd.sub, cx0, r.bottom() - 1.0, ts * 0.95, r.w, 0.5, Weight::Regular, cx.muted());
         }
@@ -233,7 +233,7 @@ impl WidgetImpl for Chart {
         } else {
             ms.iter().map(|m| m.name()).collect::<Vec<_>>().join(" · ")
         };
-        cx.fonts.draw_fit(&title, r.x, r.y + ts, ts, r.w * 0.6, 0.0, Weight::Regular, cx.muted());
+        crate::ui::style::section_label(cx.fonts, &cx.pal, &title, r.x, r.y + ts, ts, r.w * 0.6, 0.0);
         // chip on the right: model name (single) or ping (network)
         let chip = if single {
             match ms[0] {
@@ -389,7 +389,7 @@ impl WidgetImpl for Meters {
         }
         let s = src(w);
         let ts = small(r);
-        cx.fonts.draw_fit("Memory", r.x, r.y + ts, ts, r.w * 0.4, 0.0, Weight::Regular, cx.muted());
+        crate::ui::style::section_label(cx.fonts, &cx.pal, "Memory", r.x, r.y + ts, ts, r.w * 0.4, 0.0);
         let mut head_right = String::new();
         if let Some(st) = w.state {
             head_right = format!("Up {}", format_uptime(st.uptime_s));
@@ -511,7 +511,7 @@ impl WidgetImpl for GpuCard {
         let s = src(w);
         let ts = small(r);
         let Some(g) = s.gpu(idx) else {
-            cx.fonts.draw_fit("GPU", r.x, r.y + ts, ts, r.w, 0.0, Weight::Regular, cx.muted());
+            crate::ui::style::section_label(cx.fonts, &cx.pal, "GPU", r.x, r.y + ts, ts, r.w, 0.0);
             let msg = if s.x.is_none() { "Waiting…" } else if idx > 0 { "No second GPU" } else { "No GPU data" };
             cx.fonts.draw_fit(msg, r.x + r.w / 2.0, r.y + r.h / 2.0, 15.0, r.w, 0.5, Weight::Regular, cx.muted());
             return;
@@ -525,7 +525,7 @@ impl WidgetImpl for GpuCard {
         };
         let integrated = g["integrated"].as_bool().unwrap_or(false);
         let head = if integrated { format!("{vendor} · iGPU") } else { vendor.to_string() };
-        cx.fonts.draw_fit(&head, r.x, r.y + ts, ts, r.w * 0.4, 0.0, Weight::Regular, cx.muted());
+        crate::ui::style::section_label(cx.fonts, &cx.pal, &head, r.x, r.y + ts, ts, r.w * 0.4, 0.0);
         cx.fonts.draw_fit(&metrics::short_gpu(g["name"].as_str().unwrap_or("")), r.right(), r.y + ts, ts, r.w * 0.6, 1.0, Weight::Regular, cx.muted());
 
         // big load

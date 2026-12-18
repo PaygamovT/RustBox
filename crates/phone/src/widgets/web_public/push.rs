@@ -188,7 +188,7 @@ impl WidgetImpl for Push {
 fn title_row(cx: &DrawCtx, r: Rect, title: Option<&str>) -> f32 {
     match title {
         Some(t) => {
-            cx.fonts.draw_aligned(t, r.x, r.y + 11.0, r.w, 12.0, Align::Left, Weight::Bold, cx.muted());
+            crate::ui::style::section_label(cx.fonts, &cx.pal, t, r.x, r.y + 11.0, 12.0, r.w, 0.0);
             18.0
         }
         None => 0.0,

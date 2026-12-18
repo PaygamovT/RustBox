@@ -54,6 +54,13 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<AppOptions, String> 
                 opts.demo = true;
                 opts.demo_counter = true;
             }
+            "--pages" => {
+                opts.demo = true;
+                opts.demo_pages = value("--pages")?.split(',').map(str::to_string).collect();
+            }
+            "--overview" => opts.overview = true,
+            "--start-page" => opts.start_page = value("--start-page")?.parse().ok(),
+            "--toast" => opts.demo_toast = Some(value("--toast")?),
             "--portrait" => portrait = true,
             "-h" | "--help" => usage(),
             other => return Err(format!("unknown argument {other}")),

@@ -33,7 +33,7 @@ mod discord;
 #[path = "computer_apps/games.rs"]
 mod games;
 #[path = "computer_apps/obs.rs"]
-mod obs;
+pub(crate) mod obs;
 #[path = "computer_apps/onair.rs"]
 mod onair;
 #[path = "computer_apps/rules.rs"]
@@ -45,7 +45,7 @@ mod typing;
 #[path = "computer_apps/vdf.rs"]
 mod vdf;
 #[path = "computer_apps/ws.rs"]
-mod ws;
+pub(crate) mod ws;
 
 /// Development hooks (stub servers for screenshots and manual tests):
 /// `RUSTBOX_DISCORD_IPC=host:port` (a TCP stand-in for the Discord pipe),

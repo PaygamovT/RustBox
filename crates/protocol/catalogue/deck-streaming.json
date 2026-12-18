@@ -1,0 +1,681 @@
+[
+ {
+  "type": "obs-camera",
+  "name": "OBS virtual camera",
+  "category": "Control Deck",
+  "icon": "📹",
+  "desc": "Start or stop the OBS virtual camera (obs-websocket 5, built into OBS 28+).",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "url",
+    "label": "OBS WebSocket address",
+    "kind": "url",
+    "default": "ws://127.0.0.1:4455"
+   },
+   {
+    "key": "password",
+    "label": "OBS WebSocket password (secret name)",
+    "kind": "secret",
+    "default": "obs_password",
+    "help": "Leave the secret unset when OBS has no password."
+   },
+   {
+    "key": "control",
+    "label": "Allow OBS controls from the phone",
+    "kind": "bool",
+    "default": false
+   }
+  ],
+  "feeds": [
+   "obsdeck:{url}|{password}|camera"
+  ],
+  "actions": [
+   "obsdeck.control"
+  ]
+ },
+ {
+  "type": "obs-mixer",
+  "name": "OBS mixer",
+  "category": "Control Deck",
+  "icon": "🎛️",
+  "desc": "Input volume and mute controls of the OBS audio inputs: tap a fader to set the level (-60 dB to 0 dB).",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "url",
+    "label": "OBS WebSocket address",
+    "kind": "url",
+    "default": "ws://127.0.0.1:4455"
+   },
+   {
+    "key": "password",
+    "label": "OBS WebSocket password (secret name)",
+    "kind": "secret",
+    "default": "obs_password",
+    "help": "Leave the secret unset when OBS has no password."
+   },
+   {
+    "key": "control",
+    "label": "Allow OBS controls from the phone",
+    "kind": "bool",
+    "default": false
+   },
+   {
+    "key": "layout",
+    "label": "Fader layout",
+    "kind": "enum",
+    "default": "horizontal",
+    "values": [
+     "horizontal",
+     "vertical"
+    ]
+   }
+  ],
+  "feeds": [
+   "obsdeck:{url}|{password}|mixer"
+  ],
+  "actions": [
+   "obsdeck.control"
+  ]
+ },
+ {
+  "type": "obs-recording",
+  "name": "OBS recording and stream",
+  "category": "Control Deck",
+  "icon": "⏺️",
+  "desc": "Recording, pause and stream controls with the elapsed time. Going live needs a second tap.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "url",
+    "label": "OBS WebSocket address",
+    "kind": "url",
+    "default": "ws://127.0.0.1:4455"
+   },
+   {
+    "key": "password",
+    "label": "OBS WebSocket password (secret name)",
+    "kind": "secret",
+    "default": "obs_password",
+    "help": "Leave the secret unset when OBS has no password."
+   },
+   {
+    "key": "control",
+    "label": "Allow OBS controls from the phone",
+    "kind": "bool",
+    "default": false
+   }
+  ],
+  "feeds": [
+   "obsdeck:{url}|{password}|recording"
+  ],
+  "actions": [
+   "obsdeck.control"
+  ]
+ },
+ {
+  "type": "obs-replay",
+  "name": "OBS replay buffer",
+  "category": "Control Deck",
+  "icon": "⏪",
+  "desc": "Start, stop and save the OBS replay buffer (turn it on in OBS under Settings > Output > Replay Buffer).",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "url",
+    "label": "OBS WebSocket address",
+    "kind": "url",
+    "default": "ws://127.0.0.1:4455"
+   },
+   {
+    "key": "password",
+    "label": "OBS WebSocket password (secret name)",
+    "kind": "secret",
+    "default": "obs_password",
+    "help": "Leave the secret unset when OBS has no password."
+   },
+   {
+    "key": "control",
+    "label": "Allow OBS controls from the phone",
+    "kind": "bool",
+    "default": false
+   }
+  ],
+  "feeds": [
+   "obsdeck:{url}|{password}|replay"
+  ],
+  "actions": [
+   "obsdeck.control"
+  ]
+ },
+ {
+  "type": "obs-scenes",
+  "name": "OBS scenes",
+  "category": "Control Deck",
+  "icon": "🎬",
+  "desc": "Switch the OBS program scene.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "url",
+    "label": "OBS WebSocket address",
+    "kind": "url",
+    "default": "ws://127.0.0.1:4455"
+   },
+   {
+    "key": "password",
+    "label": "OBS WebSocket password (secret name)",
+    "kind": "secret",
+    "default": "obs_password",
+    "help": "Leave the secret unset when OBS has no password."
+   },
+   {
+    "key": "control",
+    "label": "Allow OBS controls from the phone",
+    "kind": "bool",
+    "default": false
+   }
+  ],
+  "feeds": [
+   "obsdeck:{url}|{password}|scenes"
+  ],
+  "actions": [
+   "obsdeck.control"
+  ]
+ },
+ {
+  "type": "obs-sources",
+  "name": "OBS sources",
+  "category": "Control Deck",
+  "icon": "👁️",
+  "desc": "Show or hide the sources of the current OBS scene.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "url",
+    "label": "OBS WebSocket address",
+    "kind": "url",
+    "default": "ws://127.0.0.1:4455"
+   },
+   {
+    "key": "password",
+    "label": "OBS WebSocket password (secret name)",
+    "kind": "secret",
+    "default": "obs_password",
+    "help": "Leave the secret unset when OBS has no password."
+   },
+   {
+    "key": "control",
+    "label": "Allow OBS controls from the phone",
+    "kind": "bool",
+    "default": false
+   }
+  ],
+  "feeds": [
+   "obsdeck:{url}|{password}|sources"
+  ],
+  "actions": [
+   "obsdeck.control"
+  ]
+ },
+ {
+  "type": "obs-transition",
+  "name": "OBS transition",
+  "category": "Control Deck",
+  "icon": "🔀",
+  "desc": "Select the OBS scene transition and its duration.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "url",
+    "label": "OBS WebSocket address",
+    "kind": "url",
+    "default": "ws://127.0.0.1:4455"
+   },
+   {
+    "key": "password",
+    "label": "OBS WebSocket password (secret name)",
+    "kind": "secret",
+    "default": "obs_password",
+    "help": "Leave the secret unset when OBS has no password."
+   },
+   {
+    "key": "control",
+    "label": "Allow OBS controls from the phone",
+    "kind": "bool",
+    "default": false
+   }
+  ],
+  "feeds": [
+   "obsdeck:{url}|{password}|transition"
+  ],
+  "actions": [
+   "obsdeck.control"
+  ]
+ },
+ {
+  "type": "meeting-controls",
+  "name": "Meeting controls",
+  "category": "Control Deck",
+  "icon": "📞",
+  "desc": "Microphone, camera, share, raise-hand and leave buttons that press the call app's keyboard shortcut on the PC (Windows). Presets for Zoom, Teams and Google Meet, or your own shortcuts.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "app",
+    "label": "Meeting app",
+    "kind": "enum",
+    "default": "zoom",
+    "values": [
+     "zoom",
+     "teams",
+     "meet",
+     "custom"
+    ],
+    "help": "meet sends the shortcut to the window named below (your browser)."
+   },
+   {
+    "key": "window",
+    "label": "Window to bring forward (program name, blank = the preset's)",
+    "kind": "string",
+    "default": "",
+    "help": "e.g. Zoom, ms-teams, chrome. Several names separated by commas."
+   },
+   {
+    "key": "control",
+    "label": "Allow pressing the shortcuts from the phone",
+    "kind": "bool",
+    "default": false
+   },
+   {
+    "key": "mic_keys",
+    "label": "Microphone shortcut (custom app)",
+    "kind": "string",
+    "default": "",
+    "when": {
+     "key": "app",
+     "eq": "custom"
+    },
+    "help": "e.g. ctrl+shift+m; modifiers ctrl, alt, shift only."
+   },
+   {
+    "key": "camera_keys",
+    "label": "Camera shortcut (custom app)",
+    "kind": "string",
+    "default": "",
+    "when": {
+     "key": "app",
+     "eq": "custom"
+    }
+   },
+   {
+    "key": "share_keys",
+    "label": "Share screen shortcut (custom app)",
+    "kind": "string",
+    "default": "",
+    "when": {
+     "key": "app",
+     "eq": "custom"
+    }
+   },
+   {
+    "key": "hand_keys",
+    "label": "Raise hand shortcut (custom app)",
+    "kind": "string",
+    "default": "",
+    "when": {
+     "key": "app",
+     "eq": "custom"
+    }
+   },
+   {
+    "key": "leave_keys",
+    "label": "Leave shortcut (custom app)",
+    "kind": "string",
+    "default": "",
+    "when": {
+     "key": "app",
+     "eq": "custom"
+    }
+   }
+  ],
+  "feeds": [
+   "onair"
+  ],
+  "actions": [
+   "meeting.key"
+  ]
+ },
+ {
+  "type": "meeting-profile",
+  "name": "Meeting profiles",
+  "category": "Control Deck",
+  "icon": "📞",
+  "desc": "Buttons that run a routine for a call: bring the call app forward, press shortcuts, switch OBS scene, start the virtual camera. You write the routines in the widget's settings.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "profiles",
+    "label": "Routines (one per line: Name: step; step)",
+    "kind": "text",
+    "default": "",
+    "help": "Steps: keys ctrl+shift+m; focus Zoom; wait 500; obs-scene Name; obs-record start|stop; obs-camera on|off; obs-replay on|off; obs-stream stop."
+   },
+   {
+    "key": "control",
+    "label": "Allow running routines from the phone",
+    "kind": "bool",
+    "default": false
+   },
+   {
+    "key": "url",
+    "label": "OBS WebSocket address",
+    "kind": "url",
+    "default": "ws://127.0.0.1:4455"
+   },
+   {
+    "key": "password",
+    "label": "OBS WebSocket password (secret name)",
+    "kind": "secret",
+    "default": "obs_password",
+    "help": "Leave the secret unset when OBS has no password."
+   }
+  ],
+  "feeds": [],
+  "actions": [
+   "profile.run"
+  ]
+ },
+ {
+  "type": "focus-profile",
+  "name": "Focus profiles",
+  "category": "Control Deck",
+  "icon": "🎯",
+  "desc": "Buttons that run a work or focus routine: bring an app forward, press shortcuts, switch OBS scene, stop recording. You write the routines in the widget's settings.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "profiles",
+    "label": "Routines (one per line: Name: step; step)",
+    "kind": "text",
+    "default": "",
+    "help": "Steps: keys ctrl+shift+m; focus Zoom; wait 500; obs-scene Name; obs-record start|stop; obs-camera on|off; obs-replay on|off; obs-stream stop."
+   },
+   {
+    "key": "control",
+    "label": "Allow running routines from the phone",
+    "kind": "bool",
+    "default": false
+   },
+   {
+    "key": "url",
+    "label": "OBS WebSocket address",
+    "kind": "url",
+    "default": "ws://127.0.0.1:4455"
+   },
+   {
+    "key": "password",
+    "label": "OBS WebSocket password (secret name)",
+    "kind": "secret",
+    "default": "obs_password",
+    "help": "Leave the secret unset when OBS has no password."
+   }
+  ],
+  "feeds": [],
+  "actions": [
+   "profile.run"
+  ]
+ },
+ {
+  "type": "meeting-status",
+  "name": "Meeting status",
+  "category": "Control Deck",
+  "icon": "🔴",
+  "desc": "Live microphone, camera and OBS recording / streaming indicators (Windows for the microphone and camera).",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "url",
+    "label": "OBS WebSocket address",
+    "kind": "url",
+    "default": "ws://127.0.0.1:4455"
+   },
+   {
+    "key": "password",
+    "label": "OBS WebSocket password (secret name)",
+    "kind": "secret",
+    "default": "obs_password",
+    "help": "Leave the secret unset when OBS has no password."
+   }
+  ],
+  "feeds": [
+   "onair",
+   "obs:{url}|{password}"
+  ],
+  "actions": []
+ },
+ {
+  "type": "meeting-timer",
+  "name": "Meeting timer",
+  "category": "Control Deck",
+  "icon": "⏱️",
+  "desc": "Elapsed meeting timer kept by the agent, so it keeps running when the phone sleeps or restarts and is shared by every widget with the same timer id. Turns red after the set minutes.",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "minutes",
+    "label": "Overtime after minutes",
+    "kind": "number",
+    "default": 30,
+    "min": 1,
+    "max": 1440
+   },
+   {
+    "key": "timerId",
+    "label": "Timer ID (shared across widgets)",
+    "kind": "string",
+    "default": "default"
+   }
+  ],
+  "feeds": [
+   "meetingtimer:{timerId}"
+  ],
+  "actions": [
+   "meetingtimer.toggle",
+   "meetingtimer.reset"
+  ]
+ },
+ {
+  "type": "discord-controls",
+  "name": "Discord controls",
+  "category": "Control Deck",
+  "icon": "🎮",
+  "desc": "Mute, deafen and leave buttons for the Discord voice channel you are in (Discord's local IPC; needs your own Discord application, secrets discord_client_id and discord_client_secret).",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "client_id",
+    "label": "Discord application client id (secret name)",
+    "kind": "secret",
+    "default": "discord_client_id"
+   },
+   {
+    "key": "client_secret",
+    "label": "Discord application client secret (secret name)",
+    "kind": "secret",
+    "default": "discord_client_secret"
+   },
+   {
+    "key": "control",
+    "label": "Allow mute, deafen and leave from the phone",
+    "kind": "bool",
+    "default": false
+   }
+  ],
+  "feeds": [
+   "discord:{client_id}|{client_secret}"
+  ],
+  "actions": [
+   "discord.control"
+  ]
+ },
+ {
+  "type": "presentation",
+  "name": "Presentation remote",
+  "category": "Control Deck",
+  "icon": "📽️",
+  "desc": "Start, next, previous, blank and end for a slide show in PowerPoint or LibreOffice Impress (or whatever window is in front) by pressing its keys on the PC (Windows).",
+  "w": 6,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   },
+   {
+    "key": "app",
+    "label": "Presentation app",
+    "kind": "enum",
+    "default": "powerpoint",
+    "values": [
+     "powerpoint",
+     "libreoffice",
+     "current"
+    ],
+    "help": "current = send the keys to the window that is in front."
+   },
+   {
+    "key": "control",
+    "label": "Allow the remote from the phone",
+    "kind": "bool",
+    "default": false
+   }
+  ],
+  "feeds": [],
+  "actions": [
+   "presentation.control"
+  ]
+ }
+]

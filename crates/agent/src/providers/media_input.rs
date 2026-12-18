@@ -38,7 +38,7 @@ mod audio;
 #[path = "media_input/clip.rs"]
 mod clip;
 #[path = "media_input/com.rs"]
-mod com;
+pub(crate) mod com;
 #[path = "media_input/exec.rs"]
 mod exec;
 #[path = "media_input/fft.rs"]
@@ -52,7 +52,7 @@ mod lyrics;
 #[path = "media_input/profile.rs"]
 mod profile;
 #[path = "media_input/smtc.rs"]
-mod smtc;
+pub(crate) mod smtc;
 
 const SUPPORTED: bool = cfg!(windows);
 

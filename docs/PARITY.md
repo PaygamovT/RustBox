@@ -147,13 +147,13 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 4 | Control Deck | `focus-profile` | Focus profiles | todo |
 | 4 | Control Deck | `hotkeys` | Keyboard shortcuts | todo |
 | 4 | Control Deck | `macro-pad` | Macro pad | todo |
-| 4 | Control Deck | `media-favorites` | Spotify favorites | todo |
-| 4 | Control Deck | `media-modes` | Shuffle and repeat | todo |
-| 4 | Control Deck | `media-queue` | Spotify queue | todo |
-| 4 | Control Deck | `media-remote` | Media remote | todo |
-| 4 | Control Deck | `media-seek` | Playback position | todo |
-| 4 | Control Deck | `media-sleep` | Music sleep timer | todo |
-| 4 | Control Deck | `media-sources` | Media sources | todo |
+| 4 | Control Deck | `media-favorites` | Spotify favorites | done (basic): saves/removes the current Spotify track through the Web API (token secrets, refresh-token exchange); heart + state from `spotify-now`; no Connect/OAuth flow (supply the refresh token yourself, see docs/DECK_MEDIA.md); tested against a fake Spotify API only, not verified live |
+| 4 | Control Deck | `media-modes` | Shuffle and repeat | done: shuffle and repeat (off/all/one) of the selected or pinned Windows media session (SMTC), disabled with a note when the player does not support them; tested with fixtures only, real players not verified |
+| 4 | Control Deck | `media-queue` | Spotify queue | done (basic): current track, up next (20) with covers fetched by the agent (the original loads them on the phone), play/pause/prev/next, tap a track to play it (restarts the queue from that track, like the Web API allows); fake API only, not verified live |
+| 4 | Control Deck | `media-remote` | Media remote | done: prev/play-pause/next on the selected or pinned player, optional source chips; live SMTC session list verified on Windows (control commands not verified against real players) |
+| 4 | Control Deck | `media-seek` | Playback position | done: position bar (tap to seek), +-10/30 s buttons, time labels; needs a player that allows seeking; seek not verified against a real player |
+| 4 | Control Deck | `media-sleep` | Music sleep timer | done: 1-360 min timer, -/+ buttons, last 30 s fade of the player's own application volume (Windows audio session found by executable name), then pause and volume restore, cancel; the timer lives in the agent (lost on agent restart); fade not verified against a real player |
+| 4 | Control Deck | `media-sources` | Media sources | done: lists every Windows media session, tap selects the player the other media widgets operate (selection kept in agent memory, reset on restart); the live session list was read from a real Windows PC |
 | 4 | Control Deck | `meeting-controls` | Meeting controls | todo |
 | 4 | Control Deck | `meeting-profile` | Meeting profiles | todo |
 | 4 | Control Deck | `meeting-status` | Meeting status | todo |
@@ -171,21 +171,21 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 4 | Control Deck | `osc-pad` | OSC pad | todo |
 | 4 | Control Deck | `panic-mute` | Emergency mute | todo |
 | 4 | Control Deck | `pc-listen` | Listen to PC audio | todo |
-| 4 | Control Deck | `phone-queue` | Phone queue | todo |
-| 4 | Control Deck | `playlists` | Playlists | todo |
-| 4 | Control Deck | `plex-playlists` | Plex playlists | todo |
-| 4 | Control Deck | `plex-queue` | Plex queue | todo |
+| 4 | Control Deck | `phone-queue` | Phone queue | missing: needs an Android media-session bridge (the phone app would have to read the music app's queue and send it to the agent); the widget exists and says so |
+| 4 | Control Deck | `playlists` | Playlists | done (basic): one-tap start of configured Spotify playlists/albums (`Name|link` lines, links, uris or ids), highlights the one playing; fake API only, not verified live |
+| 4 | Control Deck | `plex-playlists` | Plex playlists | done (basic): audio playlists of the Plex server (filter by id/title), starts one on a named or the first Plex player through the server's remote-control proxy; fake server only, real Plex/Plexamp not verified |
+| 4 | Control Deck | `plex-queue` | Plex queue | done (basic): now playing, progress and the play queue (needs the player to answer the timeline poll), tap a track to skip to it; no covers; fake server only, real Plexamp not verified |
 | 4 | Control Deck | `power-controls` | Power controls | todo |
 | 4 | Control Deck | `power-plans` | Power plans | todo |
 | 4 | Control Deck | `presentation` | Presentation remote | todo |
 | 4 | Control Deck | `project-launcher` | Project launcher | todo |
 | 4 | Control Deck | `push-to-talk` | Push to talk | todo |
-| 4 | Control Deck | `radio` | Internet radio | todo |
+| 4 | Control Deck | `radio` | Internet radio | done (basic): grid or sliding-card (arrows) view of configured stations, plays http(s) streams (mp3, aac/adts, ogg vorbis, flac via symphonia) through WASAPI on a chosen output device, volume option, status/error line; no ICY titles; the stream path was tested with local files and a refused connection only, no real station, no HLS |
 | 4 | Control Deck | `script-pad` | Script pad | todo |
 | 4 | Control Deck | `services` | Computer services | todo |
 | 4 | Control Deck | `snippets` | Text snippets | todo |
-| 4 | Control Deck | `soundboard` | Soundboard | todo |
-| 4 | Control Deck | `spotify-library` | Spotify library | todo |
+| 4 | Control Deck | `soundboard` | Soundboard | done (basic): buttons for the audio files of one folder (mp3, wav, ogg, flac, m4a/aac), plays through WASAPI on a chosen output device, tap the lit key to stop, one sound at a time; a real tone was played through the default device (verified), mp3/m4a decoding only unit-tested with generated WAV |
+| 4 | Control Deck | `spotify-library` | Spotify library | done (basic): playlists (30) with covers and liked songs, open one to see up to 50 tracks, tap a track to play it inside its playlist (liked songs play as a list from the track); no search, no paging past 50; fake API only, not verified live |
 | 4 | Control Deck | `system-keys` | Lock and displays | todo |
 | 4 | Control Deck | `task-runner` | Build and test | todo |
 | 4 | Control Deck | `window-layouts` | Window layouts | todo |
@@ -237,3 +237,14 @@ Shared edits outside the group: `HttpClient::post_form` in `crates/agent/src/pla
 - Wave 1 complete (time, weather-personal, system, media-input, layout+templates), wave 2 (web-public, web-accounts, computer-apps) and wave 3 (ai-code) merged on main. Post-merge fix: feed name clash `push` (web-public vs onair rules) -> onair now uses `rulepush`.
 - Everything beyond the earlier live checks is verified only against fixtures/stub servers; real accounts/devices (IMAP, Slack, OBS, Discord, Steam, printers, Home Assistant, GitHub, quotas) are not verified live.
 - Remaining: wave 4 (Control Deck, 65 widgets), wave 5 (platform), pending templates (see `pending_templates_are_listed` test).
+
+## Deck-media group notes (wave 4)
+
+Agent code: `crates/agent/src/providers/deck_media.rs` (+ `deck_media/`), catalogue `catalogue/deck-media.json`, setup guide `docs/DECK_MEDIA.md`. Feeds `dmedia`, `dmedia-sleep`, `spotify-queue|lib|now`, `plex-queue|playlists`, `soundboard`, `radio`; actions `dmedia.*`, `spotify.*`, `plex.*`, `sound.*`, `radio.*` (every handler re-checks the widget type and its current options: soundboard files must be plain names inside the configured folder, radio stations and Spotify playlists must be in the widget's lines, Spotify/Plex ids must come from the last feed, writes are throttled).
+- New dependency: `symphonia` 0.5 (pure Rust decoding; mp3, aac, isomp4, flac, vorbis, ogg, wav, pcm; no output stack). Audio output is WASAPI through the `windows` crate that was already used, no `cpal`.
+- Shared edits outside the group: `media_input::smtc` and `media_input::com` are `pub(crate)` and `smtc::describe(&Session)` was split out of `query()` (the deck reuses the SMTC reading); `web_accounts::net` and `testutil` are `pub(crate)` (address guard, base64, test servers); extra `windows` features in `crates/agent/Cargo.toml` (`Media`, `Foundation_Collections`, `Win32_UI_Shell_PropertiesSystem`, `Win32_Devices_FunctionDiscovery`).
+- Development hooks (agent env): `RUSTBOX_SPOTIFY_API`, `RUSTBOX_SPOTIFY_TOKEN_URL`, `RUSTBOX_DECK_SESSIONS=<json file>` (fake media sessions).
+- Verified: unit tests with fake Spotify/Plex servers (queue, covers, token refresh and rotation, validation of every action argument, throttling, error texts without tokens), generated WAV decoding, resampler, sleep-timer state machine with a fake backend, soundboard path safety; landscape and portrait `phone_desktop` screenshots against the real agent with stub servers; on this Windows PC: the real SMTC session list (a Telegram session was found), a 3 s tone through the default audio device (no error, finished), a refused radio connection, rejected escape/foreign-url actions.
+- **Not verified live**: real Spotify (refresh flow, queue/library/play on a device), real Plex or Plexamp (timeline poll, skipTo, playMedia parameters follow the public remote-control API from memory), real radio streams (redirects, AAC/ICY), per-app volume fade, seek/shuffle/repeat on real players, Linux/macOS (SMTC/audio report unsupported).
+- Missing: `phone-queue` (needs an Android bridge), Spotify OAuth sign-in (the token comes from a secret), ICY track titles, HLS radio, several simultaneous sounds.
+

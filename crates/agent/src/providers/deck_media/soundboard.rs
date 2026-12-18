@@ -129,7 +129,7 @@ impl Provider for Feed {
         "soundboard"
     }
     fn interval(&self, _: Option<&str>) -> Duration {
-        Duration::from_secs(3)
+        Duration::from_secs(1)
     }
     fn sample(&self, _: &ProviderCtx, p: Option<&str>) -> Result<Value> {
         self.0.feed(p)
@@ -155,7 +155,7 @@ impl ActionHandler for Actions {
 }
 
 pub fn register(reg: &mut Registry) {
-    let b = Arc::new(Board::new(Box::new(|s, dev, vol| Playback::start(s, dev, vol))));
+    let b = Arc::new(Board::new(Box::new(Playback::start)));
     reg.register_provider(Box::new(Feed(b.clone())));
     reg.register_action_handler(Box::new(Actions(b)));
 }

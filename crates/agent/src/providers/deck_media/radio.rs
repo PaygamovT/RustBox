@@ -113,7 +113,7 @@ impl ActionHandler for Actions {
 }
 
 pub fn register(reg: &mut Registry) {
-    let r = Arc::new(Radio::new(Box::new(|s, dev, vol| Playback::start(s, dev, vol))));
+    let r = Arc::new(Radio::new(Box::new(Playback::start)));
     reg.register_provider(Box::new(Feed(r.clone())));
     reg.register_action_handler(Box::new(Actions(r)));
 }

@@ -58,9 +58,8 @@ impl WidgetImpl for PlexQueue {
             cx.fonts.draw_aligned(note, r.x, y + 14.0, r.w, 12.0, Align::Left, Weight::Regular, cx.muted());
             return;
         }
-        let covers = serde_json::Value::Null;
         let mut hits = std::mem::take(&mut self.hits);
-        self.visible = draw_list(cx, Rect::new(r.x, y, r.w, r.bottom() - y), Rect::new(r.x, y - 14.0, r.w, 12.0), &mut self.scroll, &mut hits, false, queue.len(), |i| {
+        self.visible = draw_list(cx, Rect::new(r.x, y, r.w, r.bottom() - y), &mut self.scroll, &mut hits, false, queue.len(), |i| {
             let t = &queue[i];
             let row = Row {
                 title: str_of(t, "title").into(),
@@ -69,7 +68,6 @@ impl WidgetImpl for PlexQueue {
                 cover: None::<(&Value, &'static str, String)>,
                 current: t["current"] == true,
             };
-            let _ = &covers;
             (row, str_of(t, "id").to_string())
         });
         self.hits = hits;
@@ -127,7 +125,7 @@ impl WidgetImpl for PlexPlaylists {
             return message(cx, rect, "No audio playlists on the server", false);
         }
         let mut hits = std::mem::take(&mut self.hits);
-        self.visible = draw_list(cx, Rect::new(r.x, y, r.w, r.bottom() - y), Rect::new(r.x, r.y, r.w, 12.0), &mut self.scroll, &mut hits, false, list.len(), |i| {
+        self.visible = draw_list(cx, Rect::new(r.x, y, r.w, r.bottom() - y), &mut self.scroll, &mut hits, false, list.len(), |i| {
             let p = list[i];
             let row = Row {
                 title: str_of(p, "title").into(),

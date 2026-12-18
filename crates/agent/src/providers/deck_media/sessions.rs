@@ -66,7 +66,54 @@ pub fn resolve(list: &[Detail], pinned: &str, selected: &str) -> Option<usize> {
 }
 
 pub fn list() -> Result<Vec<Detail>> {
+    // development hook: `RUSTBOX_DECK_SESSIONS=<json file>` replaces the system sessions (screenshots, demos)
+    if let Ok(path) = std::env::var("RUSTBOX_DECK_SESSIONS") {
+        let text = std::fs::read_to_string(path)?;
+        return Ok(parse_fixture(&serde_json::from_str::<Value>(&text)?));
+    }
     imp::list()
+}
+
+fn parse_fixture(v: &Value) -> Vec<Detail> {
+    let leak = |s: &str| -> &'static str {
+        match s {
+            "playing" => "playing",
+            "paused" => "paused",
+            _ => "stopped",
+        }
+    };
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|s| Detail {
+                    id: s["id"].as_str().unwrap_or("").into(),
+                    media: Media {
+                        app: s["app"].as_str().unwrap_or("").into(),
+                        title: s["title"].as_str().unwrap_or("").into(),
+                        artist: s["artist"].as_str().unwrap_or("").into(),
+                        album: String::new(),
+                        status: leak(s["status"].as_str().unwrap_or("")),
+                        pos_ms: s["pos_ms"].as_i64(),
+                        dur_ms: s["dur_ms"].as_i64(),
+                        can_prev: s["can_prev"].as_bool().unwrap_or(false),
+                        can_next: s["can_next"].as_bool().unwrap_or(false),
+                        can_toggle: s["can_toggle"].as_bool().unwrap_or(false),
+                    },
+                    is_current: s["current"].as_bool().unwrap_or(false),
+                    can_seek: s["can_seek"].as_bool().unwrap_or(false),
+                    can_shuffle: s["can_shuffle"].as_bool().unwrap_or(false),
+                    can_repeat: s["can_repeat"].as_bool().unwrap_or(false),
+                    shuffle: s["shuffle"].as_bool(),
+                    repeat: match s["repeat"].as_str() {
+                        Some("track") => Some("track"),
+                        Some("list") => Some("list"),
+                        Some(_) => Some("none"),
+                        None => None,
+                    },
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub fn control(id: &str, op: &str) -> Result<()> {
@@ -259,6 +306,16 @@ pub(crate) mod tests {
         assert!(control("x", "explode").is_err());
         assert!(seek("x", -5).is_err());
         assert!(set_repeat("x", "forever").is_err());
+    }
+
+    #[test]
+    fn fixture_parses() {
+        let l = parse_fixture(&json!([{ "id": "a", "app": "A", "status": "playing", "dur_ms": 5, "can_seek": true, "repeat": "list", "current": true }]));
+        assert_eq!(l.len(), 1);
+        assert!(l[0].can_seek && l[0].is_current);
+        assert_eq!(l[0].repeat, Some("list"));
+        assert_eq!(l[0].media.status, "playing");
+        assert!(parse_fixture(&json!("junk")).is_empty());
     }
 
     #[test]

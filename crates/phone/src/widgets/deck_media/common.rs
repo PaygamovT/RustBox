@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::core::layout::Rect;
 use crate::ui::image::ImageFit;
-use crate::ui::shapes::{circle, color, rounded_rect, with_alpha};
+use crate::ui::shapes::{circle, color, rounded_rect};
 use crate::ui::text::{Align, Weight};
 use crate::widgets::{DrawCtx, SwipeDir, WidgetView};
 
@@ -176,19 +176,31 @@ impl Scroll {
     }
 }
 
-/// Rounded button with a text label; returns its rect.
+/// Opaque highlight colour: the accent mixed into the track colour (translucent rounded rects show
+/// their corner circles twice).
+pub fn tint(cx: &DrawCtx, amount: f32) -> Color {
+    color(crate::core::model::mix(cx.pal.card(), cx.pal.accent, amount))
+}
+
+/// Dimmed text / icon colour of disabled controls.
+pub fn dim(cx: &DrawCtx) -> Color {
+    color(crate::core::model::mix(cx.pal.card(), cx.pal.fg, 0.35))
+}
+
+/// Rounded button with a text label (shrunk to fit).
 pub fn button(cx: &DrawCtx, r: Rect, label: &str, on: bool, enabled: bool) {
     let fill = if on { cx.accent() } else { cx.track() };
-    rounded_rect(r, (r.h * 0.25).min(10.0), if enabled { fill } else { with_alpha(cx.pal.fg, 0.07) });
+    rounded_rect(r, (r.h * 0.25).min(10.0), if enabled { fill } else { color(crate::core::model::mix(cx.pal.card(), cx.pal.fg, 0.07)) });
     let col = if !enabled {
-        with_alpha(cx.pal.fg, 0.35)
+        dim(cx)
     } else if on {
         color([255, 255, 255])
     } else {
         cx.fg()
     };
     let size = (r.h * 0.38).clamp(10.0, 16.0);
-    cx.fonts.draw_aligned(label, r.x + 4.0, r.y + r.h / 2.0 + size * 0.35, r.w - 8.0, size, Align::Center, Weight::Bold, col);
+    let size = cx.fonts.fit_size(label, size, r.w - 8.0, Weight::Bold);
+    cx.fonts.draw_fit(label, r.x + r.w / 2.0, r.y + r.h / 2.0 + size * 0.35, size, r.w - 8.0, 0.5, Weight::Bold, col);
 }
 
 pub fn play_icon(cx: f32, cy: f32, s: f32, col: Color) {
@@ -214,8 +226,8 @@ pub fn skip_icon(cx: f32, cy: f32, s: f32, next: bool, col: Color) {
 
 /// Round transport button with an icon drawn by `icon`; returns the hit rect.
 pub fn round_icon(cx: f32, cy: f32, rad: f32, fill: Color, enabled: bool, icon: impl Fn(f32, f32, f32, Color), fg: Color) -> Rect {
-    circle(cx, cy, rad, if enabled { fill } else { with_alpha([128, 128, 128], 0.15) });
-    icon(cx, cy, rad * 0.9, if enabled { fg } else { with_alpha([128, 128, 128], 0.5) });
+    circle(cx, cy, rad, fill);
+    icon(cx, cy, rad * 0.9, if enabled { fg } else { Color::new(fg.r, fg.g, fg.b, 0.3) });
     Rect::new(cx - rad, cy - rad, rad * 2.0, rad * 2.0)
 }
 
@@ -299,7 +311,7 @@ pub fn row_height(covers: bool) -> f32 {
 }
 
 pub fn draw_row(cx: &mut DrawCtx, r: Rect, row: &Row) {
-    rounded_rect(r, 7.0, if row.current { with_alpha(cx.pal.accent, 0.2) } else { cx.track() });
+    rounded_rect(r, 7.0, if row.current { tint(cx, 0.3) } else { cx.track() });
     let mut x = r.x + 6.0;
     if let Some((covers, ns, key)) = &row.cover {
         let c = Rect::new(r.x + 4.0, r.y + 4.0, r.h - 8.0, r.h - 8.0);
@@ -320,12 +332,11 @@ pub fn draw_row(cx: &mut DrawCtx, r: Rect, row: &Row) {
     }
 }
 
-/// Draw `rows` (one entry per item, built by `make`) from `scroll.first`, record hits with `tag`
-/// and return how many fit. A "n-m of total" note goes into the top right corner of `r`.
+/// Draw rows (one per item, built by `make`) from `scroll.first`, record hits with their tag and
+/// return how many fit. When not everything fits, a "n-m of total" footer takes the last line.
 pub fn draw_list<'a, T: Clone>(
     cx: &mut DrawCtx,
     area: Rect,
-    note_at: Rect,
     scroll: &mut Scroll,
     hits: &mut Hits<T>,
     covers: bool,
@@ -333,7 +344,10 @@ pub fn draw_list<'a, T: Clone>(
     mut make: impl FnMut(usize) -> (Row<'a>, T),
 ) -> usize {
     let rh = row_height(covers);
-    let visible = ((area.h / (rh + 3.0)) as usize).max(1);
+    let fits = |h: f32| ((h + 3.0) / (rh + 3.0)) as usize;
+    let full = fits(area.h).max(1);
+    let footer = n > full;
+    let visible = if footer { fits(area.h - 14.0).max(1) } else { full };
     scroll.clamp(n, visible);
     for (slot, i) in (scroll.first..n).take(visible).enumerate() {
         let rr = Rect::new(area.x, area.y + slot as f32 * (rh + 3.0), area.w, rh);
@@ -341,9 +355,9 @@ pub fn draw_list<'a, T: Clone>(
         draw_row(cx, rr, &row);
         hits.add(rr, tag);
     }
-    if n > visible {
-        let note = format!("{}-{} of {n}", scroll.first + 1, (scroll.first + visible).min(n));
-        cx.fonts.draw_aligned(&note, note_at.x, note_at.y + 11.0, note_at.w, 11.0, Align::Right, Weight::Regular, cx.muted());
+    if footer {
+        let note = format!("{}-{} of {n}  (swipe up/down)", scroll.first + 1, (scroll.first + visible).min(n));
+        cx.fonts.draw_aligned(&note, area.x, area.bottom() - 2.0, area.w, 10.0, Align::Right, Weight::Regular, cx.muted());
     }
     visible
 }

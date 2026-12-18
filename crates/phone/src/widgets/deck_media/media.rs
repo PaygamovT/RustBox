@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use super::common::*;
 use crate::core::layout::Rect;
-use crate::ui::shapes::{circle, color, progress_bar, rounded_rect, with_alpha};
+use crate::ui::shapes::{circle, color, progress_bar, rounded_rect};
 use crate::ui::text::{Align, Weight};
 use crate::widgets::{Action, DrawCtx, SwipeDir, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 
@@ -35,13 +35,20 @@ fn session<'a>(w: &'a WidgetView) -> Result<(&'a Value, &'a Value), (String, boo
     }
 }
 
+/// App, title and artist centred in `r`; lines that do not fit the height are left out.
 fn now_playing(cx: &DrawCtx, r: Rect, s: &Value, big: bool) {
     let app = str_of(s, "app");
     let title = if str_of(s, "title").is_empty() { "Nothing playing" } else { str_of(s, "title") };
-    let (ts, ss) = if big { (20.0, 14.0) } else { (15.0, 12.0) };
-    cx.fonts.draw_aligned(&app.to_uppercase(), r.x, r.y + 11.0, r.w, 11.0, Align::Center, Weight::Regular, cx.muted());
-    cx.fonts.draw_aligned(title, r.x, r.y + 14.0 + ts + 2.0, r.w, ts, Align::Center, Weight::Bold, cx.fg());
-    cx.fonts.draw_aligned(str_of(s, "artist"), r.x, r.y + 14.0 + ts + ss + 6.0, r.w, ss, Align::Center, Weight::Regular, cx.muted());
+    let (ts, ss) = if big && r.h > 90.0 { (20.0, 14.0) } else { (15.0, 12.0) };
+    let title_y = r.y + 14.0 + ts + 2.0;
+    if r.h > 36.0 {
+        cx.fonts.draw_aligned(&app.to_uppercase(), r.x, r.y + 11.0, r.w, 11.0, Align::Center, Weight::Regular, cx.muted());
+    }
+    let ty = if r.h > 36.0 { title_y } else { r.y + r.h / 2.0 + ts * 0.35 };
+    cx.fonts.draw_aligned(title, r.x, ty, r.w, ts, Align::Center, Weight::Bold, cx.fg());
+    if r.h >= 14.0 + ts + ss + 8.0 {
+        cx.fonts.draw_aligned(str_of(s, "artist"), r.x, title_y + ss + 4.0, r.w, ss, Align::Center, Weight::Regular, cx.muted());
+    }
 }
 
 fn status_icon(s: &Value, cx: f32, cy: f32, size: f32, col: macroquad::prelude::Color) {
@@ -81,7 +88,7 @@ impl WidgetImpl for Sources {
         for (i, s) in list.iter().skip(self.scroll.first).take(self.visible).enumerate() {
             let rr = Rect::new(r.x, y0 + i as f32 * row_h, r.w, row_h - 4.0);
             let on = str_of(s, "id").eq_ignore_ascii_case(sel);
-            rounded_rect(rr, 7.0, if on { with_alpha(cx.pal.accent, 0.22) } else { cx.track() });
+            rounded_rect(rr, 7.0, if on { tint(cx, 0.3) } else { cx.track() });
             if on {
                 rounded_rect(Rect::new(rr.x, rr.y + 4.0, 3.0, rr.h - 8.0), 1.5, cx.accent());
             }
@@ -222,8 +229,13 @@ impl WidgetImpl for Seek {
         }
         let bh = (r.bottom() - (bar_y + 58.0)).clamp(24.0, 40.0);
         let by = r.bottom() - bh;
-        let skips = [(-30_000, "-30s"), (-10_000, "-10s"), (10_000, "+10s"), (30_000, "+30s")];
         let bw = (r.w - 3.0 * 6.0) / 4.0;
+        let short = bw < 58.0;
+        let skips = if short {
+            [(-30_000, "-30"), (-10_000, "-10"), (10_000, "+10"), (30_000, "+30")]
+        } else {
+            [(-30_000, "-30s"), (-10_000, "-10s"), (10_000, "+10s"), (30_000, "+30s")]
+        };
         for (i, (d, label)) in skips.iter().enumerate() {
             let rr = Rect::new(r.x + i as f32 * (bw + 6.0), by, bw, bh);
             button(cx, rr, label, false, can);
@@ -268,7 +280,8 @@ impl WidgetImpl for Modes {
             Err((m, e)) => return message(cx, rect, &m, e),
         };
         let r = cx.inner(rect);
-        let y = r.y + heading(cx, r, w, "SHUFFLE AND REPEAT", &s["app"].as_str().unwrap_or("").to_string());
+        let note = if r.w > 260.0 { str_of(s, "app") } else { "" };
+        let y = r.y + heading(cx, r, w, "SHUFFLE AND REPEAT", note);
         let (cs, cr) = (s["can_shuffle"] == true, s["can_repeat"] == true);
         let shuffle = s["shuffle"] == true;
         let repeat = str_of(s, "repeat");
@@ -282,7 +295,7 @@ impl WidgetImpl for Modes {
             (Rect::new(r.x, y + 4.0, wd, h), Rect::new(r.x + wd + 8.0, y + 4.0, wd, h))
         };
         button(cx, a, if shuffle { "Shuffle: on" } else { "Shuffle: off" }, shuffle && cs, cs);
-        button(cx, b, repeat_label(repeat), repeat != "none" && repeat != "" && cr, cr);
+        button(cx, b, repeat_label(repeat), repeat != "none" && !repeat.is_empty() && cr, cr);
         if cs {
             self.hits.add(a, "shuffle");
         }

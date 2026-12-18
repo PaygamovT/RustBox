@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::common::*;
 use crate::core::layout::Rect;
-use crate::ui::shapes::{rounded_rect, with_alpha};
+use crate::ui::shapes::rounded_rect;
 use crate::ui::text::{Align, Weight};
 use crate::widgets::{Action, DrawCtx, SwipeDir, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 
@@ -148,7 +148,7 @@ impl WidgetImpl for Radio {
             let name = &list[self.index];
             let card = Rect::new(r.x + 34.0, y + 2.0, r.w - 68.0, r.bottom() - y - 4.0);
             let on = name == playing && matches!(status, "playing" | "connecting");
-            rounded_rect(card, 12.0, if on { with_alpha(cx.pal.accent, 0.25) } else { cx.track() });
+            rounded_rect(card, 12.0, if on { tint(cx, 0.35) } else { cx.track() });
             cx.fonts.draw_fit(name, card.x + card.w / 2.0, card.y + card.h / 2.0, 22.0, card.w - 16.0, 0.5, Weight::Bold, cx.fg());
             let (t, err) = state_text(name);
             cx.fonts.draw_aligned(&t, card.x + 8.0, card.y + card.h / 2.0 + 22.0, card.w - 16.0, 12.0, Align::Center, Weight::Regular, if err { bad() } else { cx.muted() });
@@ -161,7 +161,7 @@ impl WidgetImpl for Radio {
             self.hits.add(card, if on { RHit::Stop } else { RHit::Play(name.clone()) });
             return;
         }
-        let cols = grid_cols(list.len(), r.w, 120.0);
+        let cols = grid_cols(list.len(), r.w, 100.0);
         let gap = 6.0;
         let bw = (r.w - gap * (cols as f32 - 1.0)) / cols as f32;
         let area_h = r.bottom() - y;
@@ -176,7 +176,7 @@ impl WidgetImpl for Radio {
             button(cx, rr, name, on, true);
             let (t, err) = state_text(name);
             if name == playing || err {
-                cx.fonts.draw_aligned(&t, rr.x + 4.0, rr.bottom() - 5.0, rr.w - 8.0, 10.0, Align::Center, Weight::Regular, if err { bad() } else { with_alpha(cx.pal.fg, 0.8) });
+                cx.fonts.draw_aligned(&t, rr.x + 4.0, rr.bottom() - 5.0, rr.w - 8.0, 10.0, Align::Center, Weight::Regular, if err { bad() } else { cx.fg() });
             }
             self.hits.add(rr, if on { RHit::Stop } else { RHit::Play(name.clone()) });
         }

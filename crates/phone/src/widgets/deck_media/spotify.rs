@@ -44,23 +44,26 @@ impl WidgetImpl for Favorites {
             return message(cx, rect, "Nothing is playing on Spotify", false);
         }
         self.saved = d["saved"].as_bool();
-        let s = ((r.bottom() - y) * 0.5).clamp(36.0, 90.0);
-        let hr = Rect::new(r.x + r.w / 2.0 - s / 2.0, r.bottom() - s - 14.0, s, s);
-        let col = match self.saved {
-            Some(true) => good(),
-            Some(false) => cx.fg(),
-            None => cx.muted(),
-        };
-        heart(hr.x + s / 2.0, hr.y + s / 2.0, s * 0.8, self.saved == Some(true), col);
+        let ty = y + 2.0;
+        cx.fonts.draw_aligned(str_of(t, "name"), r.x, ty + 15.0, r.w, 15.0, Align::Center, Weight::Bold, cx.fg());
+        cx.fonts.draw_aligned(str_of(t, "artist"), r.x, ty + 32.0, r.w, 12.0, Align::Center, Weight::Regular, cx.muted());
         let label = match self.saved {
             Some(true) => "In your library (tap to remove)",
             Some(false) => "Tap to save to your library",
             None => "This item cannot be saved",
         };
+        let label_h = 14.0;
+        let free_top = ty + 40.0;
+        let free_h = r.bottom() - label_h - free_top;
+        let s = free_h.min(r.w * 0.5).clamp(0.0, 90.0);
+        if s >= 14.0 {
+            let col = match self.saved {
+                Some(true) => good(),
+                _ => cx.track(),
+            };
+            heart(r.x + r.w / 2.0, free_top + free_h / 2.0, s, true, col);
+        }
         cx.fonts.draw_aligned(label, r.x, r.bottom() - 2.0, r.w, 11.0, Align::Center, Weight::Regular, cx.muted());
-        let ty = y + 4.0;
-        cx.fonts.draw_aligned(str_of(t, "name"), r.x, ty + 16.0, r.w, 16.0, Align::Center, Weight::Bold, cx.fg());
-        cx.fonts.draw_aligned(str_of(t, "artist"), r.x, ty + 34.0, r.w, 12.0, Align::Center, Weight::Regular, cx.muted());
         if self.saved.is_some() {
             self.heart = Some(Rect::new(rect.x, ty + 40.0, rect.w, rect.bottom() - ty - 40.0));
         }
@@ -143,9 +146,8 @@ impl WidgetImpl for Queue {
             return;
         }
         let area = Rect::new(r.x, y, r.w, r.bottom() - y);
-        let note = Rect::new(r.x, y - 14.0, r.w, 12.0);
         let mut hits = std::mem::take(&mut self.hits);
-        self.visible = draw_list(cx, area, note, &mut self.scroll, &mut hits, covers_on, queue.len(), |i| {
+        self.visible = draw_list(cx, area, &mut self.scroll, &mut hits, covers_on, queue.len(), |i| {
             let t = &queue[i];
             let dur = mmss(t["dur_ms"].as_i64().unwrap_or(0));
             let row = Row {
@@ -211,8 +213,7 @@ impl WidgetImpl for Library {
         if open.is_null() {
             let y = r.y + heading(cx, r, w, "SPOTIFY LIBRARY", "");
             let list = d["playlists"].as_array().cloned().unwrap_or_default();
-            let note = Rect::new(r.x, r.y, r.w, 12.0);
-            self.visible = draw_list(cx, Rect::new(r.x, y, r.w, r.bottom() - y), note, &mut self.scroll, &mut hits, covers_on, list.len(), |i| {
+            self.visible = draw_list(cx, Rect::new(r.x, y, r.w, r.bottom() - y), &mut self.scroll, &mut hits, covers_on, list.len(), |i| {
                 let p = &list[i];
                 let id = str_of(p, "id");
                 let total = format!("{} tracks", p["total"].as_i64().unwrap_or(0));
@@ -221,7 +222,7 @@ impl WidgetImpl for Library {
                     title: str_of(p, "name").into(),
                     sub: total,
                     right: String::new(),
-                    cover: (covers_on && id != "liked").then(|| (covers, "l", ck)),
+                    cover: (covers_on && id != "liked").then_some((covers, "l", ck)),
                     current: false,
                 };
                 (row, LHit::Open(id.to_string()))
@@ -235,8 +236,7 @@ impl WidgetImpl for Library {
             if tracks.is_empty() {
                 cx.fonts.draw_aligned("No playable tracks", r.x, y + 16.0, r.w, 12.0, Align::Left, Weight::Regular, cx.muted());
             }
-            let note = Rect::new(r.x, r.y + 2.0, r.w, 12.0);
-            self.visible = draw_list(cx, Rect::new(r.x, y, r.w, r.bottom() - y), note, &mut self.scroll, &mut hits, covers_on, tracks.len(), |i| {
+            self.visible = draw_list(cx, Rect::new(r.x, y, r.w, r.bottom() - y), &mut self.scroll, &mut hits, covers_on, tracks.len(), |i| {
                 let t = &tracks[i];
                 let dur = mmss(t["dur_ms"].as_i64().unwrap_or(0));
                 let row = Row {
@@ -299,7 +299,7 @@ impl WidgetImpl for Playlists {
             cx.fonts.draw_aligned(&line, r.x, y + 9.0, r.w, 11.0, Align::Left, Weight::Regular, bad());
             y += 14.0;
         }
-        let cols = grid_cols(lines.len(), r.w, 120.0);
+        let cols = grid_cols(lines.len(), r.w, 100.0);
         let gap = 6.0;
         let bw = (r.w - gap * (cols as f32 - 1.0)) / cols as f32;
         let bh = 44.0f32.min(((r.bottom() - y) / 2.0).max(30.0));

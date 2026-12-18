@@ -40,13 +40,13 @@ mod clip;
 #[path = "media_input/com.rs"]
 mod com;
 #[path = "media_input/exec.rs"]
-mod exec;
+pub(crate) mod exec;
 #[path = "media_input/fft.rs"]
 mod fft;
 #[path = "media_input/fg.rs"]
 mod fg;
 #[path = "media_input/keys.rs"]
-mod keys;
+pub(crate) mod keys;
 #[path = "media_input/lyrics.rs"]
 mod lyrics;
 #[path = "media_input/profile.rs"]

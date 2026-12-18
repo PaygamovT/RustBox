@@ -3,6 +3,7 @@
 pub mod image;
 mod pairscreen;
 pub mod shapes;
+pub mod style;
 pub mod text;
 
 use std::path::PathBuf;
@@ -39,6 +40,14 @@ pub struct AppOptions {
     pub demo: bool,
     /// With `demo`: one page showing clock, stat, demo-counter and an unsupported type.
     pub demo_counter: bool,
+    /// With `demo`: show exactly these built-in templates (by id) as pages.
+    pub demo_pages: Vec<String>,
+    /// Start with the "All pages" overview open (screenshots).
+    pub overview: bool,
+    /// Screenshots: jump to this page after the first frame (shows the page-name pill).
+    pub start_page: Option<usize>,
+    /// Screenshots: show this toast.
+    pub demo_toast: Option<String>,
     /// Save a PNG after this many seconds and exit.
     pub screenshot: Option<(PathBuf, f64)>,
     /// Initial window size (desktop only).
@@ -157,6 +166,11 @@ struct App {
     toasts: Toasts,
     /// Demo mode: local counter behind the fake `demo` feed.
     demo_n: i64,
+    /// "All pages" overview is open.
+    overview: bool,
+    /// Page shown last frame and when its name pill hides (`get_time()` seconds).
+    last_page: usize,
+    name_until: f64,
 }
 
 /// Per-frame geometry the tap handlers need.
@@ -172,7 +186,18 @@ struct FrameGeom {
 impl App {
     fn new(opts: AppOptions) -> Self {
         let handle = (!opts.demo).then(|| start_manager(&opts));
-        let config = if opts.demo_counter {
+        let config = if !opts.demo_pages.is_empty() {
+            let all = rustbox_protocol::builtin_templates();
+            Config {
+                pages: opts
+                    .demo_pages
+                    .iter()
+                    .filter_map(|id| all.iter().find(|t| t.id == *id))
+                    .map(|t| t.to_page(&t.id))
+                    .collect(),
+                ..Config::default()
+            }
+        } else if opts.demo_counter {
             demo_counter_config()
         } else if opts.demo {
             demo_config()
@@ -222,6 +247,9 @@ impl App {
             host: WidgetHost::new(WidgetRegistry::with_all()),
             toasts: Toasts::default(),
             demo_n: 0,
+            overview: opts.overview,
+            last_page: usize::MAX,
+            name_until: 0.0,
             opts,
         }
     }
@@ -288,10 +316,19 @@ impl App {
 
     fn frame(&mut self) {
         self.sync();
+        if self.last_page != usize::MAX {
+            if let Some(p) = self.opts.start_page.take() {
+                self.pager.goto(p);
+            }
+            if let Some(t) = self.opts.demo_toast.take() {
+                self.toasts.push(t, get_time());
+            }
+        }
         let (w, h) = (screen_width(), screen_height());
         let theme = &self.config.theme;
         let pal = Palette::from_theme(theme);
         clear_background(color(pal.bg));
+        style::backdrop(w, h, &pal);
         if self.show_pair_screen() {
             pairscreen::frame(self, w, h, pal);
         } else {
@@ -321,22 +358,6 @@ impl App {
             || crate::widgets::media_input::capture::active();
         let now_ms = (get_time() * 1000.0) as f32;
         let (mx, my) = mouse_position();
-        if modal {
-        } else if is_mouse_button_pressed(MouseButton::Left) {
-            self.gesture.on_down(mx, my, now_ms);
-        } else if is_mouse_button_down(MouseButton::Left) {
-            self.gesture.on_move(mx, my);
-            if let Some((x, y)) = self.gesture.poll_long_press(now_ms, &self.gcfg) {
-                self.press_widget(Press::Long, x, y, &geom);
-            }
-        }
-        // actions queued by dragging widgets (volume slider, trackpad)
-        for req in crate::widgets::media_input::capture::take_actions() {
-            self.dispatch(TapOutcome {
-                action: Some(req),
-                ..Default::default()
-            });
-        }
         let strip = layout_page(
             &self.config.pages.first().cloned().unwrap_or_default(),
             self.config.grid,
@@ -346,29 +367,67 @@ impl App {
             dots_h,
         )
         .dots;
-        if !modal && is_mouse_button_released(MouseButton::Left) {
-            match self.gesture.on_up(mx, my, now_ms, w, &self.gcfg) {
-                Some(GestureEvent::Swipe(s)) => {
-                    self.pager.apply_swipe(s);
+        if modal {
+        } else if is_mouse_button_pressed(MouseButton::Left) {
+            self.gesture.on_down(mx, my, now_ms);
+        } else if is_mouse_button_down(MouseButton::Left) {
+            self.gesture.on_move(mx, my);
+            if let Some((x, y)) = self.gesture.poll_long_press(now_ms, &self.gcfg) {
+                if self.overview || strip.contains(x, y) {
+                    // long press on the pager (or anywhere in the overview) toggles "All pages"
+                    self.overview = !self.overview && self.pager.count() > 1;
+                } else {
+                    self.press_widget(Press::Long, x, y, &geom);
                 }
-                Some(GestureEvent::Tap { x, y }) => self.on_tap(x, y, strip, &geom),
-                Some(GestureEvent::VSwipe { x, y, up }) => {
-                    let dir = if up { SwipeDir::Up } else { SwipeDir::Down };
-                    self.press_widget(Press::Swipe(dir), x, y, &geom);
-                }
-                _ => {}
             }
         }
-        if modal {
+        // actions queued by dragging widgets (volume slider, trackpad)
+        for req in crate::widgets::media_input::capture::take_actions() {
+            self.dispatch(TapOutcome {
+                action: Some(req),
+                ..Default::default()
+            });
+        }
+        if !modal && is_mouse_button_released(MouseButton::Left) {
+            let ev = self.gesture.on_up(mx, my, now_ms, w, &self.gcfg);
+            if self.overview {
+                if let Some(GestureEvent::Tap { x, y }) = ev {
+                    self.overview_tap(x, y, (w, h), insets, gap, dots_h);
+                }
+            } else {
+                match ev {
+                    Some(GestureEvent::Swipe(s)) => {
+                        self.pager.apply_swipe(s);
+                    }
+                    Some(GestureEvent::Tap { x, y }) => self.on_tap(x, y, strip, &geom),
+                    Some(GestureEvent::VSwipe { x, y, up }) => {
+                        let dir = if up { SwipeDir::Up } else { SwipeDir::Down };
+                        self.press_widget(Press::Swipe(dir), x, y, &geom);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if is_key_pressed(KeyCode::Escape) {
+            self.overview = false;
+        }
+        if modal || self.overview {
         } else if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::PageDown) {
             self.pager.step(1);
         }
-        if !modal && (is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::PageUp)) {
+        if !modal
+            && !self.overview
+            && (is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::PageUp))
+        {
             self.pager.step(-1);
         }
 
         // --- animate page position toward target (with live drag)
-        let drag = self.gesture.drag_offset(&self.gcfg);
+        let drag = if self.overview {
+            0.0
+        } else {
+            self.gesture.drag_offset(&self.gcfg)
+        };
         let target = self.pager.current() as f32 - drag / w.max(1.0);
         let k = (get_frame_time() * 14.0).min(1.0);
         self.page_pos += (target - self.page_pos) * k;
@@ -431,7 +490,12 @@ impl App {
         if self.snap.config.is_none() && !self.opts.demo {
             self.connecting_overlay(w, h, pal);
         }
-        self.footer(strip, pal);
+        if self.overview {
+            self.draw_overview(w, h, insets, gap, dots_h, pal);
+        } else {
+            self.footer(strip, pal);
+            self.draw_page_name(w, insets, pal);
+        }
         self.draw_banner(w, pal);
         self.draw_toasts(w, h, pal);
         // the full-screen text editor of widgets (note, checklist, ...) covers everything else
@@ -516,24 +580,181 @@ impl App {
 
     fn draw_toasts(&mut self, w: f32, h: f32, pal: Palette) {
         let now = get_time();
-        let live: Vec<String> = self
-            .toasts
-            .active(now)
-            .iter()
-            .map(|t| t.text.clone())
-            .collect();
-        for (i, text) in live.iter().rev().enumerate() {
-            let r = Rect::new(w * 0.1, h - 66.0 - i as f32 * 36.0, w * 0.8, 30.0);
-            rounded_rect(r, 10.0, shapes::with_alpha(pal.fg, 0.92));
-            self.fonts.draw_aligned(
-                text,
-                r.x + 10.0,
-                r.y + 20.0,
-                r.w - 20.0,
+        let n = self.toasts.active(now).len();
+        for i in 0..n {
+            let (text, until) = {
+                let t = &self.toasts.active(now)[n - 1 - i];
+                (t.text.clone(), t.until)
+            };
+            let a = style::fade(
+                crate::core::toast::TOAST_SECS - (until - now),
+                crate::core::toast::TOAST_SECS,
+            );
+            style::pill(
+                &self.fonts,
+                &pal,
+                &text,
+                w / 2.0,
+                h - 52.0 - i as f32 * 38.0,
+                w * 0.9,
                 14.0,
-                text::Align::Center,
+                pal.accent,
+                a,
+            );
+        }
+    }
+
+    /// Page-name pill at the top centre for a moment after the page changed.
+    fn draw_page_name(&mut self, w: f32, insets: Insets, pal: Palette) {
+        let cur = self.pager.current();
+        let now = get_time();
+        if self.last_page != cur {
+            if self.last_page != usize::MAX {
+                self.name_until = now + 1.6;
+            }
+            self.last_page = cur;
+        }
+        let left = self.name_until - now;
+        if left <= 0.0 || self.config.pages.len() < 2 {
+            return;
+        }
+        let Some(page) = self.config.pages.get(cur) else {
+            return;
+        };
+        let name = if page.title.is_empty() {
+            &page.id
+        } else {
+            &page.title
+        };
+        let a = style::fade(1.6 - left, 1.6);
+        style::pill(
+            &self.fonts,
+            &pal,
+            name,
+            w / 2.0,
+            insets.top + 20.0,
+            w * 0.7,
+            14.0,
+            pal.fg,
+            a,
+        );
+    }
+
+    /// Grid cells of the overview: `(cell rect, scale)` per page, thumbnails keep the screen aspect.
+    fn overview_cells(&self, w: f32, h: f32, insets: Insets) -> (Vec<Rect>, f32) {
+        let n = self.pager.count().max(1);
+        let area = Rect::new(
+            insets.left + 8.0,
+            insets.top + 40.0,
+            w - insets.left - insets.right - 16.0,
+            h - insets.top - insets.bottom - 48.0,
+        );
+        let g = 8.0;
+        let label_h = 14.0;
+        let mut best = (1usize, 0.0f32);
+        for cols in 1..=n.min(10) {
+            let rows = n.div_ceil(cols);
+            let cw = (area.w - g * (cols as f32 - 1.0)) / cols as f32;
+            let ch = (area.h - g * (rows as f32 - 1.0)) / rows as f32 - label_h;
+            let sc = (cw / w).min(ch / h);
+            if sc > best.1 {
+                best = (cols, sc);
+            }
+        }
+        let (cols, sc) = best;
+        let (tw, th) = (w * sc, h * sc + label_h);
+        let rows = n.div_ceil(cols);
+        let total_w = tw * cols as f32 + g * (cols as f32 - 1.0);
+        let total_h = th * rows as f32 + g * (rows as f32 - 1.0);
+        let x0 = area.x + (area.w - total_w) / 2.0;
+        let y0 = area.y + (area.h - total_h) / 2.0;
+        let cells = (0..n)
+            .map(|i| {
+                Rect::new(
+                    x0 + (i % cols) as f32 * (tw + g),
+                    y0 + (i / cols) as f32 * (th + g),
+                    tw,
+                    th,
+                )
+            })
+            .collect();
+        (cells, sc)
+    }
+
+    fn overview_tap(
+        &mut self,
+        x: f32,
+        y: f32,
+        size: (f32, f32),
+        insets: Insets,
+        _gap: f32,
+        _dots_h: f32,
+    ) {
+        let (cells, _) = self.overview_cells(size.0, size.1, insets);
+        if let Some(i) = cells.iter().position(|c| c.contains(x, y)) {
+            self.pager.goto(i);
+            self.page_pos = i as f32;
+            self.overview = false;
+        }
+    }
+
+    fn draw_overview(&self, w: f32, h: f32, insets: Insets, gap: f32, dots_h: f32, pal: Palette) {
+        draw_rectangle(0.0, 0.0, w, h, shapes::with_alpha(pal.bg, 0.97));
+        style::backdrop(w, h, &pal);
+        let hy = insets.top + 24.0;
+        self.fonts.draw(
+            "All pages",
+            insets.left + 12.0,
+            hy,
+            18.0,
+            Weight::Bold,
+            color(pal.fg),
+        );
+        let tx = insets.left + 12.0 + self.fonts.width("All pages", 18.0, Weight::Bold) + 12.0;
+        self.fonts.draw_fit(
+            "tap one to jump \u{b7} long-press to come back",
+            tx,
+            hy,
+            12.0,
+            (w - tx - insets.right - 8.0).max(20.0),
+            0.0,
+            Weight::Regular,
+            color(pal.muted()),
+        );
+        let (cells, sc) = self.overview_cells(w, h, insets);
+        let (r_card, _) = (4.0, 0);
+        for (i, (c, page)) in cells.iter().zip(&self.config.pages).enumerate() {
+            let thumb = Rect::new(c.x, c.y, c.w, c.h - 14.0);
+            let active = i == self.pager.current();
+            style::card(thumb, 5.0, &pal);
+            let layout = layout_page(page, self.config.grid, gap, (w, h), insets, dots_h);
+            let tint = shapes::with_alpha(pal.fg, 0.07);
+            for pw in &layout.widgets {
+                let r = Rect::new(
+                    thumb.x + pw.rect.x * sc,
+                    thumb.y + pw.rect.y * sc,
+                    pw.rect.w * sc,
+                    pw.rect.h * sc,
+                );
+                rounded_rect(r, r_card * sc.max(0.3), tint);
+            }
+            if active {
+                style::border(thumb, 5.0, 2.0, color(pal.accent));
+            }
+            let name = if page.title.is_empty() {
+                &page.id
+            } else {
+                &page.title
+            };
+            self.fonts.draw_fit(
+                name,
+                c.x + c.w / 2.0,
+                c.bottom() - 2.0,
+                11.0,
+                c.w,
+                0.5,
                 Weight::Regular,
-                color(pal.bg),
+                color(if active { pal.fg } else { pal.muted() }),
             );
         }
     }
@@ -555,10 +776,7 @@ impl App {
 
     fn footer(&self, strip: Rect, pal: Palette) {
         let dots = page_dots(self.pager.count(), self.pager.current(), strip);
-        for d in &dots {
-            let c = if d.active { pal.fg } else { pal.muted() };
-            draw_circle(d.cx, d.cy, d.radius, color(c));
-        }
+        style::pager_dots(&dots, &pal);
         let (label, col) = match (self.snap.conn, self.snap.streaming) {
             (ConnState::Usb, true) => ("USB", [0x4c, 0xd9, 0x7a]),
             (ConnState::Wifi, true) => ("Wi-Fi", [0x4c, 0xd9, 0x7a]),

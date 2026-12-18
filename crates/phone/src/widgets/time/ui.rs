@@ -158,8 +158,7 @@ pub fn chip(
 /// Widget title (muted, top-left); returns the baseline y and text size.
 pub fn title(cx: &DrawCtx, r: Rect, text: &str) -> (f32, f32) {
     let ts = small(r);
-    cx.fonts
-        .draw_fit(text, r.x, r.y + ts, ts, r.w, 0.0, Weight::Regular, cx.muted());
+    crate::ui::style::section_label(cx.fonts, &cx.pal, text, r.x, r.y + ts, ts, r.w, 0.0);
     (r.y + ts, ts)
 }
 

@@ -58,8 +58,7 @@ pub fn message(cx: &DrawCtx, rect: Rect, text: &str, is_error: bool) {
 /// Small bold title on the left and a muted note on the right; returns the height used.
 pub fn title_row(cx: &DrawCtx, r: Rect, title: &str, note: &str) -> f32 {
     let size = 12.0;
-    let tw = cx.fonts.width(title, size, Weight::Bold).min(r.w * 0.65);
-    cx.fonts.draw_aligned(title, r.x, r.y + size, tw + 1.0, size, Align::Left, Weight::Bold, cx.muted());
+    let tw = crate::ui::style::section_label(cx.fonts, &cx.pal, title, r.x, r.y + size, size, r.w*0.65, 0.0);
     if !note.is_empty() {
         let x = r.x + tw + 8.0;
         cx.fonts.draw_aligned(note, x, r.y + size, (r.right() - x).max(0.0), size, Align::Right, Weight::Regular, cx.muted());

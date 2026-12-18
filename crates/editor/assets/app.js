@@ -661,7 +661,7 @@ function renderThemePanel() {
   const panel = $('#theme-panel');
   const t = S.draft.theme;
   panel.replaceChildren(h('h2', { text: 'Theme' }));
-  for (const [key, label] of [['bg', 'Background'], ['fg', 'Text'], ['accent', 'Accent']]) {
+  for (const [key, label] of [['bg', 'Background'], ['fg', 'Text'], ['accent', 'Accent'], ['tint', 'Ambient tint']]) {
     const color = h('input', { type: 'color', value: HEX.test(t[key]) ? t[key] : '#000000', dataset: { theme: key } });
     const text = h('input', { type: 'text', value: t[key], maxLength: 7, 'aria-label': `${label} hex` });
     color.addEventListener('input', () => { t[key] = color.value; text.value = color.value; changed(); });
@@ -674,6 +674,9 @@ function renderThemePanel() {
     r.addEventListener('input', () => { t[key] = Number(r.value); out.textContent = `${t[key]}px`; changed(); });
     panel.append(field(label, r, out));
   }
+  const glass = h('input', { type: 'checkbox', checked: t.glass !== false, dataset: { theme: 'glass' } });
+  glass.addEventListener('change', () => { t.glass = glass.checked; changed(); });
+  panel.append(field('Glass cards', glass));
 }
 
 function renderGeneralPanel() {

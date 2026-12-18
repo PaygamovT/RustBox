@@ -164,3 +164,11 @@ textarea { resize: vertical; }
 .tpl-pending { color: var(--muted); font-style: italic; margin-top: 4px; }
 .tchip.pending { opacity: .55; text-decoration: line-through; }
 .stack-row select { max-width: 120px; } .stack-row .stack-opts { flex: 1; min-width: 0; } .stack-opts.bad { border-color: var(--bad); }
+
+/* glassy cards (theme.glass): soft gradient, thin border, faint tint */
+.pv-glass .pv-card {
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--pv-tint, #8b5cf6) 10%, color-mix(in srgb, var(--pv-fg) 9%, var(--pv-bg))),
+    color-mix(in srgb, var(--pv-tint, #8b5cf6) 7%, color-mix(in srgb, var(--pv-fg) 4%, var(--pv-bg))));
+  border-color: color-mix(in srgb, var(--pv-fg) 9%, transparent);
+}

@@ -208,6 +208,12 @@ enum Command {
     Claim(ClaimRequest),
     Forget,
     Action(ActionRequest),
+    /// `POST path` with a JSON body (answers to permission prompts); failures become toasts.
+    Post {
+        path: String,
+        body: Value,
+        label: String,
+    },
     PutData {
         page: String,
         widget: String,
@@ -250,6 +256,15 @@ impl Handle {
 
     /// `POST /api/action` in the background. Success is silent; a failure
     /// (transport, HTTP status or `ok:false`) shows up in [`Handle::take_toasts`].
+    /// `POST path` with a JSON body; `label` names the call in failure toasts.
+    pub fn post(&self, path: &str, body: Value, label: &str) {
+        let _ = self.tx.send(Command::Post {
+            path: path.to_string(),
+            body,
+            label: label.to_string(),
+        });
+    }
+
     pub fn action(&self, req: ActionRequest) {
         let _ = self.tx.send(Command::Action(req));
     }
@@ -789,6 +804,7 @@ impl Manager {
                 });
             }
             Some(Command::Action(req)) => self.spawn_action(req),
+            Some(Command::Post { path, body, label }) => self.spawn_post(path, body, label),
             Some(Command::PutData { page, widget, data }) => self.spawn_put(page, widget, data),
             Some(Command::FetchData { page, widget }) => self.spawn_fetch_data(page, widget),
             Some(Command::Claim(req)) => {
@@ -803,6 +819,20 @@ impl Manager {
                 self.load_creds();
             }
         }
+    }
+
+    fn spawn_post(&self, path: String, body: Value, label: String) {
+        let Some((ep, key)) = self.link.clone() else {
+            push_toast(&self.toasts, format!("{label}: not connected"));
+            return;
+        };
+        let (t, toasts) = (self.cfg.timings.clone(), self.toasts.clone());
+        tokio::spawn(async move {
+            let body = body.to_string();
+            if let Err(e) = ep.call(&t, "POST", &path, Some(&key), Some(&body)).await {
+                push_toast(&toasts, format!("{label}: {}", describe_error(&e)));
+            }
+        });
     }
 
     fn spawn_action(&self, req: ActionRequest) {

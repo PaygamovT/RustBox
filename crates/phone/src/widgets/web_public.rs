@@ -10,6 +10,7 @@ mod news;
 mod push;
 #[path = "web_public/sites.rs"]
 mod sites;
+pub use sites::html_lines;
 #[path = "web_public/util.rs"]
 mod util;
 

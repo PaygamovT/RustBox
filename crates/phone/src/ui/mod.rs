@@ -1,5 +1,6 @@
 //! macroquad shell shared by the Android activity and the desktop preview.
 
+pub mod attention;
 pub mod image;
 mod pairscreen;
 pub mod shapes;
@@ -48,12 +49,21 @@ pub struct AppOptions {
     pub start_page: Option<usize>,
     /// Screenshots: show this toast.
     pub demo_toast: Option<String>,
+    /// Screenshots (demo): a pending permission prompt.
+    pub demo_prompt: bool,
+    /// Screenshots (demo): the full-page text panel with sample HTML.
+    pub demo_panel: bool,
     /// Save a PNG after this many seconds and exit.
     pub screenshot: Option<(PathBuf, f64)>,
     /// Initial window size (desktop only).
     pub window_size: Option<(i32, i32)>,
     pub android: bool,
 }
+
+const DEMO_PANEL_HTML: &str = "<h1>RustBox 0.2</h1><p>A page snapshot: <b>scripts</b>, styles, images and forms are dropped, what is left is text.</p>\
+<h2>What is new</h2><ul><li>Permission prompts from Claude Code and friends</li><li>Plugins with approval</li><li>This text panel</li></ul>\
+<h3>Limits</h3><p>No JavaScript, no CSS, no pictures and links cannot be followed: the phone app has no web view.</p><table><tr><td>Feature</td><td>State</td></tr><tr><td>Hooks</td><td>works</td></tr></table>\
+<p>Drag to scroll, tap Close to leave.</p>";
 
 pub fn window_conf(opts: &AppOptions) -> Conf {
     let (w, h) = opts.window_size.unwrap_or((780, 360));
@@ -171,6 +181,8 @@ struct App {
     /// Page shown last frame and when its name pill hides (`get_time()` seconds).
     last_page: usize,
     name_until: f64,
+    /// Permission prompts, notification toasts and the text panel.
+    attn: attention::Attn,
 }
 
 /// Per-frame geometry the tap handlers need.
@@ -250,6 +262,7 @@ impl App {
             overview: opts.overview,
             last_page: usize::MAX,
             name_until: 0.0,
+            attn: attention::Attn::default(),
             opts,
         }
     }
@@ -265,6 +278,12 @@ impl App {
             self.snap.state = Some(st);
             let feed = demo_feed(self.demo_n, 1_760_000_000_000);
             self.snap.feeds.insert("demo".into(), feed);
+            if self.opts.demo_prompt {
+                self.snap.feeds.insert(
+                    attention::FEED.into(),
+                    attention::demo_feed(1_760_000_000_000),
+                );
+            }
             return;
         }
         let Some(h) = &self.handle else { return };
@@ -323,6 +342,9 @@ impl App {
             if let Some(t) = self.opts.demo_toast.take() {
                 self.toasts.push(t, get_time());
             }
+            if std::mem::take(&mut self.opts.demo_panel) {
+                self.attn.open_panel("Release notes", DEMO_PANEL_HTML);
+            }
         }
         let (w, h) = (screen_width(), screen_height());
         let theme = &self.config.theme;
@@ -355,7 +377,8 @@ impl App {
 
         // --- input (paused while a widget's text editor is open: it takes the touches)
         let modal = crate::widgets::weather_personal::textinput::is_open()
-            || crate::widgets::media_input::capture::active();
+            || crate::widgets::media_input::capture::active()
+            || self.attn.modal();
         let now_ms = (get_time() * 1000.0) as f32;
         let (mx, my) = mouse_position();
         let strip = layout_page(
@@ -498,6 +521,18 @@ impl App {
         }
         self.draw_banner(w, pal);
         self.draw_toasts(w, h, pal);
+        for t in self.attn.update(self.snap.feeds.get(attention::FEED)) {
+            self.toasts.push(t, time);
+        }
+        if let Some(a) = self.attn.frame(&self.fonts, pal, w, h) {
+            if let Some(h) = &self.handle {
+                h.post(
+                    &format!("/api/prompt/{}", a.id),
+                    serde_json::json!({ "decision": a.decision }),
+                    "prompt",
+                );
+            }
+        }
         // the full-screen text editor of widgets (note, checklist, ...) covers everything else
         if let Some((page, widget, data)) =
             crate::widgets::weather_personal::textinput::frame(&self.fonts, pal, w, h)
@@ -565,6 +600,12 @@ impl App {
         }
         for t in out.toasts {
             self.toasts.push(t, now);
+        }
+        if let Some((title, html)) = &out.panel {
+            self.attn.open_panel(title, html);
+        }
+        if out.prompts {
+            self.attn.show_prompts();
         }
         if let Some(req) = out.action {
             match &self.handle {

@@ -68,6 +68,11 @@ pub fn router_with(hub: Arc<Hub>, kind: Kind, extra: Option<Router>) -> Router {
         .route("/api/secrets", get(get_secrets).put(put_secrets))
         .route("/api/push/{key}", post(post_push))
         .route("/api/notify", post(post_notify))
+        .route("/api/notify/sources", get(notify_sources))
+        .route("/api/notify/mute", axum::routing::put(notify_mute))
+        .route("/api/hook/{tool}", post(post_hook))
+        .route("/api/prompt/{id}", post(post_prompt))
+        .merge(super::plugin_routes::routes())
         .route("/api/pair", get(pair_usb))
         .route("/api/pair/start", post(pair_start))
         .route("/api/pair/cancel", post(pair_cancel))
@@ -105,11 +110,17 @@ fn local_only(method: &Method, path: &str) -> bool {
     if !path.starts_with("/api/") {
         return true; // `/` (editor UI) and everything else outside the API
     }
+    if path.starts_with("/api/hook/") || path.starts_with("/api/plugins/") {
+        return true;
+    }
     matches!(
         (method, path),
         (&Method::PUT, "/api/config")
             | (_, "/api/feeds")
             | (_, "/api/secrets")
+            | (_, "/api/notify/sources")
+            | (_, "/api/notify/mute")
+            | (_, "/api/plugins")
             | (_, "/api/pair/start")
             | (_, "/api/pair/cancel")
             | (_, "/api/pair/status")
@@ -525,8 +536,16 @@ async fn post_notify(
         text.to_string(),
         field("level").to_string(),
     );
+    let source = if field("source").is_empty() {
+        "api".to_string()
+    } else {
+        field("source").to_string()
+    };
+    let att = crate::providers::hooks::attention_for(&dir);
     tokio::task::spawn_blocking(move || {
-        crate::providers::web_accounts::inbox::push(&dir, &title, &text, &level, now)
+        crate::providers::web_accounts::inbox::push(&dir, &title, &text, &level, now)?;
+        att.notify(&source, &title, &text, &level, now);
+        Ok::<_, anyhow::Error>(())
     })
     .await
     .map_err(|_| {
@@ -541,6 +560,178 @@ async fn post_notify(
             "the message is empty or cannot be stored",
         )
     })?;
+    h.feeds.poke(&["attention".to_string()]);
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Largest hook payload.
+const MAX_HOOK_BYTES: usize = 64 * 1024;
+
+/// `GET /api/notify/sources` (local): every notification source seen, with its mute state.
+async fn notify_sources(AxState(h): AxState<Arc<Hub>>) -> Json<serde_json::Value> {
+    let att = crate::providers::hooks::attention_for(&h.ctx.data_dir);
+    Json(json!({ "sources": att.sources() }))
+}
+
+/// `PUT /api/notify/mute` (local) `{sources: ["claude", ...]}`: the muted sources get no toast.
+async fn notify_mute(
+    AxState(h): AxState<Arc<Hub>>,
+    body: Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let v: serde_json::Value = serde_json::from_slice(&body)
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "invalid JSON body"))?;
+    let muted: std::collections::BTreeSet<String> = v["sources"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| s.as_str())
+                .map(|s| s.chars().take(30).collect())
+                .take(100)
+                .collect()
+        })
+        .unwrap_or_default();
+    let att = crate::providers::hooks::attention_for(&h.ctx.data_dir);
+    crate::providers::hooks::save_muted(&h.ctx.data_dir, &muted).map_err(|_| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "cannot save the mute list",
+        )
+    })?;
+    att.set_muted(muted);
+    Ok(Json(json!({ "sources": att.sources() })))
+}
+
+/// `POST /api/hook/<tool>?event=<name>&timeout=<secs>&on_timeout=deny|ask` (local listener,
+/// header `X-RustBox-Hook-Token`). Answers `{decision, stdout, stderr, exit}` for `rustbox-hook`.
+async fn post_hook(
+    AxState(h): AxState<Arc<Hub>>,
+    Path(tool): Path<String>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    use crate::providers::hooks::{self, adapt, Kind, Ticket};
+    let token = headers
+        .get("x-rustbox-hook-token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !hooks::token_ok(&h.ctx.data_dir, token) {
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "missing or invalid hook token",
+        ));
+    }
+    if !adapt::TOOLS.contains(&tool.as_str()) {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "unknown tool"));
+    }
+    if body.len() > MAX_HOOK_BYTES {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "hook payload larger than 64 KiB",
+        ));
+    }
+    let payload: serde_json::Value =
+        serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null);
+    let event_name = q.get("event").cloned().unwrap_or_default();
+    let ev = adapt::parse(
+        &tool,
+        Some(&event_name)
+            .filter(|e| !e.is_empty())
+            .map(|s| s.as_str()),
+        &payload,
+    );
+    let att = hooks::attention_for(&h.ctx.data_dir);
+    let now = h.clock.now_ms() as i64;
+    let out = |r: adapt::Reply, decision: &str| {
+        Json(
+            json!({ "decision": decision, "stdout": r.stdout, "stderr": r.stderr, "exit": r.exit }),
+        )
+    };
+    if ev.kind != Kind::Permission {
+        att.event(&tool, &ev, now);
+        h.feeds
+            .poke(&["attention".to_string(), "ai-sessions".to_string()]);
+        return Ok(out(adapt::Reply::none(), "none"));
+    }
+    let secs = q
+        .get("timeout")
+        .and_then(|t| t.parse::<u64>().ok())
+        .unwrap_or(120)
+        .clamp(5, 300);
+    let ask_on_timeout = q.get("on_timeout").is_some_and(|v| v == "ask");
+    let ttl = std::time::Duration::from_secs(secs);
+    let name = if event_name.is_empty() {
+        payload["hook_event_name"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
+    } else {
+        event_name
+    };
+    let ticket = att.begin_prompt(&tool, &ev, now, ttl);
+    h.feeds
+        .poke(&["attention".to_string(), "ai-sessions".to_string()]);
+    let (decision, why) = match ticket {
+        Ticket::Auto => (Some(hooks::Decision::Always), ""),
+        Ticket::Refused => (
+            Some(hooks::Decision::Deny),
+            "too many open prompts on the phone",
+        ),
+        Ticket::Pending(id) => {
+            let a = att.clone();
+            let d = tokio::task::spawn_blocking(move || a.wait(id, ttl))
+                .await
+                .ok()
+                .flatten();
+            h.feeds
+                .poke(&["attention".to_string(), "ai-sessions".to_string()]);
+            match d {
+                Some(d) => (Some(d), "Denied from the phone"),
+                None if ask_on_timeout => (None, ""),
+                None => (
+                    Some(hooks::Decision::Deny),
+                    "No answer from the phone in time",
+                ),
+            }
+        }
+    };
+    let label = match decision {
+        Some(hooks::Decision::Deny) => "deny",
+        Some(_) => "allow",
+        None => "ask",
+    };
+    Ok(out(adapt::reply(&tool, &name, decision, why), label))
+}
+
+/// `POST /api/prompt/<id>` `{decision: "allow"|"deny"|"always"}`: the phone answers a prompt.
+async fn post_prompt(
+    AxState(h): AxState<Arc<Hub>>,
+    Path(id): Path<u64>,
+    body: Bytes,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    use crate::providers::hooks::Decision;
+    let v: serde_json::Value = serde_json::from_slice(&body)
+        .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "invalid JSON body"))?;
+    let d = match v["decision"].as_str() {
+        Some("allow") => Decision::Allow,
+        Some("deny") => Decision::Deny,
+        Some("always") => Decision::Always,
+        _ => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "decision must be allow, deny or always",
+            ))
+        }
+    };
+    let att = crate::providers::hooks::attention_for(&h.ctx.data_dir);
+    if !att.decide(id, d) {
+        return Err(ApiError::new(
+            StatusCode::GONE,
+            "the request was already answered or expired",
+        ));
+    }
+    h.feeds
+        .poke(&["attention".to_string(), "ai-sessions".to_string()]);
     Ok(Json(json!({ "ok": true })))
 }
 

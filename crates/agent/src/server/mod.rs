@@ -3,6 +3,7 @@
 mod clock;
 mod hub;
 mod listen;
+mod plugin_routes;
 mod routes;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -174,6 +175,10 @@ pub async fn start(opts: AgentOptions, stats: Arc<dyn StatsSource>) -> Result<Ru
         .with_context(|| format!("bind USB listener on port {}", opts.usb_port))?;
     let (local_addr, usb_addr) = (local.local_addr()?, usb.local_addr()?);
 
+    // token + port for `rustbox-hook` (docs/HOOKS.md)
+    if let Err(e) = crate::providers::hooks::write_hook_info(&opts.data_dir, local_addr.port()) {
+        eprintln!("warning: cannot write hook.json: {e}");
+    }
     let registry = opts.registry.unwrap_or_else(|| {
         let mut r = crate::platform::Registry::new();
         crate::providers::register_all(&mut r);

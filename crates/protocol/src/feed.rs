@@ -139,13 +139,18 @@ pub fn stack_children(stack: &Widget) -> Vec<Widget> {
         .collect()
 }
 
-/// Union of the feeds of every widget on every page.
+/// Feeds that are always active, whatever the config: `attention` carries pending permission
+/// prompts and notices (the phone shows them over every page).
+pub const GLOBAL_FEEDS: &[&str] = &["attention"];
+
+/// Union of the feeds of every widget on every page, plus [`GLOBAL_FEEDS`].
 pub fn active_feed_ids(config: &Config) -> BTreeSet<String> {
     config
         .pages
         .iter()
         .flat_map(|p| &p.widgets)
         .flat_map(resolve_feed_ids)
+        .chain(GLOBAL_FEEDS.iter().map(|s| s.to_string()))
         .collect()
 }
 

@@ -16,6 +16,7 @@ pub use config::{Config, Grid, LanConfig, Page, Theme, Widget, MAX_GRID_COLS, MA
 pub use consts::*;
 pub use feed::{
     active_feed_ids, resolve_feed_ids, split_feed_id, stack_children, FeedEvent, FeedInfo,
+    GLOBAL_FEEDS,
 };
 pub use info::Info;
 pub use pair::{check_string, PairClaimRequest, PairClaimResponse, PairData, PairStart};

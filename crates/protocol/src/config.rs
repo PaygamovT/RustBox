@@ -39,6 +39,60 @@ pub struct Theme {
     pub glass: bool,
     /// Ambient tint colour mixed into the glass cards and the background.
     pub tint: String,
+    /// Language of the panel and the editor: `auto` or a code from [`crate::locale`].
+    pub lang: String,
+    /// Font of the panel: `system`, `jetbrains`, `sharetech` or `vt323`.
+    pub font: String,
+    /// Card look: `glass`, `flat` or `outline`. Empty = follow the older `glass` switch.
+    pub card_style: String,
+    /// Wallpaper revision (`""` = none). The image itself is served by the agent.
+    pub wallpaper: String,
+    /// How much the wallpaper is darkened, 0..=100.
+    pub wallpaper_dim: u32,
+}
+
+/// Fonts the panel can draw with.
+pub const FONTS: [&str; 4] = ["system", "jetbrains", "sharetech", "vt323"];
+/// Card looks.
+pub const CARD_STYLES: [&str; 3] = ["glass", "flat", "outline"];
+
+/// `#rrggbb`?
+pub fn is_hex_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+impl Theme {
+    /// Append every problem with the appearance fields (colours are not checked: the phone
+    /// falls back to the defaults for a bad colour).
+    pub fn validate(&self, errs: &mut Vec<String>) {
+        if !crate::locale::is_valid(&self.lang) {
+            errs.push(format!("theme.lang '{}' is not a known language", self.lang));
+        }
+        if !FONTS.contains(&self.font.as_str()) {
+            errs.push(format!("theme.font must be one of {}", FONTS.join(", ")));
+        }
+        if !self.card_style.is_empty() && !CARD_STYLES.contains(&self.card_style.as_str()) {
+            errs.push(format!(
+                "theme.card_style must be one of {}",
+                CARD_STYLES.join(", ")
+            ));
+        }
+        if self.wallpaper_dim > 100 {
+            errs.push("theme.wallpaper_dim must be 0..=100".into());
+        }
+        if self.wallpaper.len() > 64 || self.wallpaper.chars().any(|c| !c.is_ascii_alphanumeric()) {
+            errs.push("theme.wallpaper must be a short alphanumeric revision".into());
+        }
+    }
+
+    /// Effective card style (`glass`, `flat` or `outline`).
+    pub fn card_style(&self) -> &str {
+        match self.card_style.as_str() {
+            "glass" | "flat" | "outline" => &self.card_style,
+            _ if self.glass => "glass",
+            _ => "flat",
+        }
+    }
 }
 
 impl Default for Theme {
@@ -51,6 +105,11 @@ impl Default for Theme {
             gap: 6,
             glass: true,
             tint: "#8b5cf6".into(),
+            lang: crate::locale::AUTO_LANG.into(),
+            font: "system".into(),
+            card_style: String::new(),
+            wallpaper: String::new(),
+            wallpaper_dim: 45,
         }
     }
 }
@@ -94,6 +153,10 @@ pub struct Page {
     pub id: String,
     pub title: String,
     pub widgets: Vec<Widget>,
+    /// Accent colour for this page only (`#rrggbb`), empty = the theme's.
+    pub accent: String,
+    /// Ambient tint for this page only (`#rrggbb`), empty = the theme's.
+    pub tint: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -137,8 +200,14 @@ impl Config {
         if rows == 0 || rows > MAX_GRID_ROWS {
             errs.push(format!("grid.rows must be 1..={MAX_GRID_ROWS}, got {rows}"));
         }
+        self.theme.validate(&mut errs);
         let mut page_ids = HashSet::new();
         for page in &self.pages {
+            for (what, v) in [("accent", &page.accent), ("tint", &page.tint)] {
+                if !v.is_empty() && !is_hex_color(v) {
+                    errs.push(format!("page '{}' {what} must be #rrggbb", page.id));
+                }
+            }
             if page.id.is_empty() {
                 errs.push("page id must not be empty".into());
             } else if !page_ids.insert(page.id.as_str()) {
@@ -301,6 +370,7 @@ mod tests {
                 id: "p".into(),
                 title: "P".into(),
                 widgets,
+                ..Page::default()
             }],
             ..Config::default()
         }
@@ -493,6 +563,40 @@ mod tests {
         assert!(check_option(&l, &json!(["a", 1])).is_err());
         assert!(check_option(&l, &json!("a")).is_err());
         assert!(check_option(&mk(OptionKind::Unknown, None, None), &json!(1)).is_ok());
+    }
+
+    #[test]
+    fn appearance_fields_default_and_validate() {
+        let c = Config::default();
+        assert_eq!(c.theme.card_style(), "glass");
+        let mut flat = Theme {
+            glass: false,
+            ..Theme::default()
+        };
+        assert_eq!(flat.card_style(), "flat");
+        flat.card_style = "outline".into();
+        assert_eq!(flat.card_style(), "outline");
+        // an old config without the new fields still loads with safe defaults
+        let old: Config =
+            serde_json::from_str(r##"{"theme":{"bg":"#000000"},"pages":[{"id":"a"}]}"##).unwrap();
+        assert!(old.validate().is_ok());
+        assert_eq!(old.theme.font, "system");
+        assert_eq!(old.theme.wallpaper_dim, 45);
+        let mut bad = Config::default();
+        bad.theme.lang = "xx".into();
+        bad.theme.font = "comic".into();
+        bad.theme.card_style = "neon".into();
+        bad.theme.wallpaper_dim = 200;
+        bad.theme.wallpaper = "../x".into();
+        bad.pages[0].accent = "red".into();
+        let e = errs(&bad);
+        for needle in ["lang", "font", "card_style", "wallpaper_dim", "wallpaper must", "accent"] {
+            assert!(e.contains(needle), "{needle} in {e}");
+        }
+        let mut ok = Config::default();
+        ok.pages[0].tint = "#112233".into();
+        ok.theme.lang = "de".into();
+        assert!(ok.validate().is_ok());
     }
 
     #[test]

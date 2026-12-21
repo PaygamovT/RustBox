@@ -34,4 +34,5 @@ fn collect(dir_name: &str, static_name: &str, out_name: &str) {
 fn main() {
     collect("catalogue", "CATALOGUE_FILES", "catalogue_files.rs");
     collect("templates", "TEMPLATE_FILES", "template_files.rs");
+    collect("locales", "LOCALE_FILES", "locale_files.rs");
 }

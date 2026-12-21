@@ -6,13 +6,17 @@ pub mod config;
 pub mod consts;
 pub mod feed;
 pub mod info;
+pub mod locale;
 pub mod pair;
 pub mod platform;
 pub mod sse;
 pub mod state;
 pub mod template;
 
-pub use config::{Config, Grid, LanConfig, Page, Theme, Widget, MAX_GRID_COLS, MAX_GRID_ROWS};
+pub use config::{
+    is_hex_color, Config, Grid, LanConfig, Page, Theme, Widget, CARD_STYLES, FONTS, MAX_GRID_COLS,
+    MAX_GRID_ROWS,
+};
 pub use consts::*;
 pub use feed::{
     active_feed_ids, resolve_feed_ids, split_feed_id, stack_children, FeedEvent, FeedInfo,

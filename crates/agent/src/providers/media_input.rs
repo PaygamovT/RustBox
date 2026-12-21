@@ -55,6 +55,8 @@ mod profile;
 pub(crate) mod smtc;
 
 const SUPPORTED: bool = cfg!(windows);
+/// Media session and master volume also work on Linux (playerctl, wpctl/pactl) and macOS (osascript).
+const MEDIA_SUPPORTED: bool = cfg!(any(windows, unix));
 
 fn unsupported() -> Value {
     json!({ "supported": false })
@@ -98,7 +100,7 @@ impl Provider for MediaFeed {
         Duration::from_secs(1)
     }
     fn sample(&self, _: &ProviderCtx, _: Option<&str>) -> Result<Value> {
-        if !SUPPORTED {
+        if !MEDIA_SUPPORTED {
             return Ok(unsupported());
         }
         Ok(match smtc::current()? {
@@ -122,7 +124,7 @@ impl Provider for ArtFeed {
         Duration::from_secs(2)
     }
     fn sample(&self, _: &ProviderCtx, _: Option<&str>) -> Result<Value> {
-        if !SUPPORTED {
+        if !MEDIA_SUPPORTED {
             return Ok(unsupported());
         }
         let Some(m) = smtc::current()? else {
@@ -142,7 +144,7 @@ impl Provider for VolumeFeed {
         Duration::from_secs(1)
     }
     fn sample(&self, _: &ProviderCtx, _: Option<&str>) -> Result<Value> {
-        if !SUPPORTED {
+        if !MEDIA_SUPPORTED {
             return Ok(unsupported());
         }
         let v = audio::volume()?;
@@ -180,7 +182,7 @@ impl Provider for LyricsFeed {
         Duration::from_secs(2)
     }
     fn sample(&self, ctx: &ProviderCtx, param: Option<&str>) -> Result<Value> {
-        if !SUPPORTED {
+        if !MEDIA_SUPPORTED {
             return Ok(unsupported());
         }
         let lookup = param == Some("true");
@@ -359,7 +361,8 @@ impl ActionHandler for Actions {
     }
 
     fn handle(&self, _ctx: &ProviderCtx, w: &Widget, action: &str, args: &Value) -> Result<Value> {
-        if !SUPPORTED {
+        let media_only = action.starts_with("media.") || action.starts_with("volume.");
+        if !(SUPPORTED || MEDIA_SUPPORTED && media_only) {
             bail!("not supported on this operating system");
         }
         com::init();

@@ -258,6 +258,7 @@ impl Mock {
             config_rev: self.0.config.lock().unwrap().config_rev,
             usb_port: 8767,
             lan_port: 8766,
+            update: None,
         }
     }
 

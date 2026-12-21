@@ -35,7 +35,7 @@ mod games;
 #[path = "computer_apps/obs.rs"]
 pub(crate) mod obs;
 #[path = "computer_apps/onair.rs"]
-mod onair;
+pub(crate) mod onair;
 #[path = "computer_apps/rules.rs"]
 mod rules;
 #[path = "computer_apps/steam.rs"]

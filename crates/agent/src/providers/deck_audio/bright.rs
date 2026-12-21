@@ -174,10 +174,16 @@ mod imp {
 
     use super::*;
     pub fn list() -> Result<Vec<Monitor>> {
-        bail!("brightness is only supported on Windows")
+        if !cfg!(target_os = "linux") {
+            bail!("brightness is only supported on Windows and Linux");
+        }
+        Ok(crate::hostos::bright::list()?
+            .into_iter()
+            .map(|p| Monitor { name: format!("Panel {}", p.id), id: p.id, level: p.level })
+            .collect())
     }
-    pub fn set(_: &str, _: u8) -> Result<()> {
-        bail!("brightness is only supported on Windows")
+    pub fn set(id: &str, level: u8) -> Result<()> {
+        crate::hostos::bright::set(id, level)
     }
 }
 

@@ -16,6 +16,27 @@ pub struct Info {
     pub config_rev: u64,
     pub usb_port: u16,
     pub lan_port: u16,
+    /// Self-update check (absent when the agent has no release feed configured).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update: Option<UpdateInfo>,
+}
+
+/// Result of the agent's release-feed check. The agent never installs anything by itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdateInfo {
+    /// A newer version than the running one is published.
+    pub available: bool,
+    /// Newest version in the feed (empty until the first successful check).
+    pub latest: String,
+    /// Where to read about / download it.
+    pub url: String,
+    /// Release notes (shortened).
+    pub notes: String,
+    /// Unix ms of the last successful check (0 = never).
+    pub checked_at: u64,
+    /// Why the last check failed (empty when it worked).
+    pub error: String,
 }
 
 impl Default for Info {
@@ -28,6 +49,7 @@ impl Default for Info {
             config_rev: 0,
             usb_port: DEFAULT_USB_PORT,
             lan_port: DEFAULT_LAN_PORT,
+            update: None,
         }
     }
 }
@@ -46,9 +68,18 @@ mod tests {
             config_rev: 3,
             usb_port: 8767,
             lan_port: 8766,
+            update: Some(UpdateInfo {
+                available: true,
+                latest: "0.2.0".into(),
+                ..UpdateInfo::default()
+            }),
         };
         let s = serde_json::to_string(&i).unwrap();
         assert_eq!(serde_json::from_str::<Info>(&s).unwrap(), i);
+        // no feed configured: the key is absent, old clients see the old shape
+        assert!(!serde_json::to_string(&Info::default())
+            .unwrap()
+            .contains("update"));
         let d: Info = serde_json::from_str(r#"{"pc":"a","extra":1}"#).unwrap();
         assert_eq!(d.pc, "a");
         assert_eq!(d.usb_port, 8767);

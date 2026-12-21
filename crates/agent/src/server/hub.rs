@@ -149,6 +149,7 @@ impl Hub {
             config_rev: self.config.read().unwrap().config_rev,
             usb_port: self.usb_port,
             lan_port: self.lan_port.load(Ordering::SeqCst),
+            update: crate::update::status(),
         }
     }
 

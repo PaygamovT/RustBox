@@ -210,7 +210,9 @@ impl Deck {
     // ------------------------------------------------------------ actions
 
     fn handle(self: &Arc<Self>, ctx: &ProviderCtx, w: &Widget, action: &str, args: &Value) -> Result<Value> {
-        self.need_supported()?;
+        if action != "deck.power" || !crate::hostos::power::supported(crate::hostos::Os::current()) {
+            self.need_supported()?;
+        }
         let now = ctx.clock.now_ms();
         let confirm = args.get("confirm").and_then(Value::as_bool).unwrap_or(false);
         let index = args.get("index").and_then(Value::as_u64).map(|i| i as usize);
@@ -485,14 +487,16 @@ impl Deck {
             bail!("power actions are switched off in this widget's settings");
         }
         let op = args.get("op").and_then(Value::as_str).unwrap_or("");
-        let (flag, cmd): (&str, (&str, Vec<&str>)) = match op {
-            "sleep" => ("showSleep", ("rundll32.exe", vec!["powrprof.dll,SetSuspendState", "0,1,0"])),
-            "hibernate" => ("showHibernate", ("shutdown.exe", vec!["/h"])),
-            "restart" => ("showRestart", ("shutdown.exe", vec!["/r", "/t", "10"])),
-            "shutdown" => ("showShutdown", ("shutdown.exe", vec!["/s", "/t", "10"])),
-            "abort" => ("", ("shutdown.exe", vec!["/a"])),
+        let flag = match op {
+            "sleep" => "showSleep",
+            "hibernate" => "showHibernate",
+            "restart" => "showRestart",
+            "shutdown" => "showShutdown",
+            "abort" => "",
             other => bail!("unknown power operation '{other}'"),
         };
+        let cmd = crate::hostos::power::command(crate::hostos::Os::current(), op)
+            .ok_or_else(|| anyhow!("'{op}' is not available on this system"))?;
         if !flag.is_empty() && !opt_bool(w, flag, op != "hibernate") {
             bail!("'{op}' is not enabled for this widget");
         }
@@ -506,8 +510,7 @@ impl Deck {
             }
             *last = Some(now);
         }
-        let a: Vec<String> = cmd.1.iter().map(|s| s.to_string()).collect();
-        self.sys.run(cmd.0, &a, None, Duration::from_secs(10), 512)?;
+        self.sys.run(&cmd.program, &cmd.args, None, Duration::from_secs(10), 512)?;
         Ok(Value::Null)
     }
 

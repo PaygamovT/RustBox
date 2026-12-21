@@ -1,0 +1,10 @@
+[
+  { "type": "plugin", "name": "Plugin widget", "category": "Web & data", "icon": "🧩",
+    "desc": "A widget declared by an approved plugin (plugins/<id>/plugin.json): shows the JSON its feed returns.",
+    "w": 3, "h": 2, "min_w": 1, "min_h": 1,
+    "options": [
+      { "key": "plugin", "label": "Plugin id (folder name)", "kind": "string", "default": "", "help": "Approve the plugin first: editor > Plugins." },
+      { "key": "widget", "label": "Widget id (from plugin.json)", "kind": "string", "default": "" }
+    ],
+    "feeds": ["plugin:{plugin}|{widget}"], "actions": ["plugin.run"] }
+]

@@ -19,6 +19,8 @@ pub const APP_JS: &str = include_str!("../assets/app.js");
 pub const MODEL_JS: &str = include_str!("../assets/model.js");
 /// Embedded `render.js` (live-preview widget renderers).
 pub const RENDER_JS: &str = include_str!("../assets/render.js");
+/// Embedded plugin manager and notification mute list (`/plugins`).
+pub const PLUGINS_HTML: &str = include_str!("../assets/plugins.html");
 /// Embedded `style.css`.
 pub const STYLE_CSS: &str = include_str!("../assets/style.css");
 
@@ -68,6 +70,10 @@ pub fn router() -> Router {
         .route(
             "/",
             get(|| async { asset("text/html; charset=utf-8", INDEX_HTML) }),
+        )
+        .route(
+            "/plugins",
+            get(|| async { asset("text/html; charset=utf-8", PLUGINS_HTML) }),
         )
         .route(
             "/editor/app.js",

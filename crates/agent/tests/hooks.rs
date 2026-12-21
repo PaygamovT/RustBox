@@ -272,7 +272,7 @@ async fn the_attention_feed_is_always_active_and_plugins_need_approval() {
         .unwrap();
     let _ = feeds; // listing is demand driven; the contract is the always-on set:
     assert!(
-        rustbox_protocol::active_feed_ids(&rustbox_protocol::Config::default())
+        rustbox_protocol::served_feed_ids(&rustbox_protocol::Config::default())
             .contains("attention")
     );
     // plugin routes

@@ -85,7 +85,7 @@ impl WidgetImpl for Sessions {
             ((body.h / rh) as usize).min(list.len())
         };
         let mut head = format!("{work} working · {wait} waiting · {idle} idle");
-        let ask = pending(&data);
+        let ask = pending(data);
         if ask > 0 {
             head.push_str(&format!(" · {ask} ask{} you", if ask == 1 { "s" } else { "" }));
         }

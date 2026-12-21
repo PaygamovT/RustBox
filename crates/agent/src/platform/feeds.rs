@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rustbox_protocol::{active_feed_ids, split_feed_id, Config, FeedEvent, FeedInfo};
+use rustbox_protocol::{active_feed_ids, split_feed_id, Config, FeedEvent, FeedInfo, GLOBAL_FEEDS};
 use serde_json::Value;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -64,6 +64,8 @@ pub struct FeedHub {
     sink: EventSink,
     opts: FeedHubOptions,
     cancel: CancellationToken,
+    /// Also serve [`GLOBAL_FEEDS`] (set by the real agent, not by unit tests).
+    globals: AtomicBool,
     inner: Mutex<Inner>,
 }
 
@@ -91,14 +93,23 @@ impl FeedHub {
             sink,
             opts,
             cancel,
+            globals: AtomicBool::new(false),
             inner: Mutex::new(Inner::default()),
         })
+    }
+
+    /// Always serve the global feeds (`attention`) in addition to the widgets' feeds.
+    pub fn enable_globals(&self) {
+        self.globals.store(true, Ordering::SeqCst);
     }
 
     /// Recompute the active set from `config`: feeds that left stop (and are forgotten), feeds
     /// that entered start at once if there is demand.
     pub fn set_config(self: &Arc<Self>, config: &Config) {
-        let active = active_feed_ids(config);
+        let mut active = active_feed_ids(config);
+        if self.globals.load(Ordering::SeqCst) {
+            active.extend(GLOBAL_FEEDS.iter().map(|g| g.to_string()));
+        }
         let mut pending = Vec::new();
         {
             let mut g = self.inner.lock().unwrap();

@@ -143,15 +143,21 @@ pub fn stack_children(stack: &Widget) -> Vec<Widget> {
 /// prompts and notices (the phone shows them over every page).
 pub const GLOBAL_FEEDS: &[&str] = &["attention"];
 
-/// Union of the feeds of every widget on every page, plus [`GLOBAL_FEEDS`].
+/// Union of the feeds of every widget on every page.
 pub fn active_feed_ids(config: &Config) -> BTreeSet<String> {
     config
         .pages
         .iter()
         .flat_map(|p| &p.widgets)
         .flat_map(resolve_feed_ids)
-        .chain(GLOBAL_FEEDS.iter().map(|s| s.to_string()))
         .collect()
+}
+
+/// [`active_feed_ids`] plus [`GLOBAL_FEEDS`]: what the agent samples and the phone keeps.
+pub fn served_feed_ids(config: &Config) -> BTreeSet<String> {
+    let mut s = active_feed_ids(config);
+    s.extend(GLOBAL_FEEDS.iter().map(|g| g.to_string()));
+    s
 }
 
 /// Split a feed id into `(provider, param)` on the first `:`.

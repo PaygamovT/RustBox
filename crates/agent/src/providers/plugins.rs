@@ -192,7 +192,7 @@ fn validate(m: &Manifest, folder: &str) -> Result<()> {
         if f.command.is_empty() == f.http.is_empty() {
             bail!("feed '{}' needs exactly one of `command` and `http`", f.id);
         }
-        if !f.http.is_empty() && !(f.http.starts_with("http://") || f.http.starts_with("https://")) {
+        if !(f.http.is_empty() || f.http.starts_with("http://") || f.http.starts_with("https://")) {
             bail!("feed '{}': `http` must be an http(s) address", f.id);
         }
     }

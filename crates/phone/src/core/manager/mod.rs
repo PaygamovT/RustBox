@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rustbox_protocol::{
-    active_feed_ids, check_string, ActionRequest, ActionResponse, Config, FeedEvent, Info,
+    check_string, served_feed_ids, ActionRequest, ActionResponse, Config, FeedEvent, Info,
     PairClaimRequest, PairClaimResponse, PairData, SseEvent, SseParser, State, WidgetDataEvent,
     DEFAULT_PHONE_PORT, KEY_HEADER, SSE_STALL_SECS,
 };
@@ -177,7 +177,7 @@ pub fn merge_feed(feeds: &mut HashMap<String, FeedEvent>, ev: FeedEvent) -> bool
 /// Active feed ids of the current config that are not cached yet.
 pub fn missing_feeds(s: &Snapshot) -> Vec<String> {
     s.config.as_ref().map_or_else(Vec::new, |c| {
-        active_feed_ids(c)
+        served_feed_ids(c)
             .into_iter()
             .filter(|id| !s.feeds.contains_key(id))
             .collect()
@@ -619,7 +619,7 @@ impl Manager {
             let s = self.shared.lock().unwrap();
             s.config
                 .as_ref()
-                .map(|c| active_feed_ids(c).into_iter().collect())
+                .map(|c| served_feed_ids(c).into_iter().collect())
                 .unwrap_or_default()
         };
         for id in ids {
@@ -748,7 +748,7 @@ impl Manager {
             SseEvent::Hello(info) => s.info = Some(info),
             SseEvent::Stats(state) => s.state = Some(state),
             SseEvent::Config(cfg) => {
-                let active = active_feed_ids(&cfg);
+                let active = served_feed_ids(&cfg);
                 s.feeds.retain(|id, _| active.contains(id));
                 s.config = Some(cfg);
             }

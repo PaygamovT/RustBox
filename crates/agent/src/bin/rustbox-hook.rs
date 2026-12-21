@@ -185,7 +185,8 @@ fn main() {
     if let Some(o) = opt("--on-timeout") {
         q.push_str(&format!("&on_timeout={}", encode(&o)));
     }
-    match post(
+    // an agent that is not running / not reachable: stay out of the tool's way (print nothing)
+    if let Ok(body) = post(
         port,
         &token,
         &tool,
@@ -193,21 +194,18 @@ fn main() {
         &input,
         Duration::from_secs(timeout + 10),
     ) {
-        Ok(body) => {
-            let stdout = field_json_string(&body, "stdout");
-            let stderr = field_json_string(&body, "stderr");
-            let exit: i32 = field(&body, "exit")
-                .and_then(|e| e.parse().ok())
-                .unwrap_or(0);
-            if !stdout.is_empty() {
-                println!("{stdout}");
-            }
-            if !stderr.is_empty() {
-                eprintln!("{stderr}");
-            }
-            std::process::exit(exit);
+        let stdout = field_json_string(&body, "stdout");
+        let stderr = field_json_string(&body, "stderr");
+        let exit: i32 = field(&body, "exit")
+            .and_then(|e| e.parse().ok())
+            .unwrap_or(0);
+        if !stdout.is_empty() {
+            println!("{stdout}");
         }
-        Err(_) => {} // agent not running / not reachable: stay out of the tool's way
+        if !stderr.is_empty() {
+            eprintln!("{stderr}");
+        }
+        std::process::exit(exit);
     }
 }
 

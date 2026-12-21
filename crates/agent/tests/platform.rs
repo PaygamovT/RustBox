@@ -168,7 +168,9 @@ async fn new_sse_client_gets_cached_feeds_right_after_config() {
     let mut b = Sse::connect(h.local("/api/stream"), None).await;
     assert!(matches!(b.next().await, SseEvent::Hello(_)));
     assert!(matches!(b.next().await, SseEvent::Config(_)));
-    assert!(matches!(b.next().await, SseEvent::Feed(f) if f.id == "demo"));
+    // the always-on `attention` feed (hooks, group wave 5) may come first
+    b.until(|e| matches!(e, SseEvent::Feed(f) if f.id == "demo").then_some(()))
+        .await;
     h.agent.shutdown().await;
 }
 
@@ -224,7 +226,7 @@ async fn feed_polling_and_diagnostics() {
     // the clock tile of the default layout adds its quota status feed (group ai-code)
     let list: Vec<FeedInfo> = list
         .into_iter()
-        .filter(|f| f.provider != "quotas")
+        .filter(|f| f.provider != "quotas" && f.provider != "attention")
         .collect();
     assert_eq!(list.len(), 1);
     assert_eq!(

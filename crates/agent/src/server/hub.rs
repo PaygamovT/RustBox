@@ -106,6 +106,7 @@ impl Hub {
             i.feed_opts,
             cancel.child_token(),
         );
+        feeds.enable_globals();
         feeds.set_config(&i.config);
         ctx.widget_data.retain_config(&i.config);
         Arc::new(Hub {

@@ -139,6 +139,7 @@ impl Template {
                     options: t.options.clone(),
                 })
                 .collect(),
+            ..Page::default()
         }
     }
 }
@@ -175,12 +176,49 @@ pub enum OptionKind {
     Unknown,
 }
 
-/// Show an option only when another option equals a value.
+/// Show an option only when another option matches: it equals `eq`, or (when `includes_any` is not
+/// empty) it is one of those strings / a list that contains at least one of them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OptionWhen {
     pub key: String,
     pub eq: Value,
+    /// `includesAny` rule: matches when the other option (a string or a list of strings)
+    /// shares at least one entry with this list. Takes precedence over `eq`.
+    #[serde(alias = "includesAny", skip_serializing_if = "Vec::is_empty")]
+    pub includes_any: Vec<String>,
+}
+
+impl OptionWhen {
+    /// Does the current value of the controlling option satisfy the rule?
+    pub fn matches(&self, cur: &Value) -> bool {
+        if self.includes_any.is_empty() {
+            return *cur == self.eq;
+        }
+        let hit = |v: &Value| {
+            v.as_str()
+                .is_some_and(|s| self.includes_any.iter().any(|x| x == s))
+        };
+        match cur {
+            Value::Array(l) => l.iter().any(hit),
+            other => hit(other),
+        }
+    }
+
+    /// Visibility of an option inside `def` given the widget's `options` (defaults fill gaps).
+    pub fn visible(&self, def: &WidgetDef, options: &Map<String, Value>) -> bool {
+        let cur = options
+            .get(&self.key)
+            .or_else(|| {
+                def.options
+                    .iter()
+                    .find(|o| o.key == self.key)
+                    .map(|o| &o.default)
+            })
+            .cloned()
+            .unwrap_or(Value::Null);
+        self.matches(&cur)
+    }
 }
 
 /// One configurable option of a widget type.
@@ -757,6 +795,7 @@ mod tests {
             when: Some(OptionWhen {
                 key: "mode".into(),
                 eq: json!("custom"),
+                ..OptionWhen::default()
             }),
             ..OptionDef::default()
         };
@@ -772,6 +811,42 @@ mod tests {
         };
         let j = serde_json::to_string(&w).unwrap();
         assert_eq!(serde_json::from_str::<WidgetDef>(&j).unwrap(), w);
+    }
+
+    #[test]
+    fn includes_any_rule() {
+        let w: OptionWhen =
+            serde_json::from_str(r#"{"key":"metrics","includesAny":["cpu","gpu"]}"#).unwrap();
+        assert_eq!(w.includes_any, ["cpu", "gpu"]);
+        assert!(w.matches(&json!(["ram", "gpu"])));
+        assert!(w.matches(&json!("cpu")));
+        assert!(!w.matches(&json!(["ram"])));
+        assert!(!w.matches(&json!([])));
+        assert!(!w.matches(&Value::Null));
+        let eq = OptionWhen {
+            key: "k".into(),
+            eq: json!(true),
+            ..OptionWhen::default()
+        };
+        assert!(eq.matches(&json!(true)) && !eq.matches(&json!(false)));
+        // old catalogue files (no includesAny) still parse and an empty list is not serialized
+        let old: OptionWhen = serde_json::from_str(r#"{"key":"a","eq":"x"}"#).unwrap();
+        assert!(!serde_json::to_string(&old)
+            .unwrap()
+            .contains("includes_any"));
+        // visibility falls back to the controlling option's default
+        let def = WidgetDef {
+            options: vec![OptionDef {
+                key: "metrics".into(),
+                default: json!(["cpu"]),
+                ..OptionDef::default()
+            }],
+            ..WidgetDef::default()
+        };
+        assert!(w.visible(&def, &Map::new()));
+        let mut o = Map::new();
+        o.insert("metrics".into(), json!(["ram"]));
+        assert!(!w.visible(&def, &o));
     }
 
     #[test]

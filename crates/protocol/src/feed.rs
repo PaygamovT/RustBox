@@ -280,6 +280,7 @@ mod tests {
             id: "p2".into(),
             title: "P2".into(),
             widgets: vec![widget("demo-counter", json!({}))],
+            ..Page::default()
         };
         c.pages.push(p2.clone());
         p2.id = "p3".into();

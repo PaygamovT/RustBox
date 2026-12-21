@@ -22,6 +22,7 @@ async fn push_post_reaches_the_feed_and_is_validated() {
             options: json!({ "key": "ci-build" }).as_object().unwrap().clone(),
             ..Widget::default()
         }],
+        ..Page::default()
     }];
     let r = h
         .http

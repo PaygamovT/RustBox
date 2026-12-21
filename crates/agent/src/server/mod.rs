@@ -1,6 +1,7 @@
 //! The agent's HTTP server: three listeners (local, USB, LAN), SSE hub, pairing and persistence.
 
 mod clock;
+mod devices;
 mod hub;
 mod listen;
 mod plugin_routes;

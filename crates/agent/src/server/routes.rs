@@ -78,6 +78,7 @@ pub fn router_with(hub: Arc<Hub>, kind: Kind, extra: Option<Router>) -> Router {
         .route("/api/pair/cancel", post(pair_cancel))
         .route("/api/pair/status", get(pair_status))
         .route("/api/pair/claim", post(pair_claim))
+        .merge(super::devices::routes())
         .with_state(hub.clone());
     let api = match extra {
         Some(r) if kind == Kind::Local => api.fallback_service(r),
@@ -94,7 +95,7 @@ async fn placeholder() -> Html<&'static str> {
 pub struct ApiError(StatusCode, String);
 
 impl ApiError {
-    fn new(code: StatusCode, msg: impl Into<String>) -> Self {
+    pub(super) fn new(code: StatusCode, msg: impl Into<String>) -> Self {
         ApiError(code, msg.into())
     }
 }
@@ -112,6 +113,8 @@ fn local_only(method: &Method, path: &str) -> bool {
     }
     if path.starts_with("/api/hook/") || path.starts_with("/api/plugins/") {
         return true;
+    if path == "/api/phones" || path.starts_with("/api/phones/") {
+        return true; // the paired-phone list belongs to the PC's editor
     }
     matches!(
         (method, path),
@@ -121,6 +124,7 @@ fn local_only(method: &Method, path: &str) -> bool {
             | (_, "/api/notify/sources")
             | (_, "/api/notify/mute")
             | (_, "/api/plugins")
+            | (&Method::PUT | &Method::DELETE, "/api/wallpaper")
             | (_, "/api/pair/start")
             | (_, "/api/pair/cancel")
             | (_, "/api/pair/status")
@@ -158,7 +162,7 @@ async fn guard(AxState(g): AxState<Guard>, req: Request, next: Next) -> Response
         .get(KEY_HEADER)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    if key.is_empty() || !g.hub.store.verify_key(key) {
+    if key.is_empty() || !g.hub.store.verify_and_touch(key, g.hub.clock.now_ms()) {
         return ApiError::new(StatusCode::UNAUTHORIZED, "missing or invalid key").into_response();
     }
     next.run(req).await
@@ -183,8 +187,10 @@ async fn state(AxState(h): AxState<Arc<Hub>>, Query(q): Query<StateQuery>) -> Re
 
 async fn stream_events(
     AxState(h): AxState<Arc<Hub>>,
+    headers: HeaderMap,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let guard = h.attach_client();
+    let presence = super::devices::PresenceGuard::open(&h, &headers);
     let rx = h.subscribe();
     let mut initial = vec![SseEvent::Hello(h.info()), SseEvent::Config(h.config())];
     initial.extend(h.feeds.cached_active().into_iter().map(SseEvent::Feed));
@@ -193,7 +199,7 @@ async fn stream_events(
     }
     let live = BroadcastStream::new(rx).filter_map(|r| std::future::ready(r.ok()));
     let s = stream::iter(initial).chain(live).map(move |e| {
-        let _keep = &guard; // dropped with the stream: detaches the client
+        let _keep = (&guard, &presence); // dropped with the stream: detaches the client
         Ok(Event::default().event(e.name()).data(e.data_json()))
     });
     Sse::new(s).keep_alive(

@@ -15,6 +15,7 @@ use macroquad::window::Conf;
 use rustbox_protocol::{Config, PairData, Theme, DEFAULT_PHONE_PORT};
 
 use crate::core::demo::{demo_config, demo_counter_config, demo_feed, demo_state};
+use crate::core::i18n::{t, t_args};
 use crate::core::layout::{dot_hit, layout_page, page_dots, Insets, Orientation, Rect};
 use crate::core::manager::{self, ConnState, Handle, ManagerConfig, PairProgress, Snapshot};
 use crate::core::model::{ClockTime, Histories, Palette};
@@ -53,6 +54,11 @@ pub struct AppOptions {
     pub demo_prompt: bool,
     /// Screenshots (demo): the full-page text panel with sample HTML.
     pub demo_panel: bool,
+    /// Screenshots: language / font / card style used until the agent's theme arrives (demo mode:
+    /// for good).
+    pub lang: Option<String>,
+    pub font: Option<String>,
+    pub card_style: Option<String>,
     /// Save a PNG after this many seconds and exit.
     pub screenshot: Option<(PathBuf, f64)>,
     /// Initial window size (desktop only).
@@ -183,6 +189,12 @@ struct App {
     name_until: f64,
     /// Permission prompts, notification toasts and the text panel.
     attn: attention::Attn,
+    /// Font choice and language the fonts were loaded for.
+    font_key: (String, String),
+    /// Wallpaper texture and the revision it was decoded from.
+    wallpaper: Option<(String, Texture2D)>,
+    /// Page id last reported to the agent.
+    reported_page: String,
 }
 
 /// Per-frame geometry the tap handlers need.
@@ -216,6 +228,16 @@ impl App {
         } else {
             Config::default()
         };
+        let mut config = config;
+        if let Some(l) = &opts.lang {
+            config.theme.lang = l.clone();
+        }
+        if let Some(f) = &opts.font {
+            config.theme.font = f.clone();
+        }
+        if let Some(c) = &opts.card_style {
+            config.theme.card_style = c.clone();
+        }
         let pager = Pager::new(config.pages.len());
         let mut hist = Histories::default();
         if opts.demo {
@@ -242,6 +264,7 @@ impl App {
                     last_error: String::new(),
                     feeds: Default::default(),
                     widget_data: Default::default(),
+                    wallpaper: None,
                 }),
             handle,
             seen_rev: u64::MAX,
@@ -263,8 +286,64 @@ impl App {
             last_page: usize::MAX,
             name_until: 0.0,
             attn: attention::Attn::default(),
+            font_key: ("system".into(), "en".into()),
+            wallpaper: None,
+            reported_page: String::new(),
             opts,
         }
+    }
+
+    /// Apply `theme.lang` / `theme.font`: switch the language and reload fonts when they change.
+    fn sync_look(&mut self) {
+        let lang = rustbox_protocol::locale::normalize(&self.config.theme.lang).to_string();
+        crate::core::i18n::set_lang(&lang);
+        let key = (self.config.theme.font.clone(), lang);
+        if key != self.font_key {
+            self.fonts = Fonts::load_with(&key.0, &key.1);
+            self.font_key = key;
+        }
+        // wallpaper texture follows the downloaded bytes
+        let want = self.snap.wallpaper.as_ref().map(|w| w.rev.clone());
+        if want.as_deref() != self.wallpaper.as_ref().map(|(r, _)| r.as_str()) {
+            self.wallpaper = self.snap.wallpaper.as_ref().and_then(|w| {
+                let d = image::decode_image(&w.bytes).ok()?;
+                let tex = Texture2D::from_rgba8(d.width as u16, d.height as u16, &d.rgba);
+                tex.set_filter(FilterMode::Linear);
+                Some((w.rev.clone(), tex))
+            });
+        }
+    }
+
+    /// Palette of the page shown now (its own accent / tint, wallpaper flag).
+    fn palette(&self, page: Option<&rustbox_protocol::Page>) -> Palette {
+        let mut pal = match page {
+            Some(p) => Palette::for_page(&self.config.theme, p),
+            None => Palette::from_theme(&self.config.theme),
+        };
+        pal.wallpaper = self.wallpaper.is_some();
+        pal
+    }
+
+    /// Wallpaper cover-fitted to the screen, darkened by `theme.wallpaper_dim`.
+    fn draw_wallpaper(&self, w: f32, h: f32, pal: &Palette) {
+        let Some((_, tex)) = &self.wallpaper else {
+            return;
+        };
+        let (tw, th) = (tex.width(), tex.height());
+        let scale = (w / tw).max(h / th);
+        let (dw, dh) = (tw * scale, th * scale);
+        draw_texture_ex(
+            tex,
+            (w - dw) / 2.0,
+            (h - dh) / 2.0,
+            WHITE,
+            DrawTextureParams {
+                dest_size: Some(vec2(dw, dh)),
+                ..Default::default()
+            },
+        );
+        let dim = self.config.theme.wallpaper_dim.min(100) as f32 / 100.0;
+        draw_rectangle(0.0, 0.0, w, h, shapes::with_alpha(pal.bg, dim));
     }
 
     /// Pull fresh data from the connection manager (or the demo generator).
@@ -318,7 +397,7 @@ impl App {
             (&snap.pair, &self.snap.pair)
         {
             self.banner = Some((
-                format!("Paired with {pc} - check {check}"),
+                t_args("p.banner.paired", &[("pc", pc), ("check", check)]),
                 get_time() + 10.0,
             ));
             self.force_pair = false;
@@ -347,14 +426,17 @@ impl App {
             }
         }
         let (w, h) = (screen_width(), screen_height());
-        let theme = &self.config.theme;
-        let pal = Palette::from_theme(theme);
+        self.sync_look();
+        let theme = self.config.theme.clone();
+        let cur = self.config.pages.get(self.pager.current());
+        let pal = self.palette(cur);
         clear_background(color(pal.bg));
+        self.draw_wallpaper(w, h, &pal);
         style::backdrop(w, h, &pal);
         if self.show_pair_screen() {
             pairscreen::frame(self, w, h, pal);
         } else {
-            self.panel_frame(w, h, pal, theme.clone());
+            self.panel_frame(w, h, pal, theme);
         }
     }
 
@@ -366,6 +448,12 @@ impl App {
         let page_count = self.config.pages.len();
         self.pager.set_count(page_count);
         crate::widgets::layout::set_page_context(&self.config.pages, self.pager.current());
+        if let (Some(h), Some(p)) = (&self.handle, self.config.pages.get(self.pager.current())) {
+            if p.id != self.reported_page {
+                self.reported_page = p.id.clone();
+                h.report_page(&p.id);
+            }
+        }
         let geom = FrameGeom {
             size: (w, h),
             insets,
@@ -469,6 +557,7 @@ impl App {
                 continue;
             }
             let layout = layout_page(page, self.config.grid, gap, (w, h), insets, dots_h);
+            let pal = self.palette(Some(page));
             for pw in &layout.widgets {
                 let widget = &page.widgets[pw.index];
                 let view = WidgetView {
@@ -500,7 +589,7 @@ impl App {
         }
         if self.config.pages.is_empty() {
             fonts.draw_fit(
-                "No pages configured",
+                t("p.nopages"),
                 w / 2.0,
                 h / 2.0,
                 20.0,
@@ -744,16 +833,17 @@ impl App {
         style::backdrop(w, h, &pal);
         let hy = insets.top + 24.0;
         self.fonts.draw(
-            "All pages",
+            t("p.overview.title"),
             insets.left + 12.0,
             hy,
             18.0,
             Weight::Bold,
             color(pal.fg),
         );
-        let tx = insets.left + 12.0 + self.fonts.width("All pages", 18.0, Weight::Bold) + 12.0;
+        let tx =
+            insets.left + 12.0 + self.fonts.width(t("p.overview.title"), 18.0, Weight::Bold) + 12.0;
         self.fonts.draw_fit(
-            "tap one to jump \u{b7} long-press to come back",
+            t("p.overview.hint"),
             tx,
             hy,
             12.0,
@@ -819,12 +909,12 @@ impl App {
         let dots = page_dots(self.pager.count(), self.pager.current(), strip);
         style::pager_dots(&dots, &pal);
         let (label, col) = match (self.snap.conn, self.snap.streaming) {
-            (ConnState::Usb, true) => ("USB", [0x4c, 0xd9, 0x7a]),
-            (ConnState::Wifi, true) => ("Wi-Fi", [0x4c, 0xd9, 0x7a]),
-            (ConnState::Usb, false) => ("USB (polling)", [0xff, 0xb0, 0x3b]),
-            (ConnState::Wifi, false) => ("Wi-Fi (polling)", [0xff, 0xb0, 0x3b]),
-            (ConnState::Connecting, _) => ("Connecting", [0xff, 0xb0, 0x3b]),
-            (ConnState::Offline, _) => ("Offline", [0xff, 0x5c, 0x5c]),
+            (ConnState::Usb, true) => (t("p.conn.usb"), [0x4c, 0xd9, 0x7a]),
+            (ConnState::Wifi, true) => (t("p.conn.wifi"), [0x4c, 0xd9, 0x7a]),
+            (ConnState::Usb, false) => (t("p.conn.usb_poll"), [0xff, 0xb0, 0x3b]),
+            (ConnState::Wifi, false) => (t("p.conn.wifi_poll"), [0xff, 0xb0, 0x3b]),
+            (ConnState::Connecting, _) => (t("p.conn.connecting"), [0xff, 0xb0, 0x3b]),
+            (ConnState::Offline, _) => (t("p.conn.offline"), [0xff, 0x5c, 0x5c]),
         };
         let cy = strip.y + strip.h / 2.0;
         draw_circle(strip.x + 12.0, cy, 4.0, color(col));
@@ -856,8 +946,8 @@ impl App {
         let r = Rect::new(w * 0.2, h * 0.38, w * 0.6, h * 0.24);
         rounded_rect(r, 12.0, shapes::with_alpha(pal.bg, 0.92));
         let msg = match self.snap.conn {
-            ConnState::Offline => "Offline - waiting for the agent",
-            _ => "Connecting...",
+            ConnState::Offline => t("p.conn.offline_wait"),
+            _ => t("p.conn.connecting_wait"),
         };
         self.fonts.draw_fit(
             msg,
@@ -941,10 +1031,10 @@ impl Snapshot {
     /// Short human description of the link state (pairing screen footer).
     pub(crate) fn conn_label(&self) -> &'static str {
         match self.conn {
-            ConnState::Connecting => "connecting",
-            ConnState::Usb => "USB",
-            ConnState::Wifi => "Wi-Fi",
-            ConnState::Offline => "offline",
+            ConnState::Connecting => t("p.link.connecting"),
+            ConnState::Usb => t("p.link.usb"),
+            ConnState::Wifi => t("p.link.wifi"),
+            ConnState::Offline => t("p.link.offline"),
         }
     }
 }

@@ -16,7 +16,11 @@ Start: `cargo run -p rustbox-editor --bin editor_dev` then open <http://127.0.0.
    Typing a W that overlaps/leaves the grid is rejected with a toast and the old value restored.
 6. Options: select a Stat tile and change `metric`; select a Chart and toggle `metrics`; select a Clock and
    toggle the bool options. Preview updates immediately.
-7. Theme: change accent/background colours and radius/gap; preview and the Gauge arcs reflect them.
+7. Theme: Settings > Appearance: change accent/background colours and radius/gap; preview and the Gauge arcs reflect them.
+   Also: card style buttons, font select and the wallpaper chooser update the preview strip; the language select switches
+   the whole editor (try `ar`: the layout mirrors) and marks the draft as changed; page look (right column) gives one page
+   its own accent/tint. Settings > Phones lists the paired phones (rename on blur/Enter, revoke needs a second click);
+   Secrets lists/adds/deletes names; Import / export downloads, loads (validated, draft only) and resets the config.
 8. Pages: Add (template dialog incl. Blank), rename (double-click or pencil, Enter/Esc), duplicate, move up/down,
    delete (click twice; the last page cannot be deleted).
 9. Save: Save -> toast, `rev` increments, dirty marker clears. Revert discards edits.

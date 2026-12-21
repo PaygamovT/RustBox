@@ -9,7 +9,8 @@
       { "key": "netMinKBps", "label": "Minimum network chart scale (KB/s, 0 = automatic)", "kind": "number", "default": 0, "min": 0,
         "when": { "key": "metric", "eq": "net" } },
       { "key": "details", "label": "Show the model and more sensors", "kind": "bool", "default": false,
-        "help": "Applies to the CPU and GPU tiles." }
+        "help": "Applies to the CPU and GPU tiles.",
+        "when": { "key": "metric", "includesAny": ["cpu", "gpu"] } }
     ],
     "feeds": ["sys-x"], "actions": []
   },
@@ -31,7 +32,8 @@
       { "key": "metrics", "label": "Series", "kind": "multi", "default": ["cpu"],
         "values": ["cpu", "gpu", "ram", "swap", "vram", "gputemp", "hotspot", "gpupower", "cputemp", "cpupower", "down", "up", "ping", "disk", "net_down", "net_up"] },
       { "key": "netMinKBps", "label": "Minimum network chart scale (KB/s, 0 = automatic)", "kind": "number", "default": 0, "min": 0,
-        "help": "Used when a network series is selected." }
+        "help": "Used when a network series is selected.",
+        "when": { "key": "metrics", "includesAny": ["down", "up", "net_down", "net_up"] } }
     ],
     "feeds": ["sys-x"], "actions": []
   },

@@ -7,6 +7,7 @@ pub mod demo;
 pub mod format;
 pub mod history;
 pub mod http;
+pub mod i18n;
 pub mod layout;
 pub mod manager;
 pub mod model;

@@ -102,6 +102,8 @@ export function optionVisible(def, od, options) {
   if (!od.when) return true;
   const other = def.options.find((o) => o.key === od.when.key);
   const cur = options?.[od.when.key] ?? other?.default;
+  const any = od.when.includes_any ?? od.when.includesAny;
+  if (Array.isArray(any) && any.length) return (Array.isArray(cur) ? cur : [cur]).some((v) => any.includes(v));
   return JSON.stringify(cur) === JSON.stringify(od.when.eq);
 }
 
@@ -161,8 +163,11 @@ export function validate(cfg, defs = []) {
   const { cols, rows } = cfg.grid;
   if (!Number.isInteger(cols) || cols < 1 || cols > MAX_GRID) errs.push(`grid.cols must be 1..=${MAX_GRID}, got ${cols}`);
   if (!Number.isInteger(rows) || rows < 1 || rows > MAX_GRID) errs.push(`grid.rows must be 1..=${MAX_GRID}, got ${rows}`);
+  const hex = /^#[0-9a-fA-F]{6}$/;
+  if (cfg.theme?.wallpaper_dim > 100) errs.push('theme.wallpaper_dim must be 0..=100');
   const pageIds = new Set();
   for (const p of cfg.pages) {
+    for (const k of ['accent', 'tint']) if (p[k] && !hex.test(p[k])) errs.push(`page '${p.id}' ${k} must be #rrggbb`);
     if (!p.id) errs.push('page id must not be empty');
     else if (pageIds.has(p.id)) errs.push(`duplicate page id '${p.id}'`);
     pageIds.add(p.id);

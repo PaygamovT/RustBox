@@ -232,6 +232,7 @@ mod tests {
                 id: "home".into(),
                 title: "H".into(),
                 widgets: vec![w("w1")],
+                ..Page::default()
             }],
             ..Config::default()
         };

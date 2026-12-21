@@ -13,7 +13,8 @@ use rustbox_phone::ui::{self, AppOptions};
 fn usage() -> ! {
     eprintln!(
         "usage: phone_desktop [--agent host:port] [--key KEY] [--demo | --demo-counter] [--portrait]\n\
-         \x20                    [--size WxH] [--data-dir DIR] [--screenshot out.png] [--after-secs N]"
+         \x20                    [--size WxH] [--data-dir DIR] [--screenshot out.png] [--after-secs N]\n\
+         \x20                    [--lang CODE] [--font system|jetbrains|sharetech|vt323] [--card-style glass|flat|outline]"
     );
     std::process::exit(2)
 }
@@ -69,6 +70,9 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<AppOptions, String> 
                 opts.demo_panel = true;
             }
             "--toast" => opts.demo_toast = Some(value("--toast")?),
+            "--lang" => opts.lang = Some(value("--lang")?),
+            "--font" => opts.font = Some(value("--font")?),
+            "--card-style" => opts.card_style = Some(value("--card-style")?),
             "--portrait" => portrait = true,
             "-h" | "--help" => usage(),
             other => return Err(format!("unknown argument {other}")),

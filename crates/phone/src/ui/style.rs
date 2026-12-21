@@ -12,7 +12,7 @@ use macroquad::prelude::*;
 use super::shapes::{color, rounded_rect, with_alpha};
 use super::text::{Fonts, Weight};
 use crate::core::layout::{Dot, Rect};
-use crate::core::model::{mix, Palette, Rgb};
+use crate::core::model::{mix, CardStyle, Palette, Rgb};
 
 /// Metric accent colours of the section labels.
 pub const TEAL: Rgb = [0x2f, 0xd3, 0xb5];
@@ -95,13 +95,28 @@ pub fn border(r: Rect, radius: f32, thickness: f32, col: Color) {
 
 /// Card background: glassy gradient + thin border when the theme asks for it, else flat.
 pub fn card(r: Rect, radius: f32, pal: &Palette) {
-    if !pal.glass {
-        rounded_rect(r, radius, color(pal.card()));
-        return;
+    // with a wallpaper behind, cards let a little of it through
+    let alpha = if pal.wallpaper { 0.82 } else { 1.0 };
+    match pal.card_style {
+        CardStyle::Flat => {
+            let mut c = color(pal.card());
+            c.a = alpha;
+            rounded_rect(r, radius, c);
+        }
+        CardStyle::Outline => {
+            let mut fill = color(pal.bg);
+            fill.a = if pal.wallpaper { 0.28 } else { 0.0 };
+            if fill.a > 0.0 {
+                rounded_rect(r, radius, fill);
+            }
+            border(r, radius, 1.5, with_alpha(mix(pal.bg, pal.fg, 0.45), 1.0));
+        }
+        CardStyle::Glass => {
+            let (top, bot) = card_gradient(pal);
+            gradient_rounded(r, radius, top, bot, alpha);
+            border(r, radius, 1.0, with_alpha(pal.fg, 0.08));
+        }
     }
-    let (top, bot) = card_gradient(pal);
-    gradient_rounded(r, radius, top, bot, 1.0);
-    border(r, radius, 1.0, with_alpha(pal.fg, 0.08));
 }
 
 /// Top and bottom colour of a glass card.
@@ -114,7 +129,7 @@ pub fn card_gradient(pal: &Palette) -> (Rgb, Rgb) {
 
 /// Page background with a faint ambient tint in two corners.
 pub fn backdrop(w: f32, h: f32, pal: &Palette) {
-    if !pal.glass {
+    if !pal.glass || pal.wallpaper {
         return;
     }
     let tl = rgba(mix(pal.bg, pal.tint, 0.11), 1.0);

@@ -161,6 +161,8 @@ struct Inner {
     secrets: Mutex<BTreeMap<String, String>>,
     wdata: Mutex<HashMap<(String, String), (u64, Value)>>,
     extra_defs: Vec<WidgetDef>,
+    phones: Mutex<Vec<Value>>,
+    wallpaper: Mutex<Option<Vec<u8>>>,
 }
 
 /// Shared handle to the mock agent state.
@@ -195,6 +197,8 @@ impl Mock {
             secrets: Mutex::new(BTreeMap::new()),
             wdata: Mutex::new(HashMap::new()),
             extra_defs,
+            phones: Mutex::new(seed_phones()),
+            wallpaper: Mutex::new(None),
         }))
     }
 
@@ -490,6 +494,88 @@ async fn put_secret(AxState(m): AxState<Mock>, body: axum::body::Bytes) -> Respo
     .into_response()
 }
 
+/// Two fake phones so the editor's phone list can be developed without hardware.
+fn seed_phones() -> Vec<Value> {
+    let now = now_ms();
+    vec![
+        json!({"id": "a1b2c3d4e5f6", "name": "Flip 3", "via": "usb", "created": now - 86_400_000,
+               "last_seen": now - 2_000, "online": true, "page": "home"}),
+        json!({"id": "0f9e8d7c6b5a", "name": "Old Pixel", "via": "wifi", "created": now - 864_000_000,
+               "last_seen": now - 7_200_000, "online": false, "page": ""}),
+    ]
+}
+
+async fn list_phones(AxState(m): AxState<Mock>) -> Json<Value> {
+    Json(json!({ "phones": *m.0.phones.lock().unwrap(), "now": now_ms() }))
+}
+
+async fn rename_phone(
+    AxState(m): AxState<Mock>,
+    Path(id): Path<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    let name = serde_json::from_slice::<Value>(&body)
+        .ok()
+        .and_then(|v| {
+            v["name"]
+                .as_str()
+                .map(|s| s.trim().chars().take(40).collect::<String>())
+        })
+        .unwrap_or_default();
+    if name.is_empty() {
+        return err(StatusCode::BAD_REQUEST, "the name must not be empty");
+    }
+    let mut list = m.0.phones.lock().unwrap();
+    match list.iter_mut().find(|p| p["id"] == id) {
+        Some(p) => p["name"] = json!(name),
+        None => return err(StatusCode::NOT_FOUND, "no such phone"),
+    }
+    Json(json!({ "phones": *list })).into_response()
+}
+
+async fn revoke_phone(AxState(m): AxState<Mock>, Path(id): Path<String>) -> Response {
+    let mut list = m.0.phones.lock().unwrap();
+    let before = list.len();
+    list.retain(|p| p["id"] != id);
+    if list.len() == before {
+        return err(StatusCode::NOT_FOUND, "no such phone");
+    }
+    Json(json!({ "phones": *list })).into_response()
+}
+
+async fn get_wallpaper(AxState(m): AxState<Mock>) -> Response {
+    match m.0.wallpaper.lock().unwrap().clone() {
+        Some(b) => {
+            let ct = if b.starts_with(&[0x89, b'P']) {
+                "image/png"
+            } else {
+                "image/jpeg"
+            };
+            ([(axum::http::header::CONTENT_TYPE, ct)], b).into_response()
+        }
+        None => err(StatusCode::NOT_FOUND, "no wallpaper"),
+    }
+}
+
+async fn put_wallpaper(AxState(m): AxState<Mock>, body: axum::body::Bytes) -> Response {
+    let ok = body.starts_with(&[0xff, 0xd8]) || body.starts_with(&[0x89, b'P', b'N', b'G']);
+    if !ok {
+        return err(StatusCode::BAD_REQUEST, "not a PNG or JPEG image");
+    }
+    let rev: String = body
+        .iter()
+        .take(4096)
+        .fold(7u64, |a, b| a.wrapping_mul(31).wrapping_add(u64::from(*b)))
+        .to_string();
+    *m.0.wallpaper.lock().unwrap() = Some(body.to_vec());
+    Json(json!({ "rev": rev, "bytes": body.len() })).into_response()
+}
+
+async fn delete_wallpaper(AxState(m): AxState<Mock>) -> Json<Value> {
+    *m.0.wallpaper.lock().unwrap() = None;
+    Json(json!({ "ok": true }))
+}
+
 async fn get_latency() -> Json<Value> {
     Json(json!({ "t": now_ms() }))
 }
@@ -646,6 +732,18 @@ pub fn api_router(mock: Mock) -> Router {
         )
         .route("/api/secrets", get(get_secrets).put(put_secret))
         .route("/api/latency", get(get_latency))
+        .route("/api/phones", get(list_phones))
+        .route(
+            "/api/phones/{id}",
+            axum::routing::put(rename_phone).delete(revoke_phone),
+        )
+        .route(
+            "/api/wallpaper",
+            get(get_wallpaper)
+                .put(put_wallpaper)
+                .delete(delete_wallpaper)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
         .route("/api/stream", get(stream_handler))
         .route("/api/pair/start", post(pair_start))
         .route("/api/pair/cancel", post(pair_cancel))

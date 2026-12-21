@@ -149,6 +149,15 @@ pub struct Snapshot {
     pub feeds: HashMap<String, FeedEvent>,
     /// User data of widgets, keyed by `(page id, widget id)`.
     pub widget_data: HashMap<(String, String), WidgetData>,
+    /// The wallpaper image the theme asks for (JPEG bytes), once downloaded.
+    pub wallpaper: Option<Wallpaper>,
+}
+
+/// A downloaded wallpaper and the revision it was fetched for (`theme.wallpaper`).
+#[derive(Debug, Clone)]
+pub struct Wallpaper {
+    pub rev: String,
+    pub bytes: Arc<Vec<u8>>,
 }
 
 /// Content of one widget's user-data document (`docs/PROTOCOL.md` section 10).
@@ -200,6 +209,7 @@ impl Snapshot {
             last_error: String::new(),
             feeds: HashMap::new(),
             widget_data: HashMap::new(),
+            wallpaper: None,
         }
     }
 }
@@ -223,6 +233,8 @@ enum Command {
         page: String,
         widget: String,
     },
+    /// The page the panel shows changed.
+    Report(String),
 }
 
 type Toasts = Arc<Mutex<VecDeque<String>>>;
@@ -287,6 +299,11 @@ impl Handle {
         });
     }
 
+    /// Tell the agent which page the panel shows now (editor "current page" per phone).
+    pub fn report_page(&self, page: &str) {
+        let _ = self.tx.send(Command::Report(page.into()));
+    }
+
     /// Drain pending toast messages (failed actions and data writes).
     pub fn take_toasts(&self) -> Vec<String> {
         self.toasts.lock().unwrap().drain(..).collect()
@@ -331,6 +348,7 @@ fn build(
         cfg,
         alive: true,
         link: None,
+        last_page: String::new(),
         toasts: toasts.clone(),
     };
     (Handle { shared, tx, toasts }, mgr.run())
@@ -453,6 +471,8 @@ struct Manager {
     alive: bool,
     /// Endpoint + key that last worked; actions and data writes go there.
     link: Option<(Endpoint, String)>,
+    /// Last page reported by the UI (re-sent after every reconnect).
+    last_page: String,
     toasts: Toasts,
 }
 
@@ -704,6 +724,7 @@ impl Manager {
         backoff.reset();
         self.link = Some((ep.clone(), key.to_string()));
         self.set_conn(ep.kind(), true);
+        self.spawn_report();
         let mut parser = SseParser::new();
         let mut tail: Vec<u8> = Vec::new();
         while self.alive {
@@ -729,6 +750,7 @@ impl Manager {
                             self.apply(ev);
                             if is_config {
                                 self.spawn_fetch_missing(ep.clone(), key.to_string());
+                                self.spawn_wallpaper(ep.clone(), key.to_string());
                             }
                         }
                     }
@@ -807,6 +829,12 @@ impl Manager {
             Some(Command::Post { path, body, label }) => self.spawn_post(path, body, label),
             Some(Command::PutData { page, widget, data }) => self.spawn_put(page, widget, data),
             Some(Command::FetchData { page, widget }) => self.spawn_fetch_data(page, widget),
+            Some(Command::Report(page)) => {
+                if page != self.last_page {
+                    self.last_page = page;
+                    self.spawn_report();
+                }
+            }
             Some(Command::Claim(req)) => {
                 self.update(|s| s.pair = PairProgress::Working);
                 let result = self.claim(&req).await;
@@ -854,6 +882,62 @@ impl Manager {
                     Err(_) => fail("bad response".into()),
                 },
                 Err(e) => fail(describe_error(&e)),
+            }
+        });
+    }
+
+    /// `POST /api/phone/report`: device name and current page (best effort, silent on failure).
+    fn spawn_report(&self) {
+        let Some((ep, key)) = self.link.clone() else {
+            return;
+        };
+        let body = serde_json::json!({
+            "name": self.cfg.device_name,
+            "page": self.last_page,
+        })
+        .to_string();
+        let t = self.cfg.timings.clone();
+        tokio::spawn(async move {
+            let _ = ep
+                .call(&t, "POST", "/api/phone/report", Some(&key), Some(&body))
+                .await;
+        });
+    }
+
+    /// Download the wallpaper when `theme.wallpaper` names a revision we do not hold (and drop
+    /// it when the theme has none).
+    fn spawn_wallpaper(&self, ep: Endpoint, key: String) {
+        let (t, shared) = (self.cfg.timings.clone(), self.shared.clone());
+        tokio::spawn(async move {
+            let want = {
+                let s = shared.lock().unwrap();
+                s.config
+                    .as_ref()
+                    .map(|c| c.theme.wallpaper.clone())
+                    .unwrap_or_default()
+            };
+            let have = shared
+                .lock()
+                .unwrap()
+                .wallpaper
+                .as_ref()
+                .map(|w| w.rev.clone());
+            if want.is_empty() {
+                if have.is_some() {
+                    update_shared(&shared, |s| s.wallpaper = None);
+                }
+                return;
+            }
+            if have.as_deref() == Some(want.as_str()) {
+                return;
+            }
+            if let Ok(bytes) = ep.get(&t, "/api/wallpaper", Some(&key)).await {
+                update_shared(&shared, |s| {
+                    s.wallpaper = Some(Wallpaper {
+                        rev: want,
+                        bytes: Arc::new(bytes),
+                    })
+                });
             }
         });
     }

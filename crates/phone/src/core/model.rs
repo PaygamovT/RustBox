@@ -475,6 +475,17 @@ pub struct Palette {
     /// Ambient tint of glass cards / background.
     pub tint: Rgb,
     pub glass: bool,
+    pub card_style: CardStyle,
+    /// A wallpaper is drawn behind the cards (they get a little transparent).
+    pub wallpaper: bool,
+}
+
+/// Look of the cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardStyle {
+    Glass,
+    Flat,
+    Outline,
 }
 
 impl Palette {
@@ -490,8 +501,26 @@ impl Palette {
             fg: pick(&t.fg, &d.fg),
             accent: pick(&t.accent, &d.accent),
             tint: pick(&t.tint, &d.tint),
-            glass: t.glass,
+            glass: t.card_style() == "glass",
+            card_style: match t.card_style() {
+                "glass" => CardStyle::Glass,
+                "outline" => CardStyle::Outline,
+                _ => CardStyle::Flat,
+            },
+            wallpaper: false,
         }
+    }
+
+    /// Palette of one page: its own accent / tint replace the theme's when they are valid colours.
+    pub fn for_page(t: &Theme, page: &rustbox_protocol::Page) -> Self {
+        let mut p = Self::from_theme(t);
+        if let Some(c) = parse_hex_color(&page.accent) {
+            p.accent = c;
+        }
+        if let Some(c) = parse_hex_color(&page.tint) {
+            p.tint = c;
+        }
+        p
     }
 
     /// Card background: the page background lifted slightly toward the foreground.

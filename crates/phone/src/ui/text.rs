@@ -37,10 +37,76 @@ const SYMBOL_CANDIDATES: &[&str] = &[
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 ];
 
+/// Bundled monospace fonts (SIL Open Font License, see `assets/fonts/OFL-*.txt`).
+const JETBRAINS: &[u8] = include_bytes!("../../assets/fonts/JetBrainsMono.ttf");
+const SHARETECH: &[u8] = include_bytes!("../../assets/fonts/ShareTechMono-Regular.ttf");
+const VT323: &[u8] = include_bytes!("../../assets/fonts/VT323-Regular.ttf");
+
+/// Fonts for scripts the bundled ones lack (CJK, Arabic), by language: system fonts only.
+fn script_candidates(lang: &str) -> &'static [&'static str] {
+    match lang {
+        "ja" => &[
+            "/system/fonts/NotoSansCJK-Regular.ttc",
+            "/system/fonts/NotoSansJP-Regular.otf",
+            "/system/fonts/SourceHanSansJP-Regular.otf",
+            "C:\\Windows\\Fonts\\YuGothM.ttc",
+            "C:\\Windows\\Fonts\\meiryo.ttc",
+            "C:\\Windows\\Fonts\\msgothic.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        ],
+        "ko" => &[
+            "/system/fonts/NotoSansCJK-Regular.ttc",
+            "/system/fonts/NotoSansKR-Regular.otf",
+            "/system/fonts/SourceHanSansKR-Regular.otf",
+            "C:\\Windows\\Fonts\\malgun.ttf",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        ],
+        "zh" => &[
+            "/system/fonts/NotoSansCJK-Regular.ttc",
+            "/system/fonts/NotoSansSC-Regular.otf",
+            "/system/fonts/SourceHanSansCN-Regular.otf",
+            "/system/fonts/DroidSansFallback.ttf",
+            "C:\\Windows\\Fonts\\msyh.ttc",
+            "C:\\Windows\\Fonts\\simsun.ttc",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        ],
+        "ar" => &[
+            "/system/fonts/NotoNaskhArabic-Regular.ttf",
+            "/system/fonts/NotoNaskhArabicUI-Regular.ttf",
+            "C:\\Windows\\Fonts\\segoeui.ttf",
+            "C:\\Windows\\Fonts\\arial.ttf",
+        ],
+        _ => &[],
+    }
+}
+
+/// Does a bundled font cover every character? (Latin, Cyrillic, Greek and general punctuation.)
+fn bundled_covers(text: &str) -> bool {
+    text.chars().all(|c| {
+        let u = c as u32;
+        u < 0x250
+            || (0x370..=0x4ff).contains(&u)
+            || (0x2000..=0x206f).contains(&u)
+            || (0x20a0..=0x20cf).contains(&u)
+    })
+}
+
+/// Characters that need the script font (Arabic and friends, CJK, kana, Hangul).
+fn needs_script(text: &str) -> bool {
+    text.chars().any(|c| {
+        let u = c as u32;
+        (0x590..0x2000).contains(&u) || u >= 0x2e80
+    })
+}
+
 pub struct Fonts {
     regular: Option<Font>,
     bold: Option<Font>,
     symbols: Option<Font>,
+    /// The font the user picked (`None` = system).
+    bundled: Option<Font>,
+    /// System font for the language's script (CJK / Arabic).
+    script: Option<Font>,
 }
 
 /// Horizontal alignment inside a box.
@@ -59,17 +125,38 @@ pub enum Weight {
 
 impl Fonts {
     pub fn load() -> Self {
+        Self::load_with("system", "en")
+    }
+
+    /// `font`: `system`, `jetbrains`, `sharetech` or `vt323`; `lang` picks the script fallback.
+    pub fn load_with(font: &str, lang: &str) -> Self {
         let regular = load_first(FONT_CANDIDATES);
         let bold = load_first(BOLD_CANDIDATES).or_else(|| regular.clone());
         let symbols = load_first(SYMBOL_CANDIDATES).or_else(|| regular.clone());
+        let bytes = match font {
+            "jetbrains" => Some(JETBRAINS),
+            "sharetech" => Some(SHARETECH),
+            "vt323" => Some(VT323),
+            _ => None,
+        };
+        let bundled = bytes.and_then(|b| load_ttf_font_from_bytes(b).ok());
+        let script = load_first(script_candidates(lang));
         Fonts {
             regular,
             bold,
             symbols,
+            bundled,
+            script,
         }
     }
 
-    fn font(&self, w: Weight) -> Option<&Font> {
+    fn font(&self, w: Weight, text: &str) -> Option<&Font> {
+        if self.script.is_some() && needs_script(text) {
+            return self.script.as_ref();
+        }
+        if self.bundled.is_some() && bundled_covers(text) {
+            return self.bundled.as_ref();
+        }
         match w {
             Weight::Regular => self.regular.as_ref(),
             Weight::Bold => self.bold.as_ref(),
@@ -81,7 +168,7 @@ impl Fonts {
         let k = screen_dpi_scale().max(1.0);
         measure_text(
             text,
-            self.font(w),
+            self.font(w, text),
             (size * k).round().max(1.0) as u16,
             1.0 / k,
         )
@@ -96,7 +183,7 @@ impl Fonts {
             x,
             y,
             TextParams {
-                font: self.font(w),
+                font: self.font(w, text),
                 font_size: (size * k).round().max(1.0) as u16,
                 font_scale: 1.0 / k,
                 color,
@@ -217,5 +304,25 @@ impl Fonts {
                 ..Default::default()
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn script_and_coverage_rules() {
+        assert!(bundled_covers("CPU 42% \u{b7} \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{2014} \u{3a9}\u{3bc}\u{2026}"));
+        assert!(!bundled_covers("\u{65e5}\u{672c}\u{8a9e}"));
+        assert!(
+            needs_script("\u{d55c}\u{ad6d}\u{c5b4}")
+                && needs_script("\u{65e5}\u{672c}\u{8a9e}")
+                && needs_script("\u{627}\u{644}\u{639}")
+        );
+        assert!(!needs_script(
+            "\u{41f}\u{440}\u{438}\u{432}, \u{c4}\u{d6}\u{dc}"
+        ));
+        assert!(!script_candidates("ja").is_empty() && script_candidates("de").is_empty());
     }
 }

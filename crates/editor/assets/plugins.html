@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RustBox plugins and alerts</title>
+  <link rel="stylesheet" href="/editor/style.css">
+  <style>
+    body { padding: 16px; max-width: 900px; margin: 0 auto; overflow: auto; height: auto; display: block; }
+    h1 { font-size: 20px; } h2 { font-size: 16px; margin-top: 28px; }
+    .card { border: 1px solid var(--line, #3a3f4b); border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .row .grow { flex: 1; }
+    code, pre { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+    pre { white-space: pre-wrap; margin: 6px 0; padding: 8px; border-radius: 6px; background: rgba(127,127,127,.12); }
+    .tag { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(127,127,127,.25); }
+    .tag.approved { background: #1f7a45; color: #fff; } .tag.changed, .tag.invalid { background: #a33; color: #fff; }
+    .muted { opacity: .7; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <p><a href="/">&larr; Editor</a></p>
+  <h1>Plugins</h1>
+  <p class="muted">Plugins live in <code>plugins/&lt;id&gt;/plugin.json</code> inside the agent's data folder and start <b>disabled</b>.
+    Review what a plugin would run, then approve it. Approval is tied to a hash of the whole folder: if a file changes, the plugin stops until you approve it again.</p>
+  <div id="plugins">Loading...</div>
+  <h2>Notification sources</h2>
+  <p class="muted">Muted sources add no toast on the phone (messages still reach the Notifications widget).
+    Sources appear here after their first message (<code>POST /api/notify</code> with <code>"source"</code>, or a coding agent's hooks).</p>
+  <div id="sources">Loading...</div>
+  <script>
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  async function j(url, opt) { const r = await fetch(url, opt); const t = await r.text(); let v = {}; try { v = JSON.parse(t); } catch {} if (!r.ok) throw new Error(v.error || r.statusText); return v; }
+  async function plugins() {
+    const el = $('#plugins');
+    try {
+      const { plugins, interpreters } = await j('/api/plugins');
+      if (!plugins.length) { el.innerHTML = '<p class="muted">No plugins found. Put a folder with a plugin.json into <code>plugins/</code> (see docs/PLUGINS.md). Commands may start: ' + esc(interpreters.join(', ')) + ' or a file inside the plugin folder.</p>'; return; }
+      el.innerHTML = plugins.map((p) => `
+        <div class="card" data-id="${esc(p.id)}">
+          <div class="row"><b>${esc(p.name || p.id)}</b> <span class="muted">${esc(p.id)} ${esc(p.version)}</span>
+            <span class="tag ${esc(p.state)}">${esc(p.state)}</span><span class="grow"></span>
+            ${p.state === 'approved' ? '<button class="btn" data-act="revoke">Disable</button>' : (p.state === 'invalid' ? '' : `<button class="btn primary" data-act="approve" data-hash="${esc(p.hash)}">${p.state === 'changed' ? 'Approve changes' : 'Approve and enable'}</button>`)}
+          </div>
+          <div class="muted">${esc(p.description)}</div>
+          ${p.error ? `<pre>${esc(p.error)}</pre>` : ''}
+          <div class="muted">It would run:</div><pre>${esc(p.runs.join('\n') || 'nothing')}</pre>
+          <div class="muted">Widgets (add a "Plugin widget" and set these options): ${p.widgets.map((w) => `<code>plugin=${esc(w.options.plugin)} widget=${esc(w.options.widget)}</code>`).join(', ') || 'none'}</div>
+          <div class="muted">Folder hash <code>${esc(p.hash.slice(0, 16))}</code></div>
+        </div>`).join('');
+    } catch (e) { el.textContent = 'Cannot load: ' + e.message; }
+  }
+  async function sources() {
+    const el = $('#sources');
+    try {
+      const { sources } = await j('/api/notify/sources');
+      if (!sources.length) { el.innerHTML = '<p class="muted">Nothing received yet.</p>'; return; }
+      el.innerHTML = sources.map((s) => `<label class="row card"><input type="checkbox" data-src="${esc(s.name)}" ${s.muted ? 'checked' : ''}> <b>${esc(s.name)}</b><span class="muted">${s.count} messages</span><span class="grow"></span><span class="muted">mute</span></label>`).join('');
+    } catch (e) { el.textContent = 'Cannot load: ' + e.message; }
+  }
+  document.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button[data-act]'); if (!b) return;
+    const id = b.closest('.card').dataset.id;
+    try {
+      if (b.dataset.act === 'approve') await j(`/api/plugins/${encodeURIComponent(id)}/approve`, { method: 'POST', body: JSON.stringify({ hash: b.dataset.hash }) });
+      else await j(`/api/plugins/${encodeURIComponent(id)}/revoke`, { method: 'POST', body: '{}' });
+    } catch (e) { alert(e.message); }
+    plugins();
+  });
+  document.addEventListener('change', async (ev) => {
+    if (!ev.target.dataset.src) return;
+    const muted = [...document.querySelectorAll('input[data-src]')].filter((i) => i.checked).map((i) => i.dataset.src);
+    try { await j('/api/notify/mute', { method: 'PUT', body: JSON.stringify({ sources: muted }) }); } catch (e) { alert(e.message); }
+    sources();
+  });
+  plugins(); sources();
+  </script>
+</body>
+</html>

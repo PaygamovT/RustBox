@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rustbox_protocol::{
-    active_feed_ids, check_string, ActionRequest, ActionResponse, Config, FeedEvent, Info,
+    check_string, served_feed_ids, ActionRequest, ActionResponse, Config, FeedEvent, Info,
     PairClaimRequest, PairClaimResponse, PairData, SseEvent, SseParser, State, WidgetDataEvent,
     DEFAULT_PHONE_PORT, KEY_HEADER, SSE_STALL_SECS,
 };
@@ -177,7 +177,7 @@ pub fn merge_feed(feeds: &mut HashMap<String, FeedEvent>, ev: FeedEvent) -> bool
 /// Active feed ids of the current config that are not cached yet.
 pub fn missing_feeds(s: &Snapshot) -> Vec<String> {
     s.config.as_ref().map_or_else(Vec::new, |c| {
-        active_feed_ids(c)
+        served_feed_ids(c)
             .into_iter()
             .filter(|id| !s.feeds.contains_key(id))
             .collect()
@@ -208,6 +208,12 @@ enum Command {
     Claim(ClaimRequest),
     Forget,
     Action(ActionRequest),
+    /// `POST path` with a JSON body (answers to permission prompts); failures become toasts.
+    Post {
+        path: String,
+        body: Value,
+        label: String,
+    },
     PutData {
         page: String,
         widget: String,
@@ -250,6 +256,15 @@ impl Handle {
 
     /// `POST /api/action` in the background. Success is silent; a failure
     /// (transport, HTTP status or `ok:false`) shows up in [`Handle::take_toasts`].
+    /// `POST path` with a JSON body; `label` names the call in failure toasts.
+    pub fn post(&self, path: &str, body: Value, label: &str) {
+        let _ = self.tx.send(Command::Post {
+            path: path.to_string(),
+            body,
+            label: label.to_string(),
+        });
+    }
+
     pub fn action(&self, req: ActionRequest) {
         let _ = self.tx.send(Command::Action(req));
     }
@@ -604,7 +619,7 @@ impl Manager {
             let s = self.shared.lock().unwrap();
             s.config
                 .as_ref()
-                .map(|c| active_feed_ids(c).into_iter().collect())
+                .map(|c| served_feed_ids(c).into_iter().collect())
                 .unwrap_or_default()
         };
         for id in ids {
@@ -733,7 +748,7 @@ impl Manager {
             SseEvent::Hello(info) => s.info = Some(info),
             SseEvent::Stats(state) => s.state = Some(state),
             SseEvent::Config(cfg) => {
-                let active = active_feed_ids(&cfg);
+                let active = served_feed_ids(&cfg);
                 s.feeds.retain(|id, _| active.contains(id));
                 s.config = Some(cfg);
             }
@@ -789,6 +804,7 @@ impl Manager {
                 });
             }
             Some(Command::Action(req)) => self.spawn_action(req),
+            Some(Command::Post { path, body, label }) => self.spawn_post(path, body, label),
             Some(Command::PutData { page, widget, data }) => self.spawn_put(page, widget, data),
             Some(Command::FetchData { page, widget }) => self.spawn_fetch_data(page, widget),
             Some(Command::Claim(req)) => {
@@ -803,6 +819,20 @@ impl Manager {
                 self.load_creds();
             }
         }
+    }
+
+    fn spawn_post(&self, path: String, body: Value, label: String) {
+        let Some((ep, key)) = self.link.clone() else {
+            push_toast(&self.toasts, format!("{label}: not connected"));
+            return;
+        };
+        let (t, toasts) = (self.cfg.timings.clone(), self.toasts.clone());
+        tokio::spawn(async move {
+            let body = body.to_string();
+            if let Err(e) = ep.call(&t, "POST", &path, Some(&key), Some(&body)).await {
+                push_toast(&toasts, format!("{label}: {}", describe_error(&e)));
+            }
+        });
     }
 
     fn spawn_action(&self, req: ActionRequest) {

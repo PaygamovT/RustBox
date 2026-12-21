@@ -187,6 +187,8 @@ pub struct TapCtx<'a> {
     pub(crate) toasts: Vec<String>,
     pub(crate) data_write: Option<Value>,
     pub(crate) goto_page: Option<String>,
+    pub(crate) panel: Option<(String, String)>,
+    pub(crate) prompts: bool,
 }
 
 impl<'a> TapCtx<'a> {
@@ -196,6 +198,8 @@ impl<'a> TapCtx<'a> {
             toasts: Vec::new(),
             data_write: None,
             goto_page: None,
+            panel: None,
+            prompts: false,
         }
     }
     /// Show a toast.
@@ -205,6 +209,14 @@ impl<'a> TapCtx<'a> {
     /// Switch the panel to the page with this id (`pagebuttons`).
     pub fn goto_page(&mut self, id: impl Into<String>) {
         self.goto_page = Some(id.into());
+    }
+    /// Open the full-page text panel with `html` (scripts, styles and images are dropped).
+    pub fn open_panel(&mut self, title: impl Into<String>, html: impl Into<String>) {
+        self.panel = Some((title.into(), html.into()));
+    }
+    /// Show the pending permission prompts again (the user tapped a session that waits).
+    pub fn show_prompts(&mut self) {
+        self.prompts = true;
     }
     /// Replace this widget's user-data document (`PUT /api/widget-data/...`).
     pub fn put_data(&mut self, data: Value) {
@@ -324,6 +336,10 @@ pub struct TapOutcome {
     pub toasts: Vec<String>,
     /// Page id to switch to.
     pub goto_page: Option<String>,
+    /// Open the text panel: `(title, html)`.
+    pub panel: Option<(String, String)>,
+    /// Show pending permission prompts.
+    pub prompts: bool,
 }
 
 /// Which gesture a widget is asked to handle.
@@ -416,8 +432,11 @@ impl WidgetHost {
             Press::Swipe(dir) => inst.on_swipe(&mut cx, rect, pos, dir),
         };
         let (toasts, data_write, goto_page) = (cx.toasts, cx.data_write, cx.goto_page);
+        let (panel, prompts) = (cx.panel, cx.prompts);
         TapOutcome {
             goto_page,
+            panel,
+            prompts,
             action: action.map(|a| ActionRequest {
                 page: view.page.to_string(),
                 widget: a.target.unwrap_or_else(|| view.widget.id.clone()),

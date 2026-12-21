@@ -15,7 +15,8 @@ pub mod template;
 pub use config::{Config, Grid, LanConfig, Page, Theme, Widget, MAX_GRID_COLS, MAX_GRID_ROWS};
 pub use consts::*;
 pub use feed::{
-    active_feed_ids, resolve_feed_ids, split_feed_id, stack_children, FeedEvent, FeedInfo,
+    active_feed_ids, resolve_feed_ids, served_feed_ids, split_feed_id, stack_children, FeedEvent,
+    FeedInfo, GLOBAL_FEEDS,
 };
 pub use info::{Info, UpdateInfo};
 pub use pair::{check_string, PairClaimRequest, PairClaimResponse, PairData, PairStart};

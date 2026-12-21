@@ -4,9 +4,11 @@ use serde_json::Value;
 
 use super::common::{feed_or_message, fmt_ago, message, unix_ms, GOOD, WARN};
 use crate::core::layout::Rect;
-use crate::ui::shapes::{circle, color, rounded_rect};
+use crate::ui::shapes::{circle, color, ring, rounded_rect};
 use crate::ui::text::{Align, Weight};
-use crate::widgets::{DrawCtx, WidgetImpl, WidgetRegistry, WidgetView};
+use macroquad::prelude::Vec2;
+
+use crate::widgets::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 
 pub fn register(reg: &mut WidgetRegistry) {
     reg.register("sessions", || Box::new(Sessions));
@@ -28,7 +30,18 @@ pub fn counts(list: &[Value]) -> (usize, usize, usize) {
 
 struct Sessions;
 
+/// Sessions of the feed that wait for an Allow/Deny from the phone.
+fn pending(data: &Value) -> usize {
+    data["sessions"].as_array().map_or(0, |l| l.iter().map(|s| s["pending"].as_u64().unwrap_or(0) as usize).sum())
+}
+
 impl WidgetImpl for Sessions {
+    /// A tap shows the permission prompts that are waiting (the prompt card also appears by itself).
+    fn on_tap(&mut self, cx: &mut TapCtx, _rect: Rect, _pos: Vec2) -> Option<Action> {
+        cx.show_prompts();
+        None
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let r = cx.inner(rect);
         let data = match feed_or_message(w) {
@@ -72,6 +85,10 @@ impl WidgetImpl for Sessions {
             ((body.h / rh) as usize).min(list.len())
         };
         let mut head = format!("{work} working · {wait} waiting · {idle} idle");
+        let ask = pending(data);
+        if ask > 0 {
+            head.push_str(&format!(" · {ask} ask{} you", if ask == 1 { "s" } else { "" }));
+        }
         if shown < list.len() {
             head.push_str(&format!("  (+{} more)", list.len() - shown));
         }
@@ -93,6 +110,9 @@ fn draw_tile(cx: &DrawCtx, r: Rect, s: &Value, now: i64) {
     let st = s["state"].as_str().unwrap_or("idle");
     let col = state_color(cx, st);
     circle(p.x + 5.0, p.y + 8.0, 4.5, col);
+    if s["pending"].as_u64().unwrap_or(0) > 0 {
+        ring(p.x + 5.0, p.y + 8.0, 8.0, 1.5, col);
+    }
     cx.fonts.draw_aligned(s["title"].as_str().unwrap_or("?"), p.x + 16.0, p.y + 13.0, p.w - 16.0, 14.0, Align::Left, Weight::Bold, cx.fg());
     let age = fmt_ago(now, s["updated"].as_i64().unwrap_or(now));
     let mut sub = format!("{} · {st} · {age}", agent_name(s["agent"].as_str().unwrap_or("")));

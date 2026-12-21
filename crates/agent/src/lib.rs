@@ -5,6 +5,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 pub mod adb;
 pub mod hostos;
+pub mod hook_snippets;
 pub mod pairing;
 pub mod platform;
 pub mod providers;

@@ -347,7 +347,11 @@ impl Provider for Sessions {
         Duration::from_secs(3)
     }
     fn sample(&self, ctx: &ProviderCtx, _param: Option<&str>) -> Result<Value> {
-        Ok(read_sessions(&self.0, ctx.clock.now_ms() as i64))
+        let now = ctx.clock.now_ms() as i64;
+        let mut v = read_sessions(&self.0, now);
+        // sessions reported by hooks (exact state, pending permission prompts) win over guesses
+        super::super::hooks::merge_sessions(&super::super::hooks::attention_for(&ctx.data_dir), &mut v, now);
+        Ok(v)
     }
 }
 

@@ -60,6 +60,14 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<AppOptions, String> 
             }
             "--overview" => opts.overview = true,
             "--start-page" => opts.start_page = value("--start-page")?.parse().ok(),
+            "--demo-prompt" => {
+                opts.demo = true;
+                opts.demo_prompt = true;
+            }
+            "--demo-panel" => {
+                opts.demo = true;
+                opts.demo_panel = true;
+            }
             "--toast" => opts.demo_toast = Some(value("--toast")?),
             "--portrait" => portrait = true,
             "-h" | "--help" => usage(),

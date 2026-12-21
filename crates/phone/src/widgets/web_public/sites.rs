@@ -293,7 +293,23 @@ impl WidgetImpl for Html {
             y += size + 4.0;
         }
     }
-    fn on_tap(&mut self, _: &mut TapCtx, _: Rect, _: Vec2) -> Option<Action> {
+    /// A tap opens the page in the full-page text panel; a long press reloads it.
+    fn on_tap(&mut self, cx: &mut TapCtx, _: Rect, _: Vec2) -> Option<Action> {
+        let w = cx.view.widget;
+        let url = w.options.get("url").and_then(|v| v.as_str()).unwrap_or("").trim();
+        let html = if url.is_empty() {
+            w.options.get("html").and_then(|v| v.as_str()).unwrap_or("").to_string()
+        } else {
+            cx.view.first_feed_data().and_then(|d| d["html"].as_str()).unwrap_or("").to_string()
+        };
+        if html.trim().is_empty() {
+            return Some(Action::new("web.refresh"));
+        }
+        let title = if url.is_empty() { "Custom HTML" } else { url };
+        cx.open_panel(title, html);
+        None
+    }
+    fn on_long_press(&mut self, _: &mut TapCtx, _: Rect, _: Vec2) -> Option<Action> {
         Some(Action::new("web.refresh"))
     }
     fn on_swipe(&mut self, _: &mut TapCtx, _: Rect, _: Vec2, dir: SwipeDir) -> Option<Action> {

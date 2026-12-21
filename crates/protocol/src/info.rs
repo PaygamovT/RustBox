@@ -68,12 +68,18 @@ mod tests {
             config_rev: 3,
             usb_port: 8767,
             lan_port: 8766,
-            update: Some(UpdateInfo { available: true, latest: "0.2.0".into(), ..UpdateInfo::default() }),
+            update: Some(UpdateInfo {
+                available: true,
+                latest: "0.2.0".into(),
+                ..UpdateInfo::default()
+            }),
         };
         let s = serde_json::to_string(&i).unwrap();
         assert_eq!(serde_json::from_str::<Info>(&s).unwrap(), i);
         // no feed configured: the key is absent, old clients see the old shape
-        assert!(!serde_json::to_string(&Info::default()).unwrap().contains("update"));
+        assert!(!serde_json::to_string(&Info::default())
+            .unwrap()
+            .contains("update"));
         let d: Info = serde_json::from_str(r#"{"pc":"a","extra":1}"#).unwrap();
         assert_eq!(d.pc, "a");
         assert_eq!(d.usb_port, 8767);

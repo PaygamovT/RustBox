@@ -8,56 +8,57 @@
 </head>
 <body>
   <header id="topbar">
-    <div class="brand"><span class="logo">R</span> RustBox <small>editor</small></div>
+    <div class="brand"><span class="logo">R</span> RustBox <small data-i18n="e.brand.sub">editor</small></div>
     <div id="chips" class="chips" aria-label="Status"></div>
     <div class="spacer"></div>
-    <span id="dirty" class="dirty" hidden>&#9679; Unsaved changes</span>
-    <button id="btn-revert" class="btn" disabled>Revert</button>
-    <button id="btn-save" class="btn primary" disabled>Save</button>
+    <span id="dirty" class="dirty" hidden>&#9679; <span data-i18n="e.unsaved">Unsaved changes</span></span>
+    <button id="btn-settings" class="btn" data-i18n="e.settings">Settings</button>
+    <button id="btn-revert" class="btn" disabled data-i18n="e.revert">Revert</button>
+    <button id="btn-save" class="btn primary" disabled data-i18n="e.save">Save</button>
   </header>
   <div id="banner" class="banner" hidden></div>
   <main id="app">
     <aside id="left">
       <section class="panel" id="pages-panel">
-        <h2>Pages <button id="btn-add-page" class="btn small" title="Add page">+ Add</button></h2>
+        <h2><span data-i18n="e.pages">Pages</span> <button id="btn-add-page" class="btn small" data-i18n="e.add" data-i18n-title="e.page.add" title="Add page">+ Add</button></h2>
         <ul id="pages" class="pages"></ul>
       </section>
       <section class="panel" id="palette-panel">
-        <h2>Widgets</h2>
-        <input id="pal-search" type="search" placeholder="Search widgets..." aria-label="Search widgets" autocomplete="off">
-        <p class="hint">Click to add, or drag onto the grid.</p>
+        <h2 data-i18n="e.pal.title">Widgets</h2>
+        <input id="pal-search" type="search" placeholder="Search widgets..." data-i18n-placeholder="e.pal.search" data-i18n-aria="e.pal.search" autocomplete="off">
+        <p class="hint" data-i18n="e.pal.hint">Click to add, or drag onto the grid.</p>
         <div id="palette" class="palette"></div>
       </section>
     </aside>
     <section id="center">
       <section class="panel">
-        <h2>Layout <span id="page-title" class="muted"></span></h2>
+        <h2><span data-i18n="e.layout">Layout</span> <span id="page-title" class="muted"></span></h2>
         <div id="canvas-wrap"><div id="canvas" class="canvas" tabindex="0" aria-label="Layout grid"></div></div>
-        <p class="hint">Drag to move, drag the corner to resize, arrow keys nudge (Shift resizes), Delete removes.</p>
+        <p class="hint" data-i18n="e.layout.hint">Drag to move, drag the corner to resize, arrow keys nudge (Shift resizes), Delete removes.</p>
       </section>
       <section class="panel">
-        <h2>Live preview <span id="live-state" class="muted"></span></h2>
+        <h2><span data-i18n="e.preview">Live preview</span> <span id="live-state" class="muted"></span></h2>
         <div id="preview-wrap"><div id="preview" class="pv-grid"></div></div>
       </section>
     </section>
     <aside id="right">
       <section class="panel" id="widget-panel"></section>
-      <section class="panel" id="theme-panel"></section>
-      <section class="panel" id="general-panel"></section>
-      <section class="panel" id="wifi-panel"></section>
+      <section class="panel" id="page-look-panel"></section>
     </aside>
   </main>
 
   <dialog id="tpl-dialog">
     <form method="dialog">
-      <h3>Add a page</h3>
+      <h3 data-i18n="e.tpl.title">Add a page</h3>
+      <input id="tpl-search" type="search" placeholder="Search templates..." data-i18n-placeholder="e.tpl.search" autocomplete="off">
       <div id="tpl-list" class="tpl-list"></div>
-      <div class="dlg-actions"><button class="btn" value="cancel">Cancel</button></div>
+      <div class="dlg-actions"><button class="btn" value="cancel" data-i18n="e.cancel">Cancel</button></div>
     </form>
   </dialog>
+  <dialog id="settings-dialog" class="big"></dialog>
   <dialog id="pair-dialog">
     <div id="pair-body"></div>
-    <div class="dlg-actions"><button id="pair-close" class="btn">Close</button></div>
+    <div class="dlg-actions"><button id="pair-close" class="btn" data-i18n="e.close">Close</button></div>
   </dialog>
   <div id="toasts" class="toasts" aria-live="polite"></div>
   <script type="module" src="/editor/app.js"></script>

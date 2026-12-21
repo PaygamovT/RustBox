@@ -36,6 +36,7 @@ pub fn demo_counter_config() -> Config {
                 w("d", "demo-counter", 0, 2, 3, 2),
                 w("x", "weather", 3, 2, 3, 2),
             ],
+            ..Page::default()
         }],
         ..Config::default()
     }

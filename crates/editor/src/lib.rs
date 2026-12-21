@@ -19,6 +19,10 @@ pub const APP_JS: &str = include_str!("../assets/app.js");
 pub const MODEL_JS: &str = include_str!("../assets/model.js");
 /// Embedded `render.js` (live-preview widget renderers).
 pub const RENDER_JS: &str = include_str!("../assets/render.js");
+/// Embedded `i18n.js` (translation lookup, tables come from the protocol crate).
+pub const I18N_JS: &str = include_str!("../assets/i18n.js");
+/// Embedded `settings.js` (the settings dialog: appearance, phones, Wi-Fi, secrets, import/export).
+pub const SETTINGS_JS: &str = include_str!("../assets/settings.js");
 /// Embedded `style.css`.
 pub const STYLE_CSS: &str = include_str!("../assets/style.css");
 
@@ -34,6 +38,22 @@ pub fn widget_index() -> String {
         .map(|(n, _)| format!("{WIDGETS_URL}{n}"))
         .collect();
     serde_json::to_string(&urls).unwrap_or_else(|_| "[]".into())
+}
+
+/// `index.json` (`[{code, name, rtl}]`) or `<code>.json` of the shared translation tables.
+async fn locale_file(Path(file): Path<String>) -> Response {
+    if file == "index.json" {
+        let list: Vec<serde_json::Value> = rustbox_protocol::locale::language_list()
+            .into_iter()
+            .map(|(code, name, rtl)| serde_json::json!({ "code": code, "name": name, "rtl": rtl }))
+            .collect();
+        return asset("application/json", serde_json::to_string(&list).unwrap_or_default());
+    }
+    let code = file.strip_suffix(".json").unwrap_or("");
+    match rustbox_protocol::locale::json(code) {
+        Some(body) => asset("application/json; charset=utf-8", body),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn widget_file(Path(file): Path<String>) -> Response {
@@ -81,6 +101,15 @@ pub fn router() -> Router {
             "/editor/render.js",
             get(|| async { asset("text/javascript; charset=utf-8", RENDER_JS) }),
         )
+        .route(
+            "/editor/i18n.js",
+            get(|| async { asset("text/javascript; charset=utf-8", I18N_JS) }),
+        )
+        .route(
+            "/editor/settings.js",
+            get(|| async { asset("text/javascript; charset=utf-8", SETTINGS_JS) }),
+        )
+        .route("/editor/locales/{file}", get(locale_file))
         .route(
             "/editor/style.css",
             get(|| async { asset("text/css; charset=utf-8", STYLE_CSS) }),

@@ -86,15 +86,11 @@ pub fn is_rtl(lang: &str) -> bool {
 }
 
 /// Translate `key` (language, then English, then the key itself).
-pub fn tr(lang: &str, key: &str) -> &'static str {
-    let t = table(lang);
-    if let Some(s) = t.get(key) {
+pub fn tr<'a>(lang: &str, key: &'a str) -> &'a str {
+    if let Some(s) = table(lang).get(key) {
         return s;
     }
-    table(DEFAULT_LANG)
-        .get(key)
-        .map(String::as_str)
-        .unwrap_or_else(|| Box::leak(key.to_string().into_boxed_str()))
+    table(DEFAULT_LANG).get(key).map_or(key, String::as_str)
 }
 
 /// Translate and fill `{name}` placeholders.

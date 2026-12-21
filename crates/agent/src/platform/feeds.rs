@@ -623,6 +623,7 @@ mod tests {
                 kind: "demo-counter".into(),
                 ..Widget::default()
             }],
+            ..Page::default()
         });
         r.hub.set_config(&cfg);
         assert!(r.hub.is_active("demo"));

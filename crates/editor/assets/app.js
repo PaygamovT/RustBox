@@ -4,6 +4,8 @@ import {
   defaultOptions, pageFromTemplate, minSize, groupDefs, optionVisible, checkOption, resolveFeedIds,
 } from '/editor/model.js';
 import { renderPage, optionControlFor } from '/editor/render.js';
+import { t, loadLang, applyStatic } from '/editor/i18n.js';
+import { initSettings, refreshSettings, closePair } from '/editor/settings.js';
 
 const $ = (sel) => document.querySelector(sel);
 const DEV = new URLSearchParams(location.search).get('dev') === '1';
@@ -85,19 +87,19 @@ function renderHeader() {
   const live = S.live;
   const stalled = live.connected && Date.now() - live.lastEvent > 5000;
   chip(S.online && live.connected && !stalled ? 'ok' : S.online ? 'warn' : 'bad',
-    h('b', { id: 'conn-state', text: !S.online ? 'Agent offline' : stalled ? 'Stream stalled' : live.connected ? 'Agent live' : 'Reconnecting...' }));
+    h('b', { id: 'conn-state', text: !S.online ? t('e.chip.offline') : stalled ? t('e.chip.stalled') : live.connected ? t('e.chip.live') : t('e.chip.reconnecting') }));
   if (S.info) {
     chip(null, h('b', { text: S.info.pc }), ` ${S.info.os} v${S.info.version}`);
-    chip(null, 'USB ', h('b', { text: `:${S.info.usb_port}` }), ' Wi-Fi ', h('b', { text: `:${S.info.lan_port}` }));
+    chip(null, `${t('e.chip.usb')} `, h('b', { text: `:${S.info.usb_port}` }), ` ${t('e.chip.lan')} `, h('b', { text: `:${S.info.lan_port}` }));
   }
   const lan = S.server?.lan.enabled;
-  chip(lan ? 'ok' : null, 'Wi-Fi ', h('b', { text: lan ? 'on' : 'off' }));
-  if (S.server) chip(null, 'rev ', h('b', { text: S.server.config_rev }));
+  chip(lan ? 'ok' : null, `${t('e.chip.lan')} `, h('b', { text: lan ? t('e.chip.on') : t('e.chip.off') }));
+  if (S.server) chip(null, `${t('e.chip.rev')} `, h('b', { text: S.server.config_rev }));
   const dirty = isDirty();
   $('#dirty').hidden = !dirty;
   $('#btn-save').disabled = !dirty || S.saving;
   $('#btn-revert').disabled = !dirty || S.saving;
-  $('#live-state').textContent = live.state ? `(live, ${new Date(live.state.t).toLocaleTimeString()})` : '(waiting for data)';
+  $('#live-state').textContent = live.state ? t('e.preview.live', { time: new Date(live.state.t).toLocaleTimeString() }) : t('e.preview.wait');
 }
 
 function renderBanner() {
@@ -106,13 +108,13 @@ function renderBanner() {
   b.replaceChildren();
   if (errs.length) {
     b.className = 'banner';
-    b.append(h('b', { text: errs.length === 1 ? 'Could not save:' : `Could not save (${errs.length} problems):` }),
+    b.append(h('b', { text: errs.length === 1 ? t('e.err.cannot_save') : t('e.err.cannot_save_n', { n: errs.length }) }),
       h('ul', {}, errs.map((e) => h('li', { text: e }))));
   } else if (S.externalCfg) {
     b.className = 'banner info';
-    b.append(`The agent config changed elsewhere (rev ${S.externalCfg.config_rev}). `,
-      h('button', { class: 'btn small', text: 'Load it', onclick: () => adopt(S.externalCfg) }),
-      ' Saving now will overwrite it.');
+    b.append(`${t('e.err.external', { rev: S.externalCfg.config_rev })} `,
+      h('button', { class: 'btn small', text: t('e.err.external_load'), onclick: () => adopt(S.externalCfg) }),
+      ` ${t('e.err.external_warn')}`);
   }
   b.hidden = !b.childNodes.length;
 }
@@ -125,11 +127,11 @@ function renderPages() {
   pages.forEach((p, i) => {
     const li = h('li', { class: p.id === S.pageId ? 'active' : '', dataset: { id: p.id } });
     const title = h('button', {
-      class: 'title', text: p.title || p.id, title: `${p.id} - double-click to rename`,
+      class: 'title', text: p.title || p.id, title: `${p.id} - ${t('e.page.rename_hint')}`,
       onclick: () => selectPage(p.id), ondblclick: () => rename(),
     });
     function rename() {
-      const input = h('input', { type: 'text', value: p.title, 'aria-label': 'Page title' });
+      const input = h('input', { type: 'text', value: p.title, 'aria-label': t('e.page.title_label') });
       let done = false;
       const commit = (ok) => {
         if (done) return;
@@ -143,12 +145,12 @@ function renderPages() {
       input.focus(); input.select();
     }
     const btn = (text, tip, fn, extra = '') => h('button', {
-      class: `btn icon ${extra}`, text, title: tip, 'aria-label': tip, dataset: { act: tip },
+      class: `btn icon ${extra}`, text, title: t(TIPS[tip]), 'aria-label': t(TIPS[tip]), dataset: { act: tip },
       onclick: (e) => { e.stopPropagation(); fn(e); },
     });
     const del = btn('✕', 'Delete page', (e) => {
       const b = e.currentTarget;
-      if (pages.length <= 1) return toast('At least one page is required', 'bad');
+      if (pages.length <= 1) return toast(t('e.page.last'), 'bad');
       if (!b.classList.contains('confirm')) {
         b.classList.add('confirm'); b.textContent = '?';
         setTimeout(() => { b.classList.remove('confirm'); b.textContent = '✕'; }, 2500);
@@ -161,7 +163,7 @@ function renderPages() {
     li.append(title, h('span', { class: 'acts' },
       btn('▲', 'Move up', () => move(i, -1)), btn('▼', 'Move down', () => move(i, 1)),
       btn('⧉', 'Duplicate page', () => {
-        const c = clone(p); c.title = `${p.title} copy`; c.id = uniquePageId(S.draft, c.title);
+        const c = clone(p); c.title = `${p.title} ${t('e.page.copy_suffix')}`; c.id = uniquePageId(S.draft, c.title);
         pages.splice(i + 1, 0, c); S.pageId = c.id; S.selId = null; changed(); renderAll();
       }),
       btn('✎', 'Rename page', rename), del));
@@ -175,10 +177,21 @@ function renderPages() {
   }
 }
 
+const TIPS = {
+  'Delete page': 'e.page.delete', 'Move up': 'e.page.up', 'Move down': 'e.page.down',
+  'Duplicate page': 'e.page.dup', 'Rename page': 'e.page.rename',
+};
+
 function selectPage(id) {
   S.pageId = id;
   S.selId = null;
   renderAll();
+}
+
+/** Switch the editor (and, after Save, the panel) language to the draft's `theme.lang`. */
+async function applyLang(code) {
+  await loadLang(code ?? S.draft?.theme?.lang ?? 'auto');
+  if (S.draft) { renderAll(); refreshSettings(); }
 }
 
 function tplChips(t) {
@@ -193,22 +206,29 @@ function openTemplateDialog() {
   const list = $('#tpl-list');
   const dlg = $('#tpl-dialog');
   const add = (p) => {
+    p.accent ??= ''; p.tint ??= '';
     S.draft.pages.push(p); S.pageId = p.id; S.selId = null;
     dlg.close(); changed(); renderAll();
   };
   list.replaceChildren(
-    ...S.templates.map((t) => h('button', {
-      class: 'tpl', type: 'button', dataset: { tpl: t.id }, onclick: () => {
-        add(pageFromTemplate(S.draft, t, S.defs));
-        if (t.pending_types?.length) toast(`Left out (not available yet): ${t.pending_types.join(', ')}`, 'ok');
+    ...S.templates.map((tp) => h('button', {
+      class: 'tpl', type: 'button', dataset: { tpl: tp.id }, onclick: () => {
+        add(pageFromTemplate(S.draft, tp, S.defs));
+        if (tp.pending_types?.length) toast(t('e.tpl.left_out', { list: tp.pending_types.join(', ') }), 'ok');
       },
-    }, h('div', { class: 'ic', text: t.icon }), h('b', { text: t.title }), h('small', { text: t.desc }), tplChips(t),
-    t.pending_types?.length ? h('small', { class: 'tpl-pending', text: `${t.pending_types.length} widget type(s) not available yet` }) : null)),
+    }, h('div', { class: 'ic', text: tp.icon }), h('b', { text: tp.title }), h('small', { text: tp.desc }), tplChips(tp),
+    tp.pending_types?.length ? h('small', { class: 'tpl-pending', text: t('e.tpl.pending', { n: tp.pending_types.length }) }) : null)),
     h('button', {
       class: 'tpl', type: 'button', dataset: { tpl: 'blank' },
-      onclick: () => add({ id: uniquePageId(S.draft, 'page'), title: 'New page', widgets: [] }),
-    }, h('div', { class: 'ic', text: '➕' }), h('b', { text: 'Blank page' }), h('small', { text: 'Start from an empty grid' })),
+      onclick: () => add({ id: uniquePageId(S.draft, 'page'), title: t('e.page.new'), widgets: [], accent: '', tint: '' }),
+    }, h('div', { class: 'ic', text: '➕' }), h('b', { text: t('e.tpl.blank') }), h('small', { text: t('e.tpl.blank_desc') })),
   );
+  const search = $('#tpl-search');
+  search.value = '';
+  search.oninput = () => {
+    const q = search.value.trim().toLowerCase();
+    for (const b of list.children) b.hidden = !!q && !b.textContent.toLowerCase().includes(q) && b.dataset.tpl !== 'blank';
+  };
   dlg.showModal();
 }
 
@@ -216,11 +236,11 @@ function openTemplateDialog() {
 function renderPalette() {
   const pal = $('#palette');
   const groups = groupDefs(S.defs, { dev: DEV, q: S.search });
-  if (!groups.length) { pal.replaceChildren(h('p', { class: 'hint', text: S.search ? 'No widget matches.' : 'No widgets.' })); return; }
+  if (!groups.length) { pal.replaceChildren(h('p', { class: 'hint', text: S.search ? t('e.pal.none') : t('e.pal.empty') })); return; }
   pal.replaceChildren(...groups.map(([cat, defs]) => h('details', { class: 'pgroup', open: true, dataset: { cat } },
     h('summary', {}, cat, h('span', { class: 'count', text: String(defs.length) })),
     h('div', { class: 'pitems' }, defs.map((d) => h('button', {
-      class: 'pal', draggable: true, type: 'button', dataset: { type: d.type }, title: `Add ${d.name}${d.desc ? ` - ${d.desc}` : ''}`,
+      class: 'pal', draggable: true, type: 'button', dataset: { type: d.type }, title: `${t('e.pal.add', { name: d.name })}${d.desc ? ` - ${d.desc}` : ''}`,
       onclick: () => addWidget(d),
       ondragstart: (e) => { e.dataTransfer.setData('text/x-rustbox-widget', d.type); e.dataTransfer.effectAllowed = 'copy'; },
     }, h('span', { class: 'pic', text: d.icon || '\u25a1' }),
@@ -240,7 +260,7 @@ function addWidget(def, at) {
   }
   const ms = minSize(def);
   r = r ?? findFreeSlot(p, grid, Math.max(1, def.w), Math.max(1, def.h), ms.w, ms.h);
-  if (!r) return toast('No free space on this page', 'bad');
+  if (!r) return toast(t('e.no_space'), 'bad');
   const w = { id: nextId('w', p.widgets.map((x) => x.id)), type: def.type, ...r, options: defaultOptions(def) };
   p.widgets.push(w);
   S.selId = w.id;
@@ -422,10 +442,10 @@ function renderFeedStatus() {
   if (!box || !w) return;
   const ids = resolveFeedIds(defOf(w.type), w.options);
   if (!ids.length) { box.replaceChildren(); return; }
-  box.replaceChildren(h('div', { class: 'ftitle', text: 'Feeds' }), ...ids.map((id) => {
+  box.replaceChildren(h('div', { class: 'ftitle', text: t('e.feeds') }), ...ids.map((id) => {
     const live = S.live.feeds[id];
     const info = S.feedInfo[id];
-    let state = 'waiting', note = isSaved(w) ? 'waiting for data' : 'save the config to start this feed';
+    let state = 'waiting', note = isSaved(w) ? t('e.feed.waiting') : t('e.feed.save_first');
     if (live) {
       state = live.ok ? 'ok' : 'error';
       note = live.ok ? `rev ${live.rev}, ${new Date(live.t).toLocaleTimeString()}` : live.error || 'feed error';
@@ -445,10 +465,10 @@ function listControl(cur, set, od) {
   const draw = () => {
     box.replaceChildren(...items.map((v, i) => h('div', { class: 'list-row' },
       h('input', { type: 'text', value: v, 'aria-label': `${od.key} item ${i + 1}`, oninput: (e) => { items[i] = e.target.value; commit(); } }),
-      h('button', { class: 'btn icon', type: 'button', text: '\u25b2', title: 'Move up', disabled: i === 0, onclick: () => { [items[i - 1], items[i]] = [items[i], items[i - 1]]; commit(); draw(); } }),
-      h('button', { class: 'btn icon', type: 'button', text: '\u25bc', title: 'Move down', disabled: i === items.length - 1, onclick: () => { [items[i + 1], items[i]] = [items[i], items[i + 1]]; commit(); draw(); } }),
-      h('button', { class: 'btn icon', type: 'button', text: '\u2715', title: 'Remove', onclick: () => { items.splice(i, 1); commit(); draw(); } }))),
-    h('button', { class: 'btn small', type: 'button', text: '+ Add item', onclick: () => { items.push(''); commit(); draw(); box.querySelector('.list-row:last-of-type input')?.focus(); } }));
+      h('button', { class: 'btn icon', type: 'button', text: '\u25b2', title: t('e.page.up'), disabled: i === 0, onclick: () => { [items[i - 1], items[i]] = [items[i], items[i - 1]]; commit(); draw(); } }),
+      h('button', { class: 'btn icon', type: 'button', text: '\u25bc', title: t('e.page.down'), disabled: i === items.length - 1, onclick: () => { [items[i + 1], items[i]] = [items[i], items[i + 1]]; commit(); draw(); } }),
+      h('button', { class: 'btn icon', type: 'button', text: '\u2715', title: t('e.opt.remove'), onclick: () => { items.splice(i, 1); commit(); draw(); } }))),
+    h('button', { class: 'btn small', type: 'button', text: t('e.opt.add_item'), onclick: () => { items.push(''); commit(); draw(); box.querySelector('.list-row:last-of-type input')?.focus(); } }));
   };
   draw();
   return box;
@@ -458,7 +478,7 @@ function listControl(cur, set, od) {
 function secretControl(cur, set, od, redraw) {
   const wrap = h('div', { class: 'secret', dataset: { opt: od.key } });
   if (!S.secretsOk) {
-    wrap.append(h('p', { class: 'hint', text: 'Secrets are managed on the PC only (local editor).' }));
+    wrap.append(h('p', { class: 'hint', text: t('e.opt.secret_local') }));
     return wrap;
   }
   const names = [...S.secrets];
@@ -467,34 +487,34 @@ function secretControl(cur, set, od, redraw) {
     if (e.target.value === '__new__') { form.hidden = false; form.querySelector('input').focus(); return; }
     form.hidden = true; set(e.target.value); redraw();
   } },
-  h('option', { value: '', text: '(none)', selected: !cur }),
-  names.map((n) => h('option', { value: n, text: S.secrets.includes(n) ? n : `${n} (missing)`, selected: n === cur })),
-  h('option', { value: '__new__', text: 'New secret\u2026' }));
+  h('option', { value: '', text: t('e.none'), selected: !cur }),
+  names.map((n) => h('option', { value: n, text: S.secrets.includes(n) ? n : t('e.opt.missing', { name: n }), selected: n === cur })),
+  h('option', { value: '__new__', text: t('e.opt.new_secret') }));
   const del = cur && S.secrets.includes(cur) ? h('button', {
-    class: 'btn small danger', type: 'button', text: 'Delete', title: `Delete secret ${cur}`,
+    class: 'btn small danger', type: 'button', text: t('e.delete'), title: t('e.opt.secret_deleted', { name: cur }),
     onclick: async (e) => {
       const b = e.currentTarget;
-      if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = 'Sure?'; setTimeout(() => { b.classList.remove('confirm'); b.textContent = 'Delete'; }, 2500); return; }
-      try { await api('PUT', '/api/secrets', { name: cur, value: null }); await refreshSecrets(); set(''); toast(`Secret ${cur} deleted`, 'ok'); redraw(); } catch (err) { toast(err.message, 'bad'); }
+      if (!b.classList.contains('confirm')) { b.classList.add('confirm'); b.textContent = t('e.sure'); setTimeout(() => { b.classList.remove('confirm'); b.textContent = t('e.delete'); }, 2500); return; }
+      try { await api('PUT', '/api/secrets', { name: cur, value: null }); await refreshSecrets(); set(''); toast(t('e.opt.secret_deleted', { name: cur }), 'ok'); redraw(); } catch (err) { toast(err.message, 'bad'); }
     },
   }) : null;
-  const nameIn = h('input', { type: 'text', placeholder: 'name, e.g. slack_token', 'aria-label': 'Secret name', autocomplete: 'off', maxLength: 64 });
-  const valIn = h('input', { type: 'password', placeholder: 'value (stored on the PC only)', 'aria-label': 'Secret value', autocomplete: 'new-password' });
+  const nameIn = h('input', { type: 'text', placeholder: t('e.opt.secret_name'), 'aria-label': t('e.sec.name'), autocomplete: 'off', maxLength: 64 });
+  const valIn = h('input', { type: 'password', placeholder: t('e.opt.secret_value'), 'aria-label': t('e.sec.value'), autocomplete: 'new-password' });
   const form = h('div', { class: 'secret-form', hidden: true },
     nameIn, valIn,
     h('div', { class: 'row' },
-      h('button', { class: 'btn small primary', type: 'button', text: 'Save secret', onclick: async () => {
+      h('button', { class: 'btn small primary', type: 'button', text: t('e.opt.secret_save'), onclick: async () => {
         const name = nameIn.value.trim();
-        if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) return toast('Name: 1-64 letters, digits, _ - .', 'bad');
-        if (!valIn.value) return toast('Enter a value', 'bad');
+        if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) return toast(t('e.opt.secret_bad_name'), 'bad');
+        if (!valIn.value) return toast(t('e.opt.secret_no_value'), 'bad');
         try {
           await api('PUT', '/api/secrets', { name, value: valIn.value });
           valIn.value = ''; // never kept in the page
           await refreshSecrets();
-          set(name); toast(`Secret ${name} saved`, 'ok'); redraw();
+          set(name); toast(t('e.opt.secret_saved', { name }), 'ok'); redraw();
         } catch (e) { valIn.value = ''; toast(e.message, 'bad'); }
       } }),
-      h('button', { class: 'btn small', type: 'button', text: 'Cancel', onclick: () => { valIn.value = ''; form.hidden = true; select.value = cur || ''; } })));
+      h('button', { class: 'btn small', type: 'button', text: t('e.cancel'), onclick: () => { valIn.value = ''; form.hidden = true; select.value = cur || ''; } })));
   wrap.append(h('div', { class: 'row' }, select, del), form);
   return wrap;
 }
@@ -541,7 +561,7 @@ function optionControl(w, def, od, cur, set, redraw) {
     default: {
       const custom = optionControlFor(od.kind);
       if (custom) return custom({ h, od, cur, set, redraw, pages: S.draft.pages, defs: S.defs, widget: w });
-      return h('p', { class: 'hint', text: 'Option kind not supported by this editor version.' });
+      return h('p', { class: 'hint', text: t('e.widget.unsupported') });
     }
   }
 }
@@ -549,10 +569,10 @@ function optionControl(w, def, od, cur, set, redraw) {
 function renderWidgetPanel() {
   const panel = $('#widget-panel');
   const w = sel();
-  panel.replaceChildren(h('h2', {}, 'Widget',
-    w ? h('button', { class: 'btn small danger', id: 'btn-del-widget', text: 'Delete', onclick: deleteSelected }) : null));
+  panel.replaceChildren(h('h2', {}, t('e.widget'),
+    w ? h('button', { class: 'btn small danger', id: 'btn-del-widget', text: t('e.delete'), onclick: deleteSelected }) : null));
   S.wdata = null;
-  if (!w) { panel.append(h('p', { class: 'hint', text: 'Select a widget on the grid to edit it.' })); return; }
+  if (!w) { panel.append(h('p', { class: 'hint', text: t('e.widget.select') })); return; }
   const def = defOf(w.type);
   panel.append(h('p', { class: 'muted', text: `${def?.name ?? w.type} (${w.id})` }));
   if (def?.desc) panel.append(h('p', { class: 'hint', text: def.desc }));
@@ -562,15 +582,15 @@ function renderWidgetPanel() {
     const input = h('input', { type: 'number', value: w[k], min: k === 'w' ? ms.w : k === 'h' ? ms.h : 0, dataset: { rect: k }, 'aria-label': k });
     input.addEventListener('change', () => {
       const cand = { x: w.x, y: w.y, w: w.w, h: w.h, [k]: Number(input.value) };
-      if (!okMin(cand, w, ms)) { input.value = w[k]; toast(`Minimum size of ${def?.name ?? w.type} is ${ms.w}x${ms.h}`, 'bad'); }
+      if (!okMin(cand, w, ms)) { input.value = w[k]; toast(t('e.widget.min_size', { name: def?.name ?? w.type, w: ms.w, h: ms.h }), 'bad'); }
       else if (canPlace(page(), S.draft.grid, cand, w.id)) { Object.assign(w, cand); changed(); renderCanvas(); }
-      else { input.value = w[k]; toast('That position is out of the grid or overlaps another widget', 'bad'); }
+      else { input.value = w[k]; toast(t('e.widget.blocked'), 'bad'); }
     });
     rect.append(h('div', {}, h('label', { text: k.toUpperCase() }), input));
   }
   panel.append(rect);
-  if (!def) { panel.append(h('p', { class: 'hint', text: 'No definition for this widget type.' })); return; }
-  if (!def.options.length) panel.append(h('p', { class: 'hint', text: 'This widget has no options.' }));
+  if (!def) { panel.append(h('p', { class: 'hint', text: t('e.widget.no_def') })); return; }
+  if (!def.options.length) panel.append(h('p', { class: 'hint', text: t('e.widget.no_options') }));
 
   const rows = [];
   const refreshWhen = () => { for (const r of rows) r.el.hidden = !optionVisible(def, r.od, w.options); };
@@ -607,10 +627,10 @@ function renderWidgetPanel() {
 function actionsBox(w, def) {
   const out = h('pre', { class: 'result', id: 'action-result', hidden: true });
   const saved = isSaved(w);
-  return h('div', { class: 'actions' }, h('div', { class: 'ftitle', text: 'Actions' }),
+  return h('div', { class: 'actions' }, h('div', { class: 'ftitle', text: t('e.actions') }),
     h('div', { class: 'row wrap' }, def.actions.map((a) => h('button', {
-      class: 'btn small', type: 'button', text: `Test action: ${a}`, disabled: !saved, dataset: { action: a },
-      title: saved ? '' : 'Save the config first: the agent resolves the widget from its saved config',
+      class: 'btn small', type: 'button', text: t('e.action.test', { name: a }), disabled: !saved, dataset: { action: a },
+      title: saved ? '' : t('e.action.save_first'),
       onclick: async () => {
         out.hidden = false; out.className = 'result'; out.textContent = '...';
         try {
@@ -618,7 +638,7 @@ function actionsBox(w, def) {
           out.textContent = JSON.stringify(r, null, 2);
         } catch (e) { out.className = 'result bad'; out.textContent = `HTTP ${e.status ?? '?'}: ${e.message}`; }
       },
-    }))), saved ? null : h('p', { class: 'hint', text: 'Save the config to test actions.' }), out);
+    }))), saved ? null : h('p', { class: 'hint', text: t('e.action.save_first') }), out);
 }
 
 /** Generic JSON viewer/editor for GET/PUT /api/widget-data/<page>/<widget> (collapsed by default). */
@@ -638,14 +658,14 @@ function dataBox(w) {
   const box = h('details', { class: 'wdata', id: 'wdata', ontoggle: (e) => {
     if (e.target.open) { S.wdata = { page, widget: w.id, rev: 0, isDirty: () => dirty, set: (d) => { ta.value = JSON.stringify(d, null, 2); } }; load(); } else S.wdata = null;
   } },
-  h('summary', { text: 'Widget data (JSON)' }), ta,
+  h('summary', { text: t('e.data.title') }), ta,
   h('div', { class: 'row' },
-    h('button', { class: 'btn small primary', type: 'button', text: 'Save data', onclick: async () => {
+    h('button', { class: 'btn small primary', type: 'button', text: t('e.data.save'), onclick: async () => {
       let v;
       try { v = JSON.parse(ta.value || '{}'); } catch (e) { msg.hidden = false; msg.textContent = `Invalid JSON: ${e.message}`; return; }
-      try { await api('PUT', url, v); dirty = false; msg.hidden = true; toast('Widget data saved', 'ok'); } catch (e) { msg.hidden = false; msg.textContent = e.message; }
+      try { await api('PUT', url, v); dirty = false; msg.hidden = true; toast(t('e.data.saved'), 'ok'); } catch (e) { msg.hidden = false; msg.textContent = e.message; }
     } }),
-    h('button', { class: 'btn small', type: 'button', text: 'Reload', onclick: load })), msg);
+    h('button', { class: 'btn small', type: 'button', text: t('e.data.reload'), onclick: load })), msg);
   return box;
 }
 
@@ -657,119 +677,26 @@ function onWidgetData(ev) {
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-function renderThemePanel() {
-  const panel = $('#theme-panel');
-  const t = S.draft.theme;
-  panel.replaceChildren(h('h2', { text: 'Theme' }));
-  for (const [key, label] of [['bg', 'Background'], ['fg', 'Text'], ['accent', 'Accent'], ['tint', 'Ambient tint']]) {
-    const color = h('input', { type: 'color', value: HEX.test(t[key]) ? t[key] : '#000000', dataset: { theme: key } });
-    const text = h('input', { type: 'text', value: t[key], maxLength: 7, 'aria-label': `${label} hex` });
-    color.addEventListener('input', () => { t[key] = color.value; text.value = color.value; changed(); });
-    text.addEventListener('input', () => { if (HEX.test(text.value)) { t[key] = text.value; color.value = text.value; changed(); } });
-    panel.append(field(label, color, text));
+/** Per-page look: own accent and tint (empty = the theme's). */
+function renderPageLookPanel() {
+  const panel = $('#page-look-panel');
+  const p = page();
+  panel.replaceChildren(h('h2', { text: t('e.page.look') }));
+  if (!p) return;
+  panel.append(h('p', { class: 'hint', text: t('e.page.look_hint') }));
+  for (const [key, label] of [['accent', 'e.page.accent'], ['tint', 'e.page.tint']]) {
+    const base = S.draft.theme[key];
+    const color = h('input', { type: 'color', value: HEX.test(p[key]) ? p[key] : HEX.test(base) ? base : '#000000', dataset: { pageLook: key } });
+    const text = h('input', { type: 'text', value: p[key] ?? '', maxLength: 7, placeholder: base, 'aria-label': t(label) });
+    color.addEventListener('input', () => { p[key] = color.value; text.value = color.value; changed(); });
+    text.addEventListener('input', () => {
+      if (HEX.test(text.value)) { p[key] = text.value; color.value = text.value; changed(); }
+      else if (text.value === '') { p[key] = ''; changed(); }
+    });
+    panel.append(field(t(label), color, text));
   }
-  for (const [key, label, max] of [['radius', 'Corner radius', 40], ['gap', 'Gap', 24]]) {
-    const out = h('span', { text: `${t[key]}px`, style: 'width:40px;text-align:right' });
-    const r = h('input', { type: 'range', min: 0, max, value: t[key], dataset: { theme: key } });
-    r.addEventListener('input', () => { t[key] = Number(r.value); out.textContent = `${t[key]}px`; changed(); });
-    panel.append(field(label, r, out));
-  }
-  const glass = h('input', { type: 'checkbox', checked: t.glass !== false, dataset: { theme: 'glass' } });
-  glass.addEventListener('change', () => { t.glass = glass.checked; changed(); });
-  panel.append(field('Glass cards', glass));
-}
-
-function renderGeneralPanel() {
-  const panel = $('#general-panel');
-  const input = h('input', {
-    type: 'text', id: 'ping-host', value: S.draft.ping_host, placeholder: '1.1.1.1',
-    oninput: (e) => { S.draft.ping_host = e.target.value; changed(); },
-  });
-  panel.replaceChildren(h('h2', { text: 'General' }), field('Ping host', input),
-    h('p', { class: 'hint', text: 'Host used by the Ping widget (TCP connect time on port 443).' }));
-}
-
-function renderWifiPanel() {
-  const panel = $('#wifi-panel');
-  const savedOn = S.server.lan.enabled;
-  const same = S.draft.lan.enabled === savedOn;
-  const cb = h('input', {
-    type: 'checkbox', id: 'lan-enabled', checked: S.draft.lan.enabled,
-    onchange: (e) => { S.draft.lan.enabled = e.target.checked; changed(); renderWifiPanel(); },
-  });
-  const btn = h('button', { class: 'btn', id: 'btn-pair', text: 'Pair a phone', disabled: !(savedOn && same), onclick: startPair });
-  panel.replaceChildren(h('h2', { text: 'Wi-Fi' }),
-    h('label', { class: 'check' }, cb, 'Allow phones over Wi-Fi (LAN)'), btn,
-    h('p', {
-      class: 'hint',
-      text: !same ? 'Save the change first, then pair.' : savedOn ? 'Shows a QR code and a one-time code valid for 2 minutes.' : 'Enable Wi-Fi and save to pair a phone.',
-    }));
-}
-
-// ---------------------------------------------------------------- pairing
-const pair = { timer: null, attempt: null, done: true, base: 0, n: 0 };
-
-function stopPairTimers() { clearInterval(pair.timer); pair.timer = null; }
-
-async function startPair() {
-  const dlg = $('#pair-dialog'), body = $('#pair-body');
-  stopPairTimers();
-  pair.done = false; pair.n = 0;
-  body.replaceChildren(h('h3', { text: 'Pair a phone' }), h('p', { class: 'muted', text: 'Starting...' }));
-  if (!dlg.open) dlg.showModal();
-  let p;
-  try { p = await api('POST', '/api/pair/start'); } catch (e) {
-    pair.done = true;
-    body.replaceChildren(h('h3', { text: 'Pair a phone' }), h('p', { class: 'bad', id: 'pair-error', text: e.message }));
-    return;
-  }
-  pair.attempt = p.attempt;
-  try { pair.base = (await api('GET', '/api/pair/status')).claims ?? 0; } catch { pair.base = 0; }
-  const svg = p.qr ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(p.qr)}` : '';
-  const left = h('b', { id: 'pair-left' });
-  const status = h('p', { id: 'pair-status', class: 'muted', text: 'Waiting for the phone...' });
-  body.replaceChildren(h('h3', { text: 'Pair a phone' }), h('div', { class: 'pair' },
-    svg ? h('img', { src: svg, alt: 'Pairing QR code', id: 'pair-qr' }) : h('div'),
-    h('div', {},
-      h('p', { class: 'muted', text: 'Scan the QR code in the RustBox phone app, or type this code:' }),
-      h('div', { class: 'code', id: 'pair-code', text: p.code }),
-      h('p', { class: 'muted', text: 'Confirm the phone shows the same check string:' }),
-      h('p', { class: 'check', id: 'pair-check', text: p.check }),
-      h('p', { class: 'muted' }, 'Host ', h('b', { text: `${(p.hosts || []).join(', ') || '?'}:${p.port}` }), ' - expires in ', left),
-      status)));
-  const tick = async () => {
-    if (pair.done) return;
-    const remain = Math.max(0, Math.round((p.expires_at - Date.now()) / 1000));
-    left.textContent = `${Math.floor(remain / 60)}:${String(remain % 60).padStart(2, '0')}`;
-    if (remain <= 0) {
-      pair.done = true; stopPairTimers();
-      status.className = 'bad'; status.textContent = 'Code expired.';
-      status.after(h('button', { class: 'btn', id: 'pair-again', text: 'New code', onclick: startPair }));
-      return;
-    }
-    pair.n += 1;
-    if (pair.n % 2 === 0) {
-      try {
-        const s = await api('GET', '/api/pair/status');
-        if ((s.claims ?? 0) > pair.base && !pair.done) {
-          pair.done = true; stopPairTimers();
-          status.className = 'ok'; status.textContent = 'Phone paired successfully.';
-          toast('Phone paired', 'ok');
-        }
-      } catch { /* transient */ }
-    }
-  };
-  tick();
-  pair.timer = setInterval(tick, 1000);
-}
-
-async function closePair() {
-  const wasActive = !pair.done;
-  pair.done = true; stopPairTimers();
-  $('#pair-dialog').close();
-  if (wasActive && pair.attempt != null) {
-    try { await api('POST', '/api/pair/cancel', { attempt: pair.attempt }); } catch { /* ignore */ }
-  }
+  panel.append(h('button', { class: 'btn small', id: 'page-look-reset', type: 'button', text: t('e.page.reset'),
+    disabled: !p.accent && !p.tint, onclick: () => { p.accent = ''; p.tint = ''; changed(); renderPageLookPanel(); } }));
 }
 
 // ---------------------------------------------------------------- preview + change tracking
@@ -796,7 +723,7 @@ function renderAll() {
   if (!S.draft) return;
   if (!page()) S.pageId = S.draft.pages[0]?.id ?? null;
   renderHeader(); renderBanner(); renderPages(); renderPalette(); renderCanvas();
-  renderWidgetPanel(); renderThemePanel(); renderGeneralPanel(); renderWifiPanel(); renderPreview();
+  renderWidgetPanel(); renderPageLookPanel(); renderPreview();
 }
 
 function adopt(cfg) {
@@ -806,6 +733,7 @@ function adopt(cfg) {
   if (!page()) S.pageId = S.draft.pages[0]?.id ?? null;
   if (!sel()) S.selId = null;
   renderAll();
+  loadLang(S.draft.theme?.lang ?? 'auto').then(() => { renderAll(); refreshSettings(); });
 }
 
 async function save() {
@@ -817,7 +745,7 @@ async function save() {
     let cfg = await api('PUT', '/api/config', S.draft);
     if (!cfg || !Array.isArray(cfg.pages)) cfg = await api('GET', '/api/config');
     adopt(cfg);
-    toast('Saved', 'ok');
+    toast(t('e.saved'), 'ok');
   } catch (e) {
     S.serverErrors = e.errors?.length ? e.errors : [e.message];
     renderBanner();
@@ -854,15 +782,17 @@ function connectStream() {
   es.addEventListener('config', (e) => {
     const cfg = JSON.parse(e.data);
     if (!S.server || cfg.config_rev <= S.server.config_rev) return;
-    if (isDirty()) { S.externalCfg = cfg; renderBanner(); } else { adopt(cfg); toast('Config updated elsewhere'); }
+    if (isDirty()) { S.externalCfg = cfg; renderBanner(); } else { adopt(cfg); toast(t('e.toast.external')); }
   });
 }
 
 async function boot() {
+  await loadLang('auto');
   $('#btn-save').addEventListener('click', save);
   $('#btn-revert').addEventListener('click', revert);
   $('#btn-add-page').addEventListener('click', openTemplateDialog);
   $('#pair-close').addEventListener('click', closePair);
+  initSettings({ S, h, api, toast, changed, renderAll, refreshSecrets, setLang: applyLang });
   $('#pair-dialog').addEventListener('cancel', (e) => { e.preventDefault(); closePair(); });
   setupCanvas();
   window.addEventListener('beforeunload', (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
@@ -877,6 +807,7 @@ async function boot() {
       api('GET', '/api/info'), api('GET', '/api/config'), api('GET', '/api/templates'), api('GET', '/api/widgets'),
     ]);
     S.info = info; S.online = true; S.templates = templates; S.defs = defs;
+    await loadLang(cfg.theme?.lang ?? 'auto');
     await loadWidgetModules();
     await refreshSecrets();
     adopt(cfg);
@@ -884,7 +815,7 @@ async function boot() {
     S.online = false; renderHeader();
     const b = $('#banner');
     b.className = 'banner'; b.hidden = false;
-    b.textContent = `Cannot reach the agent: ${e.message}`;
+    b.textContent = t('e.err.unreachable', { msg: e.message });
     return;
   }
   connectStream();

@@ -7,6 +7,7 @@ use super::text::Weight;
 use super::App;
 use crate::core::layout::Rect;
 use crate::core::manager::PairProgress;
+use crate::core::i18n::{t, t_args};
 use crate::core::model::Palette;
 use crate::core::pairform::{key_at, keypad_layout, Field, Key};
 
@@ -71,7 +72,7 @@ pub fn frame(app: &mut App, w: f32, h: f32, pal: Palette) {
     let fonts = &app.fonts;
     let (fg, muted, accent) = (color(pal.fg), color(pal.muted()), color(pal.accent));
     fonts.draw_fit(
-        "Pair with your PC",
+        t("p.pair.title"),
         info.x,
         info.y + 26.0,
         24.0,
@@ -81,8 +82,8 @@ pub fn frame(app: &mut App, w: f32, h: f32, pal: Palette) {
         fg,
     );
     for (label, value, rect, field) in [
-        ("PC address (Wi-Fi)", &app.form.host, host_box, Field::Host),
-        ("Code from the PC", &app.form.code, code_box, Field::Code),
+        (t("p.pair.host"), &app.form.host, host_box, Field::Host),
+        (t("p.pair.code"), &app.form.code, code_box, Field::Code),
     ] {
         fonts.draw_fit(
             label,
@@ -121,12 +122,12 @@ pub fn frame(app: &mut App, w: f32, h: f32, pal: Palette) {
         );
     }
     let status = match &app.snap.pair {
-        PairProgress::Idle => {
-            "USB: plug the phone in and run the agent - no code needed.".to_string()
+        PairProgress::Idle => t("p.pair.usb").to_string(),
+        PairProgress::Working => t("p.pair.working").to_string(),
+        PairProgress::Done { pc, check } => {
+            t_args("p.pair.done", &[("pc", pc), ("check", check)])
         }
-        PairProgress::Working => "Pairing...".to_string(),
-        PairProgress::Done { pc, check } => format!("Paired with {pc} (check {check})"),
-        PairProgress::Failed(e) => format!("Failed: {e}"),
+        PairProgress::Failed(e) => t_args("p.pair.failed", &[("err", e)]),
     };
     let status_col = if matches!(app.snap.pair, PairProgress::Failed(_)) {
         Color::from_rgba(0xff, 0x5c, 0x5c, 255)
@@ -144,7 +145,7 @@ pub fn frame(app: &mut App, w: f32, h: f32, pal: Palette) {
         status_col,
     );
     fonts.draw_fit(
-        &format!("Link: {}", app.snap.conn_label()),
+        &t_args("p.pair.link", &[("state", app.snap.conn_label())]),
         info.x,
         info.y + 210.0,
         12.0,
@@ -157,7 +158,7 @@ pub fn frame(app: &mut App, w: f32, h: f32, pal: Palette) {
         let close = Rect::new(info.right() - 90.0, info.y, 90.0, 30.0);
         rounded_rect(close, 8.0, color(pal.card()));
         fonts.draw_fit(
-            "Back",
+            t("p.pair.back"),
             close.x + close.w / 2.0,
             close.y + 20.0,
             15.0,
@@ -174,8 +175,8 @@ pub fn frame(app: &mut App, w: f32, h: f32, pal: Palette) {
         let label = match key {
             Key::Char(c) => c.to_string(),
             Key::Backspace => "<".into(),
-            Key::NextField => "Next".into(),
-            Key::Submit => "Pair".into(),
+            Key::NextField => t("p.pair.next").to_string(),
+            Key::Submit => t("p.pair.go").to_string(),
         };
         let bg = match key {
             Key::Submit if app.form.can_submit() => accent,

@@ -225,6 +225,7 @@ mod tests {
             id: "p".into(),
             title: "P".into(),
             widgets: ws,
+            ..Page::default()
         }
     }
 

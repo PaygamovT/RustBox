@@ -106,12 +106,14 @@ fn local_only(method: &Method, path: &str) -> bool {
     if !path.starts_with("/api/") {
         return true; // `/` (editor UI) and everything else outside the API
     }
+    if path == "/api/phones" || path.starts_with("/api/phones/") {
+        return true; // the paired-phone list belongs to the PC's editor
+    }
     matches!(
         (method, path),
         (&Method::PUT, "/api/config")
             | (_, "/api/feeds")
             | (_, "/api/secrets")
-            | (_, "/api/phones")
             | (&Method::PUT | &Method::DELETE, "/api/wallpaper")
             | (_, "/api/pair/start")
             | (_, "/api/pair/cancel")

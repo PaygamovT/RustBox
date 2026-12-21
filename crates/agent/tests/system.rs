@@ -29,6 +29,7 @@ async fn save(h: &Harness, widgets: Vec<Widget>) {
         id: "home".into(),
         title: "Home".into(),
         widgets,
+        ..Page::default()
     }];
     let r = h
         .http

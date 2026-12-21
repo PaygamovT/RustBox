@@ -79,6 +79,7 @@ fn demo_config(mut cfg: Config) -> Config {
                 ..Widget::default()
             },
         ],
+        ..Page::default()
     }];
     cfg
 }
@@ -572,6 +573,7 @@ async fn stack_children_receive_their_actions_and_feeds() {
             .unwrap()
             .clone(),
         }],
+        ..Page::default()
     }];
     let r = h
         .http

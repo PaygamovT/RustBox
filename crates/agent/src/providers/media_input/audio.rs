@@ -273,13 +273,14 @@ mod imp {
 
     const NO: &str = "audio is only supported on Windows";
     pub fn volume() -> Result<Volume> {
-        bail!(NO)
+        let v = crate::hostos::audio::volume()?;
+        Ok(Volume { level: v.level, muted: v.muted })
     }
-    pub fn set_level(_: u8) -> Result<()> {
-        bail!(NO)
+    pub fn set_level(level: u8) -> Result<()> {
+        crate::hostos::audio::set_level(level)
     }
-    pub fn set_mute(_: bool) -> Result<()> {
-        bail!(NO)
+    pub fn set_mute(muted: bool) -> Result<()> {
+        crate::hostos::audio::set_mute(muted)
     }
     pub fn capture_loop(_: &Capture) -> Result<()> {
         bail!(NO)

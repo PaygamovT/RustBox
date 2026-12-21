@@ -17,7 +17,7 @@ pub use consts::*;
 pub use feed::{
     active_feed_ids, resolve_feed_ids, split_feed_id, stack_children, FeedEvent, FeedInfo,
 };
-pub use info::Info;
+pub use info::{Info, UpdateInfo};
 pub use pair::{check_string, PairClaimRequest, PairClaimResponse, PairData, PairStart};
 pub use platform::{ActionRequest, ActionResponse, SecretPut, SecretsList, WidgetDataEvent};
 pub use sse::{parse_sse_event, PageEvent, RawSseEvent, SseError, SseEvent, SseParser, KEEPALIVE};

@@ -32,12 +32,91 @@ struct Cli {
     /// Enable the LAN listener regardless of config.json.
     #[arg(long)]
     lan: bool,
+    /// Run without the tray icon (console program).
+    #[arg(long)]
+    no_tray: bool,
+    /// Started at login: hide the console window (the tray icon is the interface).
+    #[arg(long)]
+    background: bool,
+    /// Turn "start at login" on or off, or print its state, then exit.
+    #[arg(long, value_name = "on|off|status")]
+    autostart: Option<String>,
+    /// With --autostart: only print what would be changed.
+    #[arg(long)]
+    dry_run: bool,
+    /// Check the configured release feed once, print the result, then exit.
+    #[arg(long)]
+    check_update: bool,
+}
+
+/// `--autostart` and `--check-update`: one-shot commands that do not start the agent.
+fn one_shot(cli: &Cli, data_dir: &std::path::Path) -> Option<Result<()>> {
+    if let Some(mode) = cli.autostart.as_deref() {
+        return Some((|| {
+            let custom = (data_dir != default_data_dir()).then_some(data_dir);
+            match mode {
+                "on" | "off" => {
+                    for line in
+                        rustbox_agent::tray::autostart::set(mode == "on", custom, cli.dry_run)?
+                    {
+                        println!("{}{line}", if cli.dry_run { "would: " } else { "done: " });
+                    }
+                    Ok(())
+                }
+                "status" => {
+                    let on = rustbox_agent::tray::autostart::is_enabled(
+                        rustbox_agent::hostos::Os::current(),
+                        &rustbox_agent::tray::autostart::home(),
+                    );
+                    println!("autostart: {}", if on { "on" } else { "off" });
+                    Ok(())
+                }
+                other => anyhow::bail!("--autostart takes on, off or status, not '{other}'"),
+            }
+        })());
+    }
+    if cli.check_update {
+        return Some((|| {
+            let Some(url) = rustbox_agent::update::feed_url(
+                data_dir,
+                std::env::var("RUSTBOX_UPDATE_FEED").ok(),
+            ) else {
+                println!("update   : no release feed configured (set RUSTBOX_UPDATE_FEED or {}/update.json)", data_dir.display());
+                return Ok(());
+            };
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64);
+            let s = rustbox_agent::update::check_once(&url, now);
+            if !s.error.is_empty() {
+                anyhow::bail!("update check failed: {}", s.error);
+            }
+            println!(
+                "update   : running {}, latest {}{}",
+                rustbox_agent::update::CURRENT,
+                s.latest,
+                if s.available {
+                    " (newer, see the release page)"
+                } else {
+                    ""
+                }
+            );
+            if !s.url.is_empty() {
+                println!("           {}", s.url);
+            }
+            Ok(())
+        })());
+    }
+    None
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    let data_dir = cli.data_dir.unwrap_or_else(default_data_dir);
+    let data_dir = cli.data_dir.clone().unwrap_or_else(default_data_dir);
+    if let Some(r) = one_shot(&cli, &data_dir) {
+        return r;
+    }
     let mut opts = AgentOptions::new(&data_dir);
     opts.local_port = cli.local_port;
     opts.usb_port = cli.usb_port;
@@ -66,7 +145,38 @@ async fn main() -> Result<()> {
         Some(a) => println!("lan      : https://{a} (fingerprint {})", agent.fingerprint),
         None => println!("lan      : off"),
     }
-    tokio::signal::ctrl_c().await?;
+    rustbox_agent::update::spawn_checker(&data_dir);
+    let quit = Arc::new(tokio::sync::Notify::new());
+    let phones = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let tray = (!cli.no_tray)
+        .then(|| {
+            let q = quit.clone();
+            rustbox_agent::tray::spawn(rustbox_agent::tray::TrayConfig {
+                local_port: agent.local_addr.port(),
+                data_dir: cli.data_dir.clone(),
+                phones: phones.clone(),
+                on_quit: Box::new(move || q.notify_one()),
+            })
+        })
+        .flatten();
+    match (&tray, cli.no_tray) {
+        (Some(_), _) => {
+            println!("tray     : on (--no-tray to disable)");
+            if cli.background {
+                rustbox_agent::tray::hide_console();
+            }
+        }
+        (None, true) => println!("tray     : off (--no-tray)"),
+        (None, false) => println!("tray     : not available on this system"),
+    }
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(2));
+    loop {
+        tokio::select! {
+            r = tokio::signal::ctrl_c() => { r?; break; }
+            _ = quit.notified() => break,
+            _ = tick.tick() => phones.store(agent.sse_clients(), std::sync::atomic::Ordering::Relaxed),
+        }
+    }
     println!("shutting down");
     if let Some(adb) = adb {
         adb.stop().await;

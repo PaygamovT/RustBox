@@ -813,11 +813,19 @@
     "label": "Show Shut down",
     "kind": "bool",
     "default": true
+   },
+   {
+    "key": "wol",
+    "label": "Wake-on-LAN",
+    "kind": "list",
+    "default": [],
+    "help": "One per line: label | MAC address | optional broadcast address (default 255.255.255.255). Each line adds a Wake button that sends the magic packet; it works without the safety switch above."
    }
   ],
   "feeds": [],
   "actions": [
-   "deck.power"
+   "deck.power",
+   "deck.wol"
   ]
  }
 ]

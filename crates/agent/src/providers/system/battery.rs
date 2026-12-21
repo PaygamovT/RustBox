@@ -24,7 +24,7 @@ pub fn to_json(devices: &[Device]) -> Value {
     })
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(unix), allow(dead_code))]
 /// Guesses the icon kind from a device name.
 pub fn kind_of(name: &str) -> &'static str {
     let l = name.to_lowercase();
@@ -65,7 +65,7 @@ pub fn system_battery() -> Option<Device> {
     }
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(unix), allow(dead_code))]
 /// Parses one `/sys/class/power_supply/<x>` directory given its files.
 pub fn parse_power_supply(get: impl Fn(&str) -> Option<String>) -> Option<Device> {
     if get("type")?.trim() != "Battery" {
@@ -86,7 +86,7 @@ pub fn parse_power_supply(get: impl Fn(&str) -> Option<String>) -> Option<Device
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn linux_devices() -> Vec<Device> {
     let Ok(rd) = std::fs::read_dir("/sys/class/power_supply") else {
         return Vec::new();
@@ -99,9 +99,35 @@ fn linux_devices() -> Vec<Device> {
         .collect()
 }
 
+/// `pmset -g batt` (macOS): ` -InternalBattery-0 (id=1)\t87%; charging; 1:02 remaining present: true`.
+pub fn parse_pmset(out: &str) -> Option<Device> {
+    let line = out.lines().find(|l| l.contains("InternalBattery"))?;
+    let after = line.split_once('\t').map_or(line, |(_, r)| r);
+    let pct_at = after.find('%')?;
+    let digits: String = after[..pct_at].chars().rev().take_while(char::is_ascii_digit).collect::<Vec<_>>().into_iter().rev().collect();
+    let level: u8 = digits.parse::<u32>().ok()?.min(100) as u8;
+    let state = after[pct_at + 1..].trim_start_matches(';').trim().to_lowercase();
+    Some(Device {
+        name: "This computer".into(),
+        kind: "laptop",
+        level,
+        // "charging" and "finishing charge" count, "discharging" and "not charging" do not
+        charging: (state.starts_with("charging") || state.starts_with("finishing charge") || state.starts_with("charged")) && !state.starts_with("not charging"),
+    })
+}
+
+fn mac_battery() -> Option<Device> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let out = crate::hostos::run(&crate::hostos::Cmd::new("pmset", &["-g", "batt"]), std::time::Duration::from_secs(3)).ok()?;
+    parse_pmset(&out)
+}
+
 pub fn sample() -> Value {
     let mut v: Vec<Device> = Vec::new();
-    #[cfg(target_os = "linux")]
+    v.extend(mac_battery());
+    #[cfg(unix)]
     v.extend(linux_devices());
     if let Some(b) = system_battery() {
         v.push(b);
@@ -132,6 +158,18 @@ mod tests {
         let mouse = parse_power_supply(files("Battery", Some("Device"), Some("Logitech MX Master 3\n"))).unwrap();
         assert_eq!((mouse.kind, mouse.name.as_str()), ("mouse", "Logitech MX Master 3"));
         assert!(parse_power_supply(files("Mains", None, None)).is_none());
+    }
+
+    #[test]
+    fn pmset_output() {
+        let out = "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=4653155)\t87%; discharging; 4:12 remaining present: true\n";
+        let d = parse_pmset(out).unwrap();
+        assert_eq!((d.level, d.charging, d.kind), (87, false, "laptop"));
+        let ac = " -InternalBattery-0 (id=1)\t100%; charged; 0:00 remaining present: true";
+        assert!(parse_pmset(ac).unwrap().charging);
+        let on = " -InternalBattery-0 (id=1)\t55%; charging; 1:10 remaining present: true";
+        assert!(parse_pmset(on).unwrap().charging);
+        assert!(parse_pmset("Now drawing from 'AC Power'\n").is_none());
     }
 
     #[test]

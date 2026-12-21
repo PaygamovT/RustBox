@@ -398,6 +398,8 @@ fn workflow_needs_valid_lines_secret_and_confirmation() {
 fn registration_and_catalogue_agree() {
     let mut reg = Registry::new();
     register(&mut reg);
+    // `deck.wol` (the power-controls Wake-on-LAN lines) lives with the host feeds
+    crate::providers::host_feeds::register(&mut reg);
     for kind in [
         "app-dock", "hotkeys", "macro-pad", "snippets", "script-pad", "task-runner", "dev-servers", "project-launcher", "display-profiles", "window-layouts", "midi-pad", "osc-pad", "workflow-runner", "services", "desktops",
         "power-plans", "system-keys", "power-controls",

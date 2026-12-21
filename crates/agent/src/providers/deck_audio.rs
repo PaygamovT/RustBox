@@ -45,6 +45,8 @@ mod win;
 use model::{Backend, Dev, Flow, Panic, Ptt, Role};
 
 const SUPPORTED: bool = cfg!(windows);
+/// Panel brightness also works on Linux (sysfs / brightnessctl).
+const BRIGHT_SUPPORTED: bool = cfg!(any(windows, target_os = "linux"));
 
 fn unsupported() -> Value {
     json!({ "supported": false })
@@ -232,7 +234,7 @@ impl Provider for BrightFeed {
         Duration::from_secs(3)
     }
     fn sample(&self, _: &ProviderCtx, _: Option<&str>) -> Result<Value> {
-        if !SUPPORTED {
+        if !BRIGHT_SUPPORTED {
             return Ok(unsupported());
         }
         let m: Vec<Value> = bright::list()?
@@ -561,7 +563,7 @@ impl ActionHandler for Actions {
     }
 
     fn handle(&self, ctx: &ProviderCtx, w: &Widget, action: &str, args: &Value) -> Result<Value> {
-        if !SUPPORTED {
+        if !(SUPPORTED || BRIGHT_SUPPORTED && action == "brightness.set") {
             bail!("not supported on this operating system");
         }
         win::com_init();

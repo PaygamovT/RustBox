@@ -287,32 +287,43 @@ fn system_keys(w: &WidgetView, r: Rect) -> Result<Vec<Cell>, String> {
 }
 
 fn power(w: &WidgetView, r: Rect) -> Result<Vec<Cell>, String> {
-    if !w.opt_bool("enabled", false) {
+    // Wake-on-LAN lines: `label | MAC | broadcast`; the agent re-reads them, the phone sends the index
+    let wake: Vec<String> = lines(w, "wol").iter().filter(|l| l.split('|').nth(1).is_some_and(|m| !m.trim().is_empty())).map(|l| l.split('|').next().unwrap_or("").trim().to_string()).collect();
+    let enabled = w.opt_bool("enabled", false);
+    if !enabled && wake.is_empty() {
         return Err("Power actions are off. Allow them in the widget settings".into());
     }
-    let mut defs = Vec::new();
+    let mut defs: Vec<(String, String, String)> = Vec::new();
     for (flag, default, icon, label, op) in [
         ("showSleep", true, "🌙", "Sleep", "sleep"),
         ("showHibernate", false, "❄", "Hibernate", "hibernate"),
         ("showRestart", true, "↻", "Restart", "restart"),
         ("showShutdown", true, "⏻", "Shut down", "shutdown"),
     ] {
-        if w.opt_bool(flag, default) {
-            defs.push((icon, label, op));
+        if enabled && w.opt_bool(flag, default) {
+            defs.push((icon.into(), label.into(), op.into()));
         }
     }
-    if defs.is_empty() {
+    if enabled && defs.is_empty() && wake.is_empty() {
         return Err("Turn a button on in the widget settings".into());
     }
-    defs.push(("✖", "Cancel", "abort"));
+    if enabled && !defs.is_empty() {
+        defs.push(("✖".into(), "Cancel".into(), "abort".into()));
+    }
+    for (i, name) in wake.iter().enumerate() {
+        defs.push(("⚡".into(), format!("Wake {name}"), format!("wol:{i}")));
+    }
     let per = r.w / defs.len() as f32;
     let cols = if per >= 76.0 { defs.len() } else if r.w >= 220.0 { 3 } else { 2 };
     Ok(defs
         .iter()
         .zip(grid(r, defs.len(), cols))
         .map(|((i, l, op), rect)| {
+            if let Some(n) = op.strip_prefix("wol:").and_then(|n| n.parse::<usize>().ok()) {
+                return Cell::new(rect, i, l).act("deck.wol", json!({ "index": n }));
+            }
             let c = Cell::new(rect, i, l).act("deck.power", json!({ "op": op }));
-            if *op == "abort" {
+            if op == "abort" {
                 c
             } else {
                 c.confirm(format!("power:{op}"))

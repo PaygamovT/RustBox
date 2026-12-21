@@ -229,13 +229,31 @@ mod imp {
     use anyhow::{bail, Result};
 
     pub fn query() -> Result<Option<Media>> {
-        bail!("media session is only supported on Windows")
+        let Some(n) = crate::hostos::media::query()? else {
+            return Ok(None);
+        };
+        Ok(Some(Media {
+            app: n.app,
+            title: n.title,
+            artist: n.artist,
+            album: n.album,
+            status: n.status,
+            pos_ms: n.pos_ms,
+            dur_ms: n.dur_ms,
+            // MPRIS / AppleScript offer no capability flags: let the buttons try
+            can_prev: true,
+            can_next: true,
+            can_toggle: true,
+        }))
     }
     pub fn thumbnail() -> Result<Option<Vec<u8>>> {
         Ok(None)
     }
-    pub fn control(_: &str) -> Result<()> {
-        bail!("media session is only supported on Windows")
+    pub fn control(op: &str) -> Result<()> {
+        if !cfg!(unix) {
+            bail!("media session is only supported on Windows, Linux and macOS");
+        }
+        crate::hostos::media::control(op)
     }
 }
 

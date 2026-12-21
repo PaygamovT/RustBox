@@ -89,6 +89,9 @@ function renderHeader() {
   if (S.info) {
     chip(null, h('b', { text: S.info.pc }), ` ${S.info.os} v${S.info.version}`);
     chip(null, 'USB ', h('b', { text: `:${S.info.usb_port}` }), ' Wi-Fi ', h('b', { text: `:${S.info.lan_port}` }));
+    const up = S.info.update;
+    if (up && up.available) chip('warn', 'Update ', h('b', { text: up.latest }), ' available', up.url ? h('a', { href: up.url, target: '_blank', rel: 'noopener noreferrer', text: ' details' }) : '');
+    else if (up && up.error) chip(null, 'Update check failed');
   }
   const lan = S.server?.lan.enabled;
   chip(lan ? 'ok' : null, 'Wi-Fi ', h('b', { text: lan ? 'on' : 'off' }));

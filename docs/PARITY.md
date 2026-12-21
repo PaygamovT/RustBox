@@ -195,7 +195,7 @@ Note: our MVP also has `net` and `ping` widget types that the original covers th
 
 ## Non-widget features (all `todo` unless noted)
 - Agent: GPU sensors (NVIDIA/AMD/Intel, Afterburner/LHM), process list/kill, media sessions, per-app audio, brightness, power plans, WoL, clipboard bridge, calendar, battery monitors (Logitech/Razer/Corsair), listening ports, WSL homes, privacy/session lock monitors.
-- Hooks and prompts: Claude Code, Codex, OpenCode, Cursor, Copilot CLI, Pi, Vibe, WorkBuddy, Hermes: state + Allow/Deny from the phone.
+- Hooks and prompts: Claude Code, Codex, OpenCode, Cursor, Copilot CLI, Pi, Vibe, WorkBuddy, Hermes: state + Allow/Deny from the phone. **done (agent + phone, see "Hooks, notifications, plugins" below and docs/HOOKS.md); only Claude Code's formats are the documented ones, the other tools are best effort and untested.**
 - Platform: tray icon, macOS app bundle, installers, auto-update, Linux/macOS builds, QNAP container, plugin system (manifest, approval), browser panel, appearance engine, locales sync, SignPath-style signing (n/a), iOS app (experimental in original).
 - Settings page: full original editor parity (widget catalogue UI, per-widget options, icons upload, sounds, fonts, wallpaper, secrets).
 
@@ -257,3 +257,20 @@ Agent code: `crates/agent/src/providers/deck_media.rs` (+ `deck_media/`), catalo
 - Verified: unit tests with fake Spotify/Plex servers (queue, covers, token refresh and rotation, validation of every action argument, throttling, error texts without tokens), generated WAV decoding, resampler, sleep-timer state machine with a fake backend, soundboard path safety; landscape and portrait `phone_desktop` screenshots against the real agent with stub servers; on this Windows PC: the real SMTC session list (a Telegram session was found), a 3 s tone through the default audio device (no error, finished), a refused radio connection, rejected escape/foreign-url actions.
 - **Not verified live**: real Spotify (refresh flow, queue/library/play on a device), real Plex or Plexamp (timeline poll, skipTo, playMedia parameters follow the public remote-control API from memory), real radio streams (redirects, AAC/ICY), per-app volume fade, seek/shuffle/repeat on real players, Linux/macOS (SMTC/audio report unsupported).
 - Missing: `phone-queue` (needs an Android bridge), Spotify OAuth sign-in (the token comes from a secret), ICY track titles, HLS radio, several simultaneous sounds.
+
+### Hooks, notifications, plugins, browser panel (wave 5)
+
+Rows that were `todo` and are now implemented (the Platform line above still lists "plugin system" and "browser panel" as todo; they are done):
+
+| Feature | State | Where |
+|---|---|---|
+| Hook receiver (localhost, per-install token, 64 KiB limit) | done | `providers/hooks.rs`, `POST /api/hook/<tool>`, docs/HOOKS.md |
+| Session state from hooks into `sessions` | done | merged into feed `ai-sessions` (hook data wins), pending prompts shown as a ring + "N ask you" |
+| Permission prompts: Allow / Deny / Always this session, default deny on timeout | done | `POST /api/prompt/<id>`, phone card `ui/attention.rs`; tap `sessions` to bring the card back |
+| `rustbox-hook` helper + snippets per tool | done | `src/bin/rustbox-hook.rs`, `rustbox-hook snippet <tool>`; installing into real tool configs is manual (never done by RustBox) |
+| Toasts + notification sources with per-source mute | done | always-on feed `attention`, `POST /api/notify` `source`, editor `/plugins`; the `inbox` widget is the notification centre |
+| Plugin system (manifest, folder-hash approval, whitelisted commands/HTTP feeds, actions) | done | `providers/plugins.rs`, docs/PLUGINS.md, editor `/plugins`, widget `plugin` |
+| Browser panel (full-page text view of `html` widget / plugin html, scripts dropped) | done, text only | tap on `html`; no web view on the phone (no JS, CSS, images, forms, links) |
+
+Verified: unit tests (adapters, replies, prompt logic with threads, plugin approval/whitelist/timeout/output cap with real child processes), an in-process agent integration test (`crates/agent/tests/hooks.rs`, includes the helper binary), desktop screenshots of the prompt card (landscape, portrait) and the text panel. **Not verified:** any real coding-agent tool except through synthetic payloads (Codex/Cursor/Copilot/OpenCode/Pi/Vibe/WorkBuddy/Hermes formats are guesses from their docs), a real phone, plugin approval in a real browser session.
+Shared edits outside the group: `protocol::GLOBAL_FEEDS` (feed `attention` is always active), `TapCtx::open_panel/show_prompts`, `Handle::post` in the phone manager, `ai_code/local.rs` (hook sessions merged), `web_public/sites.rs` (`html` tap opens the panel, long press reloads).

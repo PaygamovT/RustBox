@@ -199,7 +199,11 @@ impl Attn {
         style::border(card, 16.0, 1.5, with_alpha(pal.accent, 0.8));
         let (x, mut y) = (card.x + 16.0, card.y + 26.0);
         fonts.draw_aligned(
-            &format!("{} asks permission", agent_name(&p.agent)),
+            &if wide {
+                format!("{} asks permission", agent_name(&p.agent))
+            } else {
+                format!("{} asks", agent_name(&p.agent))
+            },
             x,
             y,
             cw - 100.0,

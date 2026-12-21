@@ -241,6 +241,7 @@ pub fn run(cfg: TrayConfig) -> Result<()> {
         if !Shell_NotifyIconW(NIM_ADD, &nid(hwnd, icon, "RustBox")).as_bool() {
             return Err(anyhow!("the shell refused the tray icon"));
         }
+        println!("tray    : icon added");
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&m);

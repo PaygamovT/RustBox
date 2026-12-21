@@ -45,7 +45,7 @@ code; their `cfg(not(windows))` stubs now call `hostos` instead of bailing.
   `ring`; the task rules forbid installing, so it was not done. `.github/workflows/agent-platforms.yml` runs
   clippy + tests on ubuntu, macOS and Windows runners: that is the real Linux/macOS check.
 * **Never run live**: playerctl/wpctl/pactl/brightnessctl/systemctl/osascript/pmset/loginctl/ss/lsof against
-  real systems, the tray menu clicks on a real desktop session beyond start-up, autostart registration
+  real systems, the tray menu clicks on a real desktop session beyond start-up (the agent ran for real on this PC with the tray on: `Shell_NotifyIconW` accepted the icon, `/api/info` and `/api/pair/start` answered, the process was stopped by PID; the menu was not clicked), autostart registration
   (only its plan and `--dry-run`; nothing was written to the registry, startup folders or LaunchAgents).
 
 ## Tray icon (Windows)

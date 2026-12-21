@@ -113,6 +113,7 @@ fn local_only(method: &Method, path: &str) -> bool {
     }
     if path.starts_with("/api/hook/") || path.starts_with("/api/plugins/") {
         return true;
+    }
     if path == "/api/phones" || path.starts_with("/api/phones/") {
         return true; // the paired-phone list belongs to the PC's editor
     }

@@ -4,8 +4,8 @@
 //! systems nothing calls them, so dead-code warnings are expected there and silenced.
 #![cfg_attr(not(windows), allow(dead_code))]
 pub mod adb;
-pub mod hostos;
 pub mod hook_snippets;
+pub mod hostos;
 pub mod pairing;
 pub mod platform;
 pub mod providers;

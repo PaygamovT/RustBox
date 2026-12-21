@@ -13,8 +13,8 @@ use macroquad::prelude::*;
 use macroquad::window::Conf;
 use rustbox_protocol::{Config, PairData, Theme, DEFAULT_PHONE_PORT};
 
-use crate::core::i18n::{t, t_args};
 use crate::core::demo::{demo_config, demo_counter_config, demo_feed, demo_state};
+use crate::core::i18n::{t, t_args};
 use crate::core::layout::{dot_hit, layout_page, page_dots, Insets, Orientation, Rect};
 use crate::core::manager::{self, ConnState, Handle, ManagerConfig, PairProgress, Snapshot};
 use crate::core::model::{ClockTime, Histories, Palette};
@@ -49,6 +49,11 @@ pub struct AppOptions {
     pub start_page: Option<usize>,
     /// Screenshots: show this toast.
     pub demo_toast: Option<String>,
+    /// Screenshots: language / font / card style used until the agent's theme arrives (demo mode:
+    /// for good).
+    pub lang: Option<String>,
+    pub font: Option<String>,
+    pub card_style: Option<String>,
     /// Save a PNG after this many seconds and exit.
     pub screenshot: Option<(PathBuf, f64)>,
     /// Initial window size (desktop only).
@@ -211,6 +216,16 @@ impl App {
         } else {
             Config::default()
         };
+        let mut config = config;
+        if let Some(l) = &opts.lang {
+            config.theme.lang = l.clone();
+        }
+        if let Some(f) = &opts.font {
+            config.theme.font = f.clone();
+        }
+        if let Some(c) = &opts.card_style {
+            config.theme.card_style = c.clone();
+        }
         let pager = Pager::new(config.pages.len());
         let mut hist = Histories::default();
         if opts.demo {
@@ -784,7 +799,8 @@ impl App {
             Weight::Bold,
             color(pal.fg),
         );
-        let tx = insets.left + 12.0 + self.fonts.width(t("p.overview.title"), 18.0, Weight::Bold) + 12.0;
+        let tx =
+            insets.left + 12.0 + self.fonts.width(t("p.overview.title"), 18.0, Weight::Bold) + 12.0;
         self.fonts.draw_fit(
             t("p.overview.hint"),
             tx,

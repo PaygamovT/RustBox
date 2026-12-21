@@ -315,8 +315,14 @@ mod tests {
     fn script_and_coverage_rules() {
         assert!(bundled_covers("CPU 42% \u{b7} \u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} \u{2014} \u{3a9}\u{3bc}\u{2026}"));
         assert!(!bundled_covers("\u{65e5}\u{672c}\u{8a9e}"));
-        assert!(needs_script("\u{d55c}\u{ad6d}\u{c5b4}") && needs_script("\u{65e5}\u{672c}\u{8a9e}") && needs_script("\u{627}\u{644}\u{639}"));
-        assert!(!needs_script("\u{41f}\u{440}\u{438}\u{432}, \u{c4}\u{d6}\u{dc}"));
+        assert!(
+            needs_script("\u{d55c}\u{ad6d}\u{c5b4}")
+                && needs_script("\u{65e5}\u{672c}\u{8a9e}")
+                && needs_script("\u{627}\u{644}\u{639}")
+        );
+        assert!(!needs_script(
+            "\u{41f}\u{440}\u{438}\u{432}, \u{c4}\u{d6}\u{dc}"
+        ));
         assert!(!script_candidates("ja").is_empty() && script_candidates("de").is_empty());
     }
 }

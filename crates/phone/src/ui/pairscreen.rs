@@ -5,9 +5,9 @@ use macroquad::prelude::*;
 use super::shapes::{color, rounded_rect};
 use super::text::Weight;
 use super::App;
+use crate::core::i18n::{t, t_args};
 use crate::core::layout::Rect;
 use crate::core::manager::PairProgress;
-use crate::core::i18n::{t, t_args};
 use crate::core::model::Palette;
 use crate::core::pairform::{key_at, keypad_layout, Field, Key};
 
@@ -124,9 +124,7 @@ pub fn frame(app: &mut App, w: f32, h: f32, pal: Palette) {
     let status = match &app.snap.pair {
         PairProgress::Idle => t("p.pair.usb").to_string(),
         PairProgress::Working => t("p.pair.working").to_string(),
-        PairProgress::Done { pc, check } => {
-            t_args("p.pair.done", &[("pc", pc), ("check", check)])
-        }
+        PairProgress::Done { pc, check } => t_args("p.pair.done", &[("pc", pc), ("check", check)]),
         PairProgress::Failed(e) => t_args("p.pair.failed", &[("err", e)]),
     };
     let status_col = if matches!(app.snap.pair, PairProgress::Failed(_)) {

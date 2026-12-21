@@ -284,7 +284,11 @@ impl Store {
                 }
             })
             .collect();
-        v.sort_by(|x, y| y.last_seen.cmp(&x.last_seen).then(y.created.cmp(&x.created)));
+        v.sort_by(|x, y| {
+            y.last_seen
+                .cmp(&x.last_seen)
+                .then(y.created.cmp(&x.created))
+        });
         v
     }
 
@@ -295,7 +299,11 @@ impl Store {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty name"));
         }
         let mut a = self.agent.lock().unwrap();
-        match a.keys.iter_mut().find(|k| k.hash.starts_with(id) && id.len() >= 6) {
+        match a
+            .keys
+            .iter_mut()
+            .find(|k| k.hash.starts_with(id) && id.len() >= 6)
+        {
             Some(k) => {
                 k.device = name;
                 k.renamed = true;
@@ -398,7 +406,10 @@ mod tests {
         let list = s.phones();
         assert_eq!(list.len(), 2);
         let flip = list.iter().find(|p| p.name == "Flip 3").unwrap();
-        assert_eq!((flip.via.as_str(), flip.page.as_str(), flip.online), ("usb", "home", false));
+        assert_eq!(
+            (flip.via.as_str(), flip.page.as_str(), flip.online),
+            ("usb", "home", false)
+        );
         // seen + stream presence
         assert!(s.verify_and_touch(&a, 5_000_000));
         assert!(!s.verify_and_touch("nope", 5_000_000));
@@ -417,7 +428,10 @@ mod tests {
         // persisted, and the plain key is still never stored
         s.flush_seen().unwrap();
         let s2 = Store::open(d.path()).unwrap();
-        assert!(s2.phones().iter().any(|p| p.name == "Desk panel" && p.last_seen == 5_000_000));
+        assert!(s2
+            .phones()
+            .iter()
+            .any(|p| p.name == "Desk panel" && p.last_seen == 5_000_000));
         // revoke: the key stops working
         assert!(s2.revoke_phone(&flip.id).unwrap());
         assert!(!s2.verify_key(&a) && s2.verify_key(&b));

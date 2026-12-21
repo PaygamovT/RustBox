@@ -47,7 +47,10 @@ async fn locale_file(Path(file): Path<String>) -> Response {
             .into_iter()
             .map(|(code, name, rtl)| serde_json::json!({ "code": code, "name": name, "rtl": rtl }))
             .collect();
-        return asset("application/json", serde_json::to_string(&list).unwrap_or_default());
+        return asset(
+            "application/json",
+            serde_json::to_string(&list).unwrap_or_default(),
+        );
     }
     let code = file.strip_suffix(".json").unwrap_or("");
     match rustbox_protocol::locale::json(code) {

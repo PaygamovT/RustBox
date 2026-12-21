@@ -50,11 +50,16 @@ impl Drop for PresenceGuard {
 pub fn routes() -> Router<Arc<Hub>> {
     Router::new()
         .route("/api/phones", get(list_phones))
-        .route("/api/phones/{id}", axum::routing::put(rename).delete(revoke))
+        .route(
+            "/api/phones/{id}",
+            axum::routing::put(rename).delete(revoke),
+        )
         .route("/api/phone/report", post(report))
         .route(
             "/api/wallpaper",
-            get(get_wallpaper).put(put_wallpaper).delete(delete_wallpaper),
+            get(get_wallpaper)
+                .put(put_wallpaper)
+                .delete(delete_wallpaper),
         )
         .layer(axum::extract::DefaultBodyLimit::max(MAX_WALLPAPER_UPLOAD))
 }
@@ -72,7 +77,10 @@ fn io_err(e: std::io::Error) -> ApiError {
     if e.kind() == std::io::ErrorKind::InvalidInput {
         ApiError::new(StatusCode::BAD_REQUEST, "the name must not be empty")
     } else {
-        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, format!("cannot save: {e}"))
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("cannot save: {e}"),
+        )
     }
 }
 
@@ -185,7 +193,10 @@ mod tests {
         let img = image::RgbImage::from_pixel(3000, 1500, image::Rgb([10, 200, 30]));
         let mut png = Vec::new();
         image::DynamicImage::ImageRgb8(img)
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageOutputFormat::Png)
+            .write_to(
+                &mut std::io::Cursor::new(&mut png),
+                image::ImageOutputFormat::Png,
+            )
             .unwrap();
         let jpg = downscale(&png).unwrap();
         let back = image::load_from_memory(&jpg).unwrap();

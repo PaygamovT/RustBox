@@ -131,7 +131,11 @@ mod tests {
             for (k, v) in t {
                 assert!(!v.trim().is_empty(), "{l}.{k} is empty");
                 if !k.starts_with('_') {
-                    assert_eq!(placeholders(v), placeholders(&en[k]), "{l}.{k} placeholders");
+                    assert_eq!(
+                        placeholders(v),
+                        placeholders(&en[k]),
+                        "{l}.{k} placeholders"
+                    );
                 }
             }
         }

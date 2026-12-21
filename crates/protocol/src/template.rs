@@ -195,7 +195,10 @@ impl OptionWhen {
         if self.includes_any.is_empty() {
             return *cur == self.eq;
         }
-        let hit = |v: &Value| v.as_str().is_some_and(|s| self.includes_any.iter().any(|x| x == s));
+        let hit = |v: &Value| {
+            v.as_str()
+                .is_some_and(|s| self.includes_any.iter().any(|x| x == s))
+        };
         match cur {
             Value::Array(l) => l.iter().any(hit),
             other => hit(other),
@@ -828,7 +831,9 @@ mod tests {
         assert!(eq.matches(&json!(true)) && !eq.matches(&json!(false)));
         // old catalogue files (no includesAny) still parse and an empty list is not serialized
         let old: OptionWhen = serde_json::from_str(r#"{"key":"a","eq":"x"}"#).unwrap();
-        assert!(!serde_json::to_string(&old).unwrap().contains("includes_any"));
+        assert!(!serde_json::to_string(&old)
+            .unwrap()
+            .contains("includes_any"));
         // visibility falls back to the controlling option's default
         let def = WidgetDef {
             options: vec![OptionDef {

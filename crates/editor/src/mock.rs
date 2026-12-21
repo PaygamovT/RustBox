@@ -515,7 +515,11 @@ async fn rename_phone(
 ) -> Response {
     let name = serde_json::from_slice::<Value>(&body)
         .ok()
-        .and_then(|v| v["name"].as_str().map(|s| s.trim().chars().take(40).collect::<String>()))
+        .and_then(|v| {
+            v["name"]
+                .as_str()
+                .map(|s| s.trim().chars().take(40).collect::<String>())
+        })
         .unwrap_or_default();
     if name.is_empty() {
         return err(StatusCode::BAD_REQUEST, "the name must not be empty");
@@ -541,7 +545,11 @@ async fn revoke_phone(AxState(m): AxState<Mock>, Path(id): Path<String>) -> Resp
 async fn get_wallpaper(AxState(m): AxState<Mock>) -> Response {
     match m.0.wallpaper.lock().unwrap().clone() {
         Some(b) => {
-            let ct = if b.starts_with(&[0x89, b'P']) { "image/png" } else { "image/jpeg" };
+            let ct = if b.starts_with(&[0x89, b'P']) {
+                "image/png"
+            } else {
+                "image/jpeg"
+            };
             ([(axum::http::header::CONTENT_TYPE, ct)], b).into_response()
         }
         None => err(StatusCode::NOT_FOUND, "no wallpaper"),
@@ -553,7 +561,11 @@ async fn put_wallpaper(AxState(m): AxState<Mock>, body: axum::body::Bytes) -> Re
     if !ok {
         return err(StatusCode::BAD_REQUEST, "not a PNG or JPEG image");
     }
-    let rev: String = body.iter().take(4096).fold(7u64, |a, b| a.wrapping_mul(31).wrapping_add(u64::from(*b))).to_string();
+    let rev: String = body
+        .iter()
+        .take(4096)
+        .fold(7u64, |a, b| a.wrapping_mul(31).wrapping_add(u64::from(*b)))
+        .to_string();
     *m.0.wallpaper.lock().unwrap() = Some(body.to_vec());
     Json(json!({ "rev": rev, "bytes": body.len() })).into_response()
 }

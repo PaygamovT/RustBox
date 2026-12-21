@@ -66,7 +66,10 @@ impl Theme {
     /// falls back to the defaults for a bad colour).
     pub fn validate(&self, errs: &mut Vec<String>) {
         if !crate::locale::is_valid(&self.lang) {
-            errs.push(format!("theme.lang '{}' is not a known language", self.lang));
+            errs.push(format!(
+                "theme.lang '{}' is not a known language",
+                self.lang
+            ));
         }
         if !FONTS.contains(&self.font.as_str()) {
             errs.push(format!("theme.font must be one of {}", FONTS.join(", ")));
@@ -590,7 +593,14 @@ mod tests {
         bad.theme.wallpaper = "../x".into();
         bad.pages[0].accent = "red".into();
         let e = errs(&bad);
-        for needle in ["lang", "font", "card_style", "wallpaper_dim", "wallpaper must", "accent"] {
+        for needle in [
+            "lang",
+            "font",
+            "card_style",
+            "wallpaper_dim",
+            "wallpaper must",
+            "accent",
+        ] {
             assert!(e.contains(needle), "{needle} in {e}");
         }
         let mut ok = Config::default();

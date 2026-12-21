@@ -23,7 +23,15 @@ fn png(w: u32, h: u32) -> Vec<u8> {
 async fn phones_are_listed_reported_renamed_and_revoked() {
     let h = Harness::new(false).await;
     let key = h.usb_key().await;
-    let list: Value = h.http.get(h.local("/api/phones")).send().await.unwrap().json().await.unwrap();
+    let list: Value = h
+        .http
+        .get(h.local("/api/phones"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(list["phones"].as_array().unwrap().len(), 1);
     assert_eq!(list["phones"][0]["name"], "usb");
     assert_eq!(list["phones"][0]["via"], "usb");
@@ -42,7 +50,15 @@ async fn phones_are_listed_reported_renamed_and_revoked() {
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::OK);
-    let list: Value = h.http.get(h.local("/api/phones")).send().await.unwrap().json().await.unwrap();
+    let list: Value = h
+        .http
+        .get(h.local("/api/phones"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(list["phones"][0]["name"], "Flip 3");
     assert_eq!(list["phones"][0]["page"], "system");
     let id = list["phones"][0]["id"].as_str().unwrap().to_string();
@@ -50,7 +66,9 @@ async fn phones_are_listed_reported_renamed_and_revoked() {
     // the phone listener cannot list, rename or revoke phones (local editor only)
     for req in [
         h.http.get(h.usb("/api/phones")),
-        h.http.put(h.usb(&format!("/api/phones/{id}"))).json(&json!({"name": "x"})),
+        h.http
+            .put(h.usb(&format!("/api/phones/{id}")))
+            .json(&json!({"name": "x"})),
         h.http.delete(h.usb(&format!("/api/phones/{id}"))),
     ] {
         let r = req.header(KEY_HEADER, &key).send().await.unwrap();
@@ -66,7 +84,15 @@ async fn phones_are_listed_reported_renamed_and_revoked() {
         .await
         .unwrap();
     let _ = stream.chunk().await;
-    let list: Value = h.http.get(h.local("/api/phones")).send().await.unwrap().json().await.unwrap();
+    let list: Value = h
+        .http
+        .get(h.local("/api/phones"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(list["phones"][0]["online"], true);
     drop(stream);
 
@@ -86,7 +112,15 @@ async fn phones_are_listed_reported_renamed_and_revoked() {
         .send()
         .await
         .unwrap();
-    let list: Value = h.http.get(h.local("/api/phones")).send().await.unwrap().json().await.unwrap();
+    let list: Value = h
+        .http
+        .get(h.local("/api/phones"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(list["phones"][0]["name"], "Desk panel");
     let r = h
         .http
@@ -98,7 +132,12 @@ async fn phones_are_listed_reported_renamed_and_revoked() {
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
 
     // revoke: the key stops working at once
-    let r = h.http.delete(h.local(&format!("/api/phones/{id}"))).send().await.unwrap();
+    let r = h
+        .http
+        .delete(h.local(&format!("/api/phones/{id}")))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), StatusCode::OK);
     let r = h
         .http
@@ -108,7 +147,12 @@ async fn phones_are_listed_reported_renamed_and_revoked() {
         .await
         .unwrap();
     assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
-    let r = h.http.delete(h.local(&format!("/api/phones/{id}"))).send().await.unwrap();
+    let r = h
+        .http
+        .delete(h.local(&format!("/api/phones/{id}")))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
 }
 
@@ -120,7 +164,13 @@ async fn wallpaper_is_downscaled_served_and_local_only_to_change() {
     let r = h.http.get(h.local("/api/wallpaper")).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
     // garbage is refused
-    let r = h.http.put(h.local("/api/wallpaper")).body("nope").send().await.unwrap();
+    let r = h
+        .http
+        .put(h.local("/api/wallpaper"))
+        .body("nope")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), StatusCode::BAD_REQUEST);
     // a phone cannot change it
     let r = h
@@ -133,7 +183,13 @@ async fn wallpaper_is_downscaled_served_and_local_only_to_change() {
         .unwrap();
     assert_eq!(r.status(), StatusCode::FORBIDDEN);
     // upload (bigger than the 2 MB default axum limit would allow only if raised: 4000x3000 PNG of one colour is tiny)
-    let r = h.http.put(h.local("/api/wallpaper")).body(png(4000, 2000)).send().await.unwrap();
+    let r = h
+        .http
+        .put(h.local("/api/wallpaper"))
+        .body(png(4000, 2000))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(r.status(), StatusCode::OK);
     let j: Value = r.json().await.unwrap();
     let rev = j["rev"].as_str().unwrap().to_string();
@@ -155,7 +211,11 @@ async fn wallpaper_is_downscaled_served_and_local_only_to_change() {
     let r = h.http.get(h.usb("/api/wallpaper")).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
     // remove
-    h.http.delete(h.local("/api/wallpaper")).send().await.unwrap();
+    h.http
+        .delete(h.local("/api/wallpaper"))
+        .send()
+        .await
+        .unwrap();
     let r = h.http.get(h.local("/api/wallpaper")).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
 }

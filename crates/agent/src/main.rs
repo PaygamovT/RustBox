@@ -35,6 +35,9 @@ struct Cli {
     /// Run without the tray icon (console program).
     #[arg(long)]
     no_tray: bool,
+    /// Never tunnel over USB: phones connect over Wi-Fi even while a cable charges them.
+    #[arg(long)]
+    no_usb: bool,
     /// Started at login: hide the console window (the tray icon is the interface).
     #[arg(long)]
     background: bool,
@@ -125,7 +128,7 @@ async fn main() -> Result<()> {
     opts.extra_local_router = Some(rustbox_editor::router());
     let agent = start(opts, Arc::new(SystemStats::new())).await?;
     let usb_port = agent.usb_addr.port();
-    let adb = find_adb(None).map(|path| {
+    let adb = find_adb(None).filter(|_| !cli.no_usb).map(|path| {
         println!(
             "adb      : {} (reverse tcp:{DEFAULT_PHONE_PORT} -> {usb_port})",
             path.display()
@@ -136,7 +139,12 @@ async fn main() -> Result<()> {
         )
     });
     if adb.is_none() {
-        println!("adb      : not found (USB tunnel disabled)");
+        let why = if cli.no_usb {
+            "off (--no-usb)"
+        } else {
+            "not found"
+        };
+        println!("adb      : {why}, USB tunnel disabled");
     }
     println!("data dir : {}", data_dir.display());
     println!("local    : http://{}", agent.local_addr);

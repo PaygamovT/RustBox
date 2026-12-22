@@ -4,9 +4,10 @@
 
 use std::collections::HashSet;
 
+use crate::ui::screen::mouse_position;
 use macroquad::prelude::{
     draw_rectangle, is_key_pressed, is_mouse_button_down, is_mouse_button_pressed,
-    is_mouse_button_released, mouse_position, Color, KeyCode, MouseButton,
+    is_mouse_button_released, Color, KeyCode, MouseButton,
 };
 use rustbox_protocol::FeedEvent;
 use serde_json::Value;

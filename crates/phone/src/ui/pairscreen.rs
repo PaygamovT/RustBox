@@ -1,5 +1,6 @@
 //! Pairing screen: host + code fields and an on-screen keypad.
 
+use crate::ui::screen::mouse_position;
 use macroquad::prelude::*;
 
 use super::shapes::{color, rounded_rect};

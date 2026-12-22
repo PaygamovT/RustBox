@@ -1,6 +1,7 @@
 //! `media`, `volume`, `spectrum` and `lyrics`.
 
 use macroquad::prelude::*;
+use crate::ui::screen::{mouse_position};
 use serde_json::{json, Value};
 
 use super::capture;

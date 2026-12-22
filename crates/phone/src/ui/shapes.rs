@@ -1,6 +1,7 @@
 //! Drawing toolkit: colours, rounded rectangles, circles, rings, arcs, lines,
 //! sparklines, progress bars and clipping. All coordinates are logical pixels.
 
+use crate::ui::screen::{screen_dpi_scale, screen_height, screen_width};
 use macroquad::prelude::*;
 
 use crate::core::layout::Rect;

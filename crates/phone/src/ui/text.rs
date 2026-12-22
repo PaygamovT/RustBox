@@ -1,6 +1,7 @@
 //! Fonts and text helpers (crisp on high-DPI screens): measure, draw, fit,
 //! align, ellipsize, wrap and icon glyphs.
 
+use crate::ui::screen::screen_dpi_scale;
 use macroquad::prelude::*;
 
 /// Fonts looked up at run time (nothing is bundled): Android system fonts first,
@@ -53,6 +54,41 @@ const SYMBOL_CANDIDATES: &[&str] = &[
     "C:\\Windows\\Fonts\\seguisym.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 ];
+
+/// Symbols the first Android font lacks (`⚡`, `❄`).
+const SYMBOL2_CANDIDATES: &[&str] = &["/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf"];
+
+/// How an icon is drawn on Android, whose only emoji font is a colour one (not rasterisable).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Icon {
+    /// In the main symbol font.
+    Font,
+    /// In the second symbol font.
+    Font2,
+    Moon,
+    Power,
+    Screen,
+    Lock,
+    Clipboard,
+    /// Replaced by a gear.
+    Gear,
+    /// No picture: leave the space empty rather than show an empty box.
+    Missing,
+}
+
+fn android_icon(glyph: &str) -> Icon {
+    match glyph.chars().next().map_or(0, |c| c as u32) {
+        0x26a1 | 0x2744 => Icon::Font2,
+        0x1f319 => Icon::Moon,
+        0x23fb => Icon::Power,
+        0x1f4bb | 0x1f5a5 => Icon::Screen,
+        0x1f512 => Icon::Lock,
+        0x1f4cb => Icon::Clipboard,
+        0x1f6e0 | 0x1f419 => Icon::Gear,
+        0x1f000.. => Icon::Missing,
+        _ => Icon::Font,
+    }
+}
 
 /// Bundled monospace fonts (SIL Open Font License, see `assets/fonts/OFL-*.txt`).
 const JETBRAINS: &[u8] = include_bytes!("../../assets/fonts/JetBrainsMono.ttf");
@@ -120,6 +156,9 @@ pub struct Fonts {
     regular: Option<Font>,
     bold: Option<Font>,
     symbols: Option<Font>,
+    symbols2: Option<Font>,
+    /// The system has no real bold face (variable fonts load at regular weight): thicken it.
+    fake_bold: bool,
     /// The font the user picked (`None` = system).
     bundled: Option<Font>,
     /// System font for the language's script (CJK / Arabic).
@@ -150,6 +189,9 @@ impl Fonts {
         let regular = load_first(FONT_CANDIDATES);
         let bold = load_first(BOLD_CANDIDATES).or_else(|| regular.clone());
         let symbols = load_first(SYMBOL_CANDIDATES).or_else(|| regular.clone());
+        let symbols2 = load_first(SYMBOL2_CANDIDATES);
+        let probe = |f: &Option<Font>| measure_text("Wmag08", f.as_ref(), 64, 1.0).width;
+        let fake_bold = regular.is_some() && probe(&regular) == probe(&bold);
         let bytes = match font {
             "jetbrains" => Some(JETBRAINS),
             "sharetech" => Some(SHARETECH),
@@ -162,6 +204,8 @@ impl Fonts {
             regular,
             bold,
             symbols,
+            symbols2,
+            fake_bold,
             bundled,
             script,
         }
@@ -201,18 +245,30 @@ impl Fonts {
         let k = screen_dpi_scale().max(1.0);
         // whole device pixels keep the glyphs crisp
         let snap = |v: f32| (v * k).round() / k;
-        draw_text_ex(
-            text,
-            snap(x),
-            snap(y),
-            TextParams {
-                font: self.font(w, text),
-                font_size: (size * k).round().max(1.0) as u16,
-                font_scale: 1.0 / k,
-                color,
-                ..Default::default()
-            },
-        );
+        let font = self.font(w, text);
+        let thick = w == Weight::Bold
+            && self.fake_bold
+            && match (font, self.bold.as_ref()) {
+                (Some(a), Some(b)) => std::ptr::eq(a, b),
+                _ => false,
+            };
+        // a second pass, shifted by a fraction of the stem, stands in for the bold face
+        let shift = (size * k / 26.0).max(0.6) / k;
+        let passes = if thick { 2 } else { 1 };
+        for i in 0..passes {
+            draw_text_ex(
+                text,
+                snap(x) + shift * i as f32,
+                snap(y),
+                TextParams {
+                    font,
+                    font_size: (size * k).round().max(1.0) as u16,
+                    font_scale: 1.0 / k,
+                    color,
+                    ..Default::default()
+                },
+            );
+        }
     }
 
     /// Largest size `<= max_size` at which `text` fits `max_w`.
@@ -312,15 +368,26 @@ impl Fonts {
     /// Draw an icon glyph / emoji centred on `(cx, cy)` using the symbol font
     /// (monochrome; colour emoji are not supported by macroquad's rasteriser).
     pub fn draw_icon(&self, glyph: &str, cx: f32, cy: f32, size: f32, color: Color) {
+        let icon = if cfg!(target_os = "android") {
+            android_icon(glyph)
+        } else {
+            Icon::Font
+        };
+        let (glyph, font) = match icon {
+            Icon::Font => (glyph, self.symbols.as_ref()),
+            Icon::Font2 => (glyph, self.symbols2.as_ref().or(self.symbols.as_ref())),
+            Icon::Gear => ("\u{2699}", self.symbols.as_ref()),
+            other => return draw_shape_icon(other, cx, cy, size, color),
+        };
         let k = screen_dpi_scale().max(1.0);
         let px = (size * k).round().max(1.0) as u16;
-        let m = measure_text(glyph, self.symbols.as_ref(), px, 1.0 / k);
+        let m = measure_text(glyph, font, px, 1.0 / k);
         draw_text_ex(
             glyph,
             cx - m.width / 2.0,
             cy + m.offset_y / 2.0 - m.height / 2.0 + m.height * 0.5,
             TextParams {
-                font: self.symbols.as_ref(),
+                font,
                 font_size: px,
                 font_scale: 1.0 / k,
                 color,
@@ -330,9 +397,78 @@ impl Fonts {
     }
 }
 
+fn draw_shape_icon(icon: Icon, cx: f32, cy: f32, size: f32, col: Color) {
+    use crate::core::layout::Rect;
+    use crate::ui::shapes::{arc, rounded_rect};
+    use std::f32::consts::{PI, TAU};
+    let r = size * 0.4;
+    let t = (size * 0.09).max(1.2);
+    match icon {
+        Icon::Moon => {
+            // crescent: the strip between a big arc and a flatter one with the same ends
+            const N: usize = 32;
+            let (a0, a1) = (0.05 * PI, 1.45 * PI);
+            let end = |a: f32| vec2(cx + r * a.cos(), cy + r * a.sin());
+            let (p0, p1) = (end(a0), end(a1));
+            let mid = (p0 + p1) / 2.0;
+            let out = vec2(cx, cy) - mid;
+            let at = |i: usize| {
+                let f = i as f32 / N as f32;
+                let outer = end(a0 + (a1 - a0) * f);
+                let inner = p0 + (p1 - p0) * f + out * 1.6 * (PI * f).sin();
+                (outer, inner)
+            };
+            for i in 0..N {
+                let ((o0, i0), (o1, i1)) = (at(i), at(i + 1));
+                draw_triangle(o0, i0, o1, col);
+                draw_triangle(i0, o1, i1, col);
+            }
+        }
+        Icon::Power => {
+            arc(cx, cy, r, t, -PI / 2.0 + 0.6, -PI / 2.0 + TAU - 0.6, col);
+            rounded_rect(
+                Rect::new(cx - t / 2.0, cy - r * 1.15, t, r * 1.1),
+                t / 2.0,
+                col,
+            );
+        }
+        Icon::Screen => {
+            let (w, h) = (size * 0.8, size * 0.52);
+            let (x, y) = (cx - w / 2.0, cy - h * 0.62);
+            draw_rectangle_lines(x, y, w, h, t * 2.0, col);
+            rounded_rect(Rect::new(cx - w * 0.6, y + h + t, w * 1.2, t), t / 2.0, col);
+        }
+        Icon::Lock => {
+            arc(cx, cy - r * 0.15, r * 0.5, t, PI, TAU, col);
+            rounded_rect(
+                Rect::new(cx - r * 0.8, cy - r * 0.15, r * 1.6, r * 1.15),
+                t,
+                col,
+            );
+        }
+        Icon::Clipboard => {
+            draw_rectangle_lines(cx - r * 0.8, cy - r, r * 1.6, r * 2.0, t * 2.0, col);
+            rounded_rect(
+                Rect::new(cx - r * 0.4, cy - r * 1.2, r * 0.8, r * 0.4),
+                t,
+                col,
+            );
+        }
+        Icon::Font | Icon::Font2 | Icon::Gear | Icon::Missing => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn android_icons() {
+        assert_eq!(android_icon("\u{1f319}"), Icon::Moon);
+        assert_eq!(android_icon("\u{23fb}"), Icon::Power);
+        assert_eq!(android_icon("\u{25b6}"), Icon::Font);
+        assert_eq!(android_icon("\u{1f3b9}"), Icon::Missing);
+    }
 
     #[test]
     fn emoji_are_left_out() {

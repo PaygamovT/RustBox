@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use macroquad::prelude::*;
+use crate::ui::screen::{screen_width, mouse_position};
 use serde_json::{json, Value};
 
 use super::model::{bank_layout, hold, smooth, track_value, Scale};

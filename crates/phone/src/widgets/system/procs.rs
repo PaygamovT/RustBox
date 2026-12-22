@@ -207,7 +207,12 @@ impl WidgetImpl for ProcList {
                 _ => String::new(),
             };
             let sum = format!("{load}{total} processes · {gcount} apps");
-            cx.fonts.draw_fit(&sum, r.right() - 2.0 * seg_w - 14.0, r.y + ts + 2.0, ts, r.w * 0.55, 1.0, Weight::Regular, cx.muted());
+            // between the title and the switch; left out where it would be unreadably small
+            let right = r.right() - 2.0 * seg_w - 14.0;
+            let free = right - r.x - cx.fonts.width(&title, ts + 1.0, Weight::Bold).min(r.w * 0.3) - 12.0;
+            if cx.fonts.width(&sum, ts, Weight::Regular) * 0.8 <= free {
+                cx.fonts.draw_fit(&sum, right, r.y + ts + 2.0, ts, free, 1.0, Weight::Regular, cx.muted());
+            }
         } else {
             cx.fonts.draw_fit(&title, r.x, r.y + ts + 2.0, ts + 1.0, r.w, 0.0, Weight::Bold, cx.fg());
             self.hits.push((Rect::new(r.x, r.y, r.w, head_h), Hit::Sort(if sort == Sort::Cpu { Sort::Mem } else { Sort::Cpu })));

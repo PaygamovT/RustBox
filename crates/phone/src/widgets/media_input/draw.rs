@@ -1,6 +1,7 @@
 //! Small drawing helpers of the media-input widgets.
 
 use macroquad::prelude::*;
+use crate::ui::screen::{screen_width, mouse_position};
 use serde_json::Value;
 
 use crate::core::layout::Rect;

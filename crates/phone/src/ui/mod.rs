@@ -3,6 +3,7 @@
 pub mod attention;
 pub mod image;
 mod pairscreen;
+pub mod screen;
 pub mod shapes;
 pub mod style;
 pub mod text;
@@ -10,6 +11,7 @@ pub mod text;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::ui::screen::{mouse_position, screen_height, screen_width};
 use macroquad::prelude::*;
 use macroquad::window::Conf;
 use rustbox_protocol::{Config, PairData, Theme, DEFAULT_PHONE_PORT};
@@ -84,11 +86,10 @@ pub fn window_conf(opts: &AppOptions) -> Conf {
     }
 }
 
-/// Landscape side margin on Android (logical px = dp): the 3-button navigation
-/// bar is ~48 dp wide and sits on a side that depends on the rotation, so both
-/// sides get it. macroquad/miniquad 0.4 expose no safe-area insets, hence a
-/// constant; tune here if a device needs more.
-pub const ANDROID_LANDSCAPE_SIDE_MARGIN: f32 = 52.0;
+/// Landscape side margin on Android (dp). The window is immersive, so only the camera cutout
+/// has to be cleared; its side depends on the rotation, hence both sides get the margin.
+/// macroquad/miniquad 0.4 expose no safe-area insets; tune here if a device needs more.
+pub const ANDROID_LANDSCAPE_SIDE_MARGIN: f32 = 32.0;
 
 /// Safe-area margins (cutout / navigation bar), tuned for fullscreen Android.
 fn insets_for(android: bool, orientation: Orientation) -> Insets {
@@ -425,6 +426,7 @@ impl App {
                 self.attn.open_panel("Release notes", DEMO_PANEL_HTML);
             }
         }
+        screen::begin_frame();
         let (w, h) = (screen_width(), screen_height());
         self.sync_look();
         let theme = self.config.theme.clone();
@@ -1008,6 +1010,16 @@ impl App {
 
 /// Run the app until the window closes.
 pub async fn run(opts: AppOptions) {
+    #[cfg(target_os = "android")]
+    screen::set_ui_scale(screen::device_density());
+    // desktop preview at a phone's real pixel size, e.g. 2.75
+    #[cfg(not(target_os = "android"))]
+    if let Some(s) = std::env::var("RUSTBOX_UI_SCALE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
+        screen::set_ui_scale(s);
+    }
     let mut app = App::new(opts);
     loop {
         app.frame();

@@ -225,7 +225,7 @@ impl WidgetImpl for Agenda {
         let ttl = w.opt_str("title").filter(|t| !t.is_empty()).unwrap_or("Agenda");
         let Some(events) = events else {
             title(cx, r, ttl);
-            cx.fonts.draw_fit(feed_note(w), r.x, r.y + r.h / 2.0 + 6.0, 13.0, r.w, 0.0, Weight::Regular, cx.muted());
+            crate::ui::empty::draw(cx, Rect::new(r.x, r.y + 28.0, r.w, (r.h - 28.0).max(20.0)), feed_note(w));
             return;
         };
         let today = local_civil(now).date();
@@ -338,7 +338,7 @@ impl WidgetImpl for NextUp {
         let ttl = w.opt_str("title").filter(|t| !t.is_empty()).unwrap_or("Next up");
         let Some(events) = events else {
             title(cx, r, ttl);
-            cx.fonts.draw_fit(feed_note(w), r.x, r.y + r.h / 2.0 + 6.0, 13.0, r.w, 0.0, Weight::Regular, cx.muted());
+            crate::ui::empty::draw(cx, Rect::new(r.x, r.y + 28.0, r.w, (r.h - 28.0).max(20.0)), feed_note(w));
             return;
         };
         let evs: Vec<&Event> = events

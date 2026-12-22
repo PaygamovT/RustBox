@@ -135,7 +135,7 @@ pub fn job_text(j: &JobView, verb_ok: &str) -> String {
     }
 }
 
-/// `n` cells in `cols` columns inside `r`, square-ish, never taller than `1.2 x` their width.
+/// `n` cells in `cols` columns inside `r`, square-ish, never taller than `1.8 x` their width.
 pub fn grid(r: Rect, n: usize, cols: usize) -> Vec<Rect> {
     if n == 0 {
         return Vec::new();
@@ -144,7 +144,7 @@ pub fn grid(r: Rect, n: usize, cols: usize) -> Vec<Rect> {
     let rows = n.div_ceil(cols);
     let gap = 6.0;
     let cw = (r.w - gap * (cols as f32 - 1.0)) / cols as f32;
-    let ch = ((r.h - gap * (rows as f32 - 1.0)) / rows as f32).min(cw * 1.2).max(10.0);
+    let ch = ((r.h - gap * (rows as f32 - 1.0)) / rows as f32).min(cw * 1.8).max(10.0);
     (0..n)
         .map(|i| Rect::new(r.x + (i % cols) as f32 * (cw + gap), r.y + (i / cols) as f32 * (ch + gap), cw, ch))
         .collect()

@@ -33,8 +33,7 @@ fn feed_or_message<'a>(w: &'a WidgetView) -> Result<&'a Value, String> {
 }
 
 fn message(cx: &DrawCtx, r: Rect, text: &str) {
-    cx.fonts
-        .draw_aligned(text, r.x, r.y + r.h / 2.0 + 5.0, r.w, 14.0, Align::Center, Weight::Regular, cx.muted());
+    crate::ui::empty::draw(cx, r, text);
 }
 
 fn fahrenheit(w: &WidgetView) -> bool {

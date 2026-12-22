@@ -80,7 +80,7 @@ impl WidgetImpl for AppsWidget {
         if !apps.is_empty() {
             cx.fonts.draw_fit(&apps.len().to_string(), r.right(), r.y + ts + 1.0, ts, r.w * 0.3, 1.0, Weight::Regular, cx.muted());
         }
-        let msg = |cx: &DrawCtx, m: &str| cx.fonts.draw_fit(m, r.x + r.w / 2.0, r.y + r.h / 2.0 + 6.0, 14.0, r.w, 0.5, Weight::Regular, cx.muted());
+        let msg = |cx: &DrawCtx, m: &str| crate::ui::empty::draw(cx, r, m);
         let Some(d) = data else {
             msg(cx, "Loading…");
             return;

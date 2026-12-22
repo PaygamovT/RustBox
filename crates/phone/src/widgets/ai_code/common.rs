@@ -6,7 +6,6 @@ use serde_json::Value;
 
 use crate::core::layout::Rect;
 use crate::ui::shapes::color;
-use crate::ui::text::{Align, Weight};
 use crate::widgets::{DrawCtx, WidgetView};
 
 pub const WARN: [u8; 3] = [0xff, 0x9f, 0x43];
@@ -92,16 +91,9 @@ pub fn feed_or_message<'a>(w: &'a WidgetView) -> Result<&'a Value, String> {
     }
 }
 
-/// Centred, word-wrapped muted message.
-pub fn message(cx: &DrawCtx, r: Rect, text: &str, col: Color) {
-    let size = 13.0;
-    let lines = cx.fonts.wrap(text, size, r.w, Weight::Regular);
-    let h = lines.len() as f32 * size * 1.35;
-    let mut y = r.y + (r.h - h) / 2.0 + size;
-    for l in lines.iter().take(((r.h / (size * 1.35)) as usize).max(1)) {
-        cx.fonts.draw_aligned(l, r.x, y, r.w, size, Align::Center, Weight::Regular, col);
-        y += size * 1.35;
-    }
+/// Empty / loading / error state.
+pub fn message(cx: &DrawCtx, r: Rect, text: &str) {
+    crate::ui::empty::draw(cx, r, text);
 }
 
 /// `45s`, `12m`, `3h`, `2d` since `then` (ms) for a row's age column.

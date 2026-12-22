@@ -58,38 +58,6 @@ const SYMBOL_CANDIDATES: &[&str] = &[
 /// Symbols the first Android font lacks (`⚡`, `❄`).
 const SYMBOL2_CANDIDATES: &[&str] = &["/system/fonts/NotoSansSymbols-Regular-Subsetted2.ttf"];
 
-/// How an icon is drawn on Android, whose only emoji font is a colour one (not rasterisable).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Icon {
-    /// In the main symbol font.
-    Font,
-    /// In the second symbol font.
-    Font2,
-    Moon,
-    Power,
-    Screen,
-    Lock,
-    Clipboard,
-    /// Replaced by a gear.
-    Gear,
-    /// No picture: leave the space empty rather than show an empty box.
-    Missing,
-}
-
-fn android_icon(glyph: &str) -> Icon {
-    match glyph.chars().next().map_or(0, |c| c as u32) {
-        0x26a1 | 0x2744 => Icon::Font2,
-        0x1f319 => Icon::Moon,
-        0x23fb => Icon::Power,
-        0x1f4bb | 0x1f5a5 => Icon::Screen,
-        0x1f512 => Icon::Lock,
-        0x1f4cb => Icon::Clipboard,
-        0x1f6e0 | 0x1f419 => Icon::Gear,
-        0x1f000.. => Icon::Missing,
-        _ => Icon::Font,
-    }
-}
-
 /// Bundled monospace fonts (SIL Open Font License, see `assets/fonts/OFL-*.txt`).
 const JETBRAINS: &[u8] = include_bytes!("../../assets/fonts/JetBrainsMono.ttf");
 const SHARETECH: &[u8] = include_bytes!("../../assets/fonts/ShareTechMono-Regular.ttf");
@@ -368,16 +336,18 @@ impl Fonts {
     /// Draw an icon glyph / emoji centred on `(cx, cy)` using the symbol font
     /// (monochrome; colour emoji are not supported by macroquad's rasteriser).
     pub fn draw_icon(&self, glyph: &str, cx: f32, cy: f32, size: f32, color: Color) {
-        let icon = if cfg!(target_os = "android") {
-            android_icon(glyph)
-        } else {
-            Icon::Font
-        };
-        let (glyph, font) = match icon {
-            Icon::Font => (glyph, self.symbols.as_ref()),
-            Icon::Font2 => (glyph, self.symbols2.as_ref().or(self.symbols.as_ref())),
-            Icon::Gear => ("\u{2699}", self.symbols.as_ref()),
-            other => return draw_shape_icon(other, cx, cy, size, color),
+        if let Some(name) = crate::ui::icons::from_glyph(glyph) {
+            crate::ui::icons::draw(name, cx, cy, size, color);
+            return;
+        }
+        let first = glyph.chars().next().map_or(0, |c| c as u32);
+        // Android's emoji font cannot be rasterised: no picture instead of an empty box
+        if cfg!(target_os = "android") && first >= 0x1f000 {
+            return;
+        }
+        let font = match first {
+            0x26a1 | 0x2744 => self.symbols2.as_ref().or(self.symbols.as_ref()),
+            _ => self.symbols.as_ref(),
         };
         let k = screen_dpi_scale().max(1.0);
         let px = (size * k).round().max(1.0) as u16;
@@ -397,78 +367,9 @@ impl Fonts {
     }
 }
 
-fn draw_shape_icon(icon: Icon, cx: f32, cy: f32, size: f32, col: Color) {
-    use crate::core::layout::Rect;
-    use crate::ui::shapes::{arc, rounded_rect};
-    use std::f32::consts::{PI, TAU};
-    let r = size * 0.4;
-    let t = (size * 0.09).max(1.2);
-    match icon {
-        Icon::Moon => {
-            // crescent: the strip between a big arc and a flatter one with the same ends
-            const N: usize = 32;
-            let (a0, a1) = (0.05 * PI, 1.45 * PI);
-            let end = |a: f32| vec2(cx + r * a.cos(), cy + r * a.sin());
-            let (p0, p1) = (end(a0), end(a1));
-            let mid = (p0 + p1) / 2.0;
-            let out = vec2(cx, cy) - mid;
-            let at = |i: usize| {
-                let f = i as f32 / N as f32;
-                let outer = end(a0 + (a1 - a0) * f);
-                let inner = p0 + (p1 - p0) * f + out * 1.6 * (PI * f).sin();
-                (outer, inner)
-            };
-            for i in 0..N {
-                let ((o0, i0), (o1, i1)) = (at(i), at(i + 1));
-                draw_triangle(o0, i0, o1, col);
-                draw_triangle(i0, o1, i1, col);
-            }
-        }
-        Icon::Power => {
-            arc(cx, cy, r, t, -PI / 2.0 + 0.6, -PI / 2.0 + TAU - 0.6, col);
-            rounded_rect(
-                Rect::new(cx - t / 2.0, cy - r * 1.15, t, r * 1.1),
-                t / 2.0,
-                col,
-            );
-        }
-        Icon::Screen => {
-            let (w, h) = (size * 0.8, size * 0.52);
-            let (x, y) = (cx - w / 2.0, cy - h * 0.62);
-            draw_rectangle_lines(x, y, w, h, t * 2.0, col);
-            rounded_rect(Rect::new(cx - w * 0.6, y + h + t, w * 1.2, t), t / 2.0, col);
-        }
-        Icon::Lock => {
-            arc(cx, cy - r * 0.15, r * 0.5, t, PI, TAU, col);
-            rounded_rect(
-                Rect::new(cx - r * 0.8, cy - r * 0.15, r * 1.6, r * 1.15),
-                t,
-                col,
-            );
-        }
-        Icon::Clipboard => {
-            draw_rectangle_lines(cx - r * 0.8, cy - r, r * 1.6, r * 2.0, t * 2.0, col);
-            rounded_rect(
-                Rect::new(cx - r * 0.4, cy - r * 1.2, r * 0.8, r * 0.4),
-                t,
-                col,
-            );
-        }
-        Icon::Font | Icon::Font2 | Icon::Gear | Icon::Missing => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn android_icons() {
-        assert_eq!(android_icon("\u{1f319}"), Icon::Moon);
-        assert_eq!(android_icon("\u{23fb}"), Icon::Power);
-        assert_eq!(android_icon("\u{25b6}"), Icon::Font);
-        assert_eq!(android_icon("\u{1f3b9}"), Icon::Missing);
-    }
 
     #[test]
     fn emoji_are_left_out() {

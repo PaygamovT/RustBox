@@ -155,9 +155,7 @@ impl WidgetImpl for PlexPlaylists {
 struct PhoneQueue;
 
 impl WidgetImpl for PhoneQueue {
-    fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
-        let r = cx.inner(rect);
-        heading(cx, r, w, "PHONE QUEUE", "");
+    fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, _w: &WidgetView) {
         message(cx, rect, "The phone's music queue needs an Android media-session bridge that RustBox does not include yet", false);
     }
 }

@@ -154,6 +154,7 @@ impl WidgetImpl for Stack {
         let area = content_rect(rect, dots, n);
         let mut run = |kid: &mut Kid, child: &Widget, at: Rect| {
             let data = child_data(w, child);
+            let _scope = crate::ui::empty::enter(&child.kind, at);
             kid.imp
                 .draw(cx, at, &child_view(w, child, data.as_ref()));
         };

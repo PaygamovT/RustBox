@@ -33,14 +33,9 @@ pub fn feed_of<'a>(w: &'a WidgetView) -> Feed<'a> {
     }
 }
 
-/// Centered two-line message (title + hint) for empty, loading and error states.
-pub fn message(cx: &DrawCtx, rect: Rect, a: &str, b: &str) {
-    let r = cx.inner(rect);
-    let mid = r.y + r.h / 2.0;
-    cx.fonts.draw_aligned(a, r.x, mid, r.w, 14.0, Align::Center, Weight::Bold, cx.fg());
-    for (i, line) in cx.fonts.wrap(b, 12.0, r.w, Weight::Regular).iter().take(3).enumerate() {
-        cx.fonts.draw_aligned(line, r.x, mid + 18.0 + 15.0 * i as f32, r.w, 12.0, Align::Center, Weight::Regular, cx.muted());
-    }
+/// Empty, loading and error states (the widget name comes from its type).
+pub fn message(cx: &DrawCtx, rect: Rect, _name: &str, b: &str) {
+    crate::ui::empty::draw(cx, cx.inner(rect), b);
 }
 
 /// Draw the standard message for a non-data feed state; `true` when it drew one.

@@ -240,8 +240,8 @@ impl WidgetImpl for Presentation {
         let big = Rect::new(r.x, r.y, r.w, r.h - small_h - if small_h > 0.0 { GAP } else { 0.0 });
         let act = |o: &str| Action::with_args("presentation.control", json!({ "op": o }));
         let half = (big.w - GAP) / 2.0;
-        pad_button(cx, &mut self.pad, w, Rect::new(big.x, big.y, half, big.h), "< Prev", false, true, act("prev"), None);
-        pad_button(cx, &mut self.pad, w, Rect::new(big.x + half + GAP, big.y, half, big.h), "Next >", false, true, act("next"), None);
+        pad_button(cx, &mut self.pad, w, Rect::new(big.x, big.y, half, big.h), "Prev", false, true, act("prev"), None);
+        pad_button(cx, &mut self.pad, w, Rect::new(big.x + half + GAP, big.y, half, big.h), "Next", false, true, act("next"), None);
         if small_h > 0.0 {
             let y = r.bottom() - small_h;
             let third = (r.w - 2.0 * GAP) / 3.0;

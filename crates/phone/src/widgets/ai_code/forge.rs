@@ -66,11 +66,11 @@ impl WidgetImpl for Forge {
             } else {
                 "Set the token secret in the widget options"
             };
-            return message(cx, r, hint, cx.muted());
+            return message(cx, r, hint);
         }
         let d = match feed_or_message(w) {
             Ok(d) => d,
-            Err(m) => return message(cx, r, &m, color(WARN)),
+            Err(m) => return message(cx, r, &m),
         };
         let now = unix_ms();
         // header: name, user, unread notifications
@@ -88,7 +88,7 @@ impl WidgetImpl for Forge {
         let notes = if w.opt_bool("notifications", false) { d["notes"].as_array().map(|a| a.as_slice()).unwrap_or_default() } else { &[] };
         if reviews.is_empty() && mine.is_empty() && notes.is_empty() {
             let body = Rect::new(r.x, r.y + 22.0, r.w, r.h - 22.0);
-            return message(cx, body, "Nothing waiting for you", cx.muted());
+            return message(cx, body, "Nothing waiting for you");
         }
         let (head_h, row_h) = (18.0, 22.0);
         let sections = [("Review requests", reviews), ("Your pull requests", mine), ("Notifications", notes)];
@@ -154,15 +154,15 @@ impl WidgetImpl for Stars {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let r = cx.inner(rect);
         if w.feed_ids().is_empty() {
-            return message(cx, r, "Add repositories (owner/name) in the widget options", cx.muted());
+            return message(cx, r, "Add repositories (owner/name) in the widget options");
         }
         let d = match feed_or_message(w) {
             Ok(d) => d,
-            Err(m) => return message(cx, r, &m, color(WARN)),
+            Err(m) => return message(cx, r, &m),
         };
         let repos = d["repos"].as_array().map(|a| a.as_slice()).unwrap_or_default();
         if repos.is_empty() {
-            return message(cx, r, "No repositories", cx.muted());
+            return message(cx, r, "No repositories");
         }
         let changes = w.opt_bool("changes", true);
         let row_h = (r.h / repos.len() as f32).clamp(22.0, 64.0);

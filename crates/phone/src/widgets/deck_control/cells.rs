@@ -36,11 +36,15 @@ pub struct Cell {
     pub small: bool,
     /// Colour chosen in the options (dev-servers); replaces the tone colour.
     pub colour: Option<crate::core::model::Rgb>,
+    /// What the tile runs; used to guess a picture when `icon` is empty.
+    pub hint: String,
+    /// Give a tile without a known picture its first letter.
+    pub letter: bool,
 }
 
 impl Cell {
     fn new(rect: Rect, icon: &str, label: &str) -> Cell {
-        Cell { rect, icon: icon.into(), label: label.into(), sub: String::new(), tone: Tone::Idle, act: None, small: false, colour: None }
+        Cell { rect, icon: icon.into(), label: label.into(), sub: String::new(), tone: Tone::Idle, act: None, small: false, colour: None, hint: String::new(), letter: false }
     }
     fn act(mut self, name: &'static str, args: Value) -> Cell {
         self.act = Some(Act { name, args, confirm_key: None });
@@ -122,6 +126,18 @@ fn items(w: &WidgetView, r: Rect, kind: &str) -> Result<Vec<Cell>, String> {
     let mut out = Vec::new();
     for (i, (e, rect)) in list.iter().zip(rects).enumerate() {
         let mut c = Cell::new(rect, &icon_of(kind, e), &e.label);
+        c.hint = match kind {
+            "hotkeys" => "keyboard".into(),
+            "snippets" => "text".into(),
+            "script-pad" => "terminal".into(),
+            "window-layouts" => "layout".into(),
+            "display-profiles" => "screen".into(),
+            "project-launcher" => "code".into(),
+            "midi-pad" => "music".into(),
+            "osc-pad" => "sliders".into(),
+            _ => e.part(0).to_string(),
+        };
+        c.letter = true;
         let jv = jobs.and_then(|d| job(d, id, i));
         if let Some(j) = &jv {
             c.tone = match j.state {
@@ -146,7 +162,7 @@ fn items(w: &WidgetView, r: Rect, kind: &str) -> Result<Vec<Cell>, String> {
                     c = c.confirm(format!("wf:{i}"));
                     c.icon = "🐙".into();
                 } else if kind == "task-runner" {
-                    c.icon = "🛠".into();
+                    c.hint = "wrench".into();
                 }
             }
             "dev-servers" => {

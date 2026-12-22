@@ -18,7 +18,7 @@ use macroquad::prelude::*;
 
 use super::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 use crate::core::layout::Rect;
-use crate::ui::shapes::{circle, rounded_rect};
+use crate::ui::shapes::rounded_rect;
 use crate::ui::text::{Align, Weight};
 use cells::{Cell, Tone};
 use model::Armed;
@@ -71,31 +71,55 @@ fn tone_color(cx: &DrawCtx, t: Tone) -> Option<Color> {
 }
 
 fn draw_cell(cx: &DrawCtx, c: &Cell, armed: bool, time: f64) {
+    use crate::ui::icons;
     let r = c.rect;
-    let radius = (r.h * 0.18).min(14.0);
+    let radius = (r.h * 0.2).min(16.0);
     let base = cx.track();
+    // picture: the entry's own icon, else one guessed from its text, else the kind's
+    let icon = if c.icon.is_empty() {
+        icons::guess(&c.label, &c.hint).filter(|_| c.letter).or_else(|| icons::from_glyph(&c.hint))
+    } else {
+        icons::from_glyph(&c.icon)
+    };
+    let hue = match icon {
+        Some(name) => icons::tint(name),
+        None if c.letter => Some(icons::hashed_tint(&c.label)),
+        None => None,
+    };
     let tone = if armed { Tone::Fail } else { c.tone };
     let custom = c.colour.filter(|_| !armed).map(crate::ui::shapes::color);
-    match custom.or_else(|| tone_color(cx, tone)) {
-        Some(col) => {
-            let a = if tone == Tone::Running { 0.18 + 0.12 * ((time * 4.0).sin() as f32 * 0.5 + 0.5) } else { 0.22 };
-            // one blended fill (two stacked translucent fills leave dark corners)
-            let mix = |b: f32, t: f32| b * (1.0 - a) + t * a;
-            rounded_rect(r, radius, Color::new(mix(base.r, col.r), mix(base.g, col.g), mix(base.b, col.b), 1.0));
-            circle(r.x + 8.0, r.y + 8.0, 3.5, col);
+    let state = custom.or_else(|| tone_color(cx, tone));
+    let fill = match (state, hue) {
+        (Some(col), _) => {
+            let a = if tone == Tone::Running { 0.24 + 0.14 * ((time * 4.0).sin() as f32 * 0.5 + 0.5) } else { 0.3 };
+            icons::tile_fill(base, col, a)
         }
-        None => rounded_rect(r, radius, base),
-    }
+        // row buttons stay quiet: only their picture is coloured
+        (None, Some(col)) if !c.small => icons::tile_fill(base, col, 0.2),
+        _ => base,
+    };
+    rounded_rect(r, radius, fill);
+    let tint = state.or(hue).unwrap_or(cx.fg());
+    let picture = |x: f32, y: f32, size: f32| match icon {
+        Some(name) => {
+            icons::draw(name, x, y, size, tint);
+        }
+        None if c.icon.is_empty() => icons::monogram(cx.fonts, &c.label, x, y, size, tint),
+        None => cx.fonts.draw_icon(&c.icon, x, y, size, tint),
+    };
+    let has_icon = icon.is_some() || !c.icon.is_empty() || c.letter;
     let label = if armed { "Tap again" } else { c.label.as_str() };
     let wide = r.w > r.h * 2.0;
-    let size = if r.w > r.h * 2.0 { (r.h * 0.3).clamp(12.0, 17.0) } else { (r.h * 0.22).clamp(10.0, 17.0) };
+    let size = if wide { (r.h * 0.3).clamp(12.0, 17.0) } else { (r.h * 0.18).clamp(11.0, 17.0) };
     if c.small {
-        cx.fonts.draw_icon(&c.icon, r.x + r.w / 2.0, r.y + r.h / 2.0, (r.h * 0.4).clamp(12.0, 24.0), cx.fg());
+        picture(r.x + r.w / 2.0, r.y + r.h / 2.0, (r.h * 0.45).clamp(12.0, 24.0));
     } else if wide {
-        let isz = (r.h * 0.46).clamp(14.0, 30.0);
-        cx.fonts.draw_icon(&c.icon, r.x + r.h * 0.5, r.y + r.h / 2.0, isz, cx.fg());
-        let tx = r.x + r.h;
-        let tw = r.w - r.h - 8.0;
+        let side = if has_icon { r.h.min(64.0) } else { 10.0 };
+        if has_icon {
+            picture(r.x + side * 0.5, r.y + r.h / 2.0, (side * 0.5).clamp(14.0, 30.0));
+        }
+        let tx = r.x + side;
+        let tw = r.w - side - 8.0;
         let two = !c.sub.is_empty() && r.h >= 36.0;
         let mid = if two { r.y + r.h * 0.36 } else { r.y + r.h / 2.0 };
         cx.fonts.draw_aligned(label, tx, mid + size * 0.35, tw, size, Align::Left, Weight::Bold, cx.fg());
@@ -103,16 +127,20 @@ fn draw_cell(cx: &DrawCtx, c: &Cell, armed: bool, time: f64) {
             cx.fonts.draw_aligned(&c.sub, tx, r.y + r.h * 0.72 + size * 0.3, tw, size * 0.8, Align::Left, Weight::Regular, cx.muted());
         }
     } else {
-        let has_icon = !c.icon.is_empty();
+        // a low tile has room for the label only
+        let has_icon = has_icon && (r.h >= 44.0 || label.is_empty());
+        let sub = !c.sub.is_empty() && r.h >= 64.0;
         if has_icon {
-            let isz = (r.h * 0.36).clamp(14.0, 34.0);
-            let cy = if label.is_empty() { r.y + r.h / 2.0 } else { r.y + r.h * 0.36 };
-            cx.fonts.draw_icon(&c.icon, r.x + r.w / 2.0, cy, isz, cx.fg());
+            let isz = (r.h * 0.4).clamp(16.0, 44.0).min(r.w * 0.6);
+            let cy = if label.is_empty() { 0.5 } else if sub { 0.32 } else { 0.38 };
+            picture(r.x + r.w / 2.0, r.y + r.h * cy, isz);
         }
-        let mid = if has_icon { r.y + r.h * 0.72 } else { r.y + r.h * 0.45 };
-        cx.fonts.draw_aligned(label, r.x + 4.0, mid + size * 0.35, r.w - 8.0, size, Align::Center, Weight::Bold, cx.fg());
-        if !c.sub.is_empty() && r.h >= 56.0 {
-            cx.fonts.draw_aligned(&c.sub, r.x + 4.0, mid + size * 1.25, r.w - 8.0, size * 0.78, Align::Center, Weight::Regular, cx.muted());
+        let mid = r.y + r.h * if !has_icon { 0.5 } else if sub { 0.68 } else { 0.8 };
+        // shrink a long label before cutting it
+        let size = cx.fonts.fit_size(label, size, r.w - 8.0, Weight::Bold).max(9.0);
+        cx.fonts.draw_aligned(label, r.x + 3.0, mid + size * 0.35, r.w - 6.0, size, Align::Center, Weight::Bold, cx.fg());
+        if sub {
+            cx.fonts.draw_aligned(&c.sub, r.x + 4.0, r.y + r.h * 0.86 + 4.0, r.w - 8.0, 11.0, Align::Center, Weight::Regular, cx.muted());
         }
     }
 }
@@ -127,11 +155,7 @@ impl WidgetImpl for Deck {
         }
         match cells::build(w, r) {
             Err(msg) => {
-                let lines = cx.fonts.wrap(&msg, 14.0, r.w, Weight::Regular);
-                let top = r.y + r.h / 2.0 - lines.len() as f32 * 10.0;
-                for (i, l) in lines.iter().enumerate() {
-                    cx.fonts.draw_aligned(l, r.x, top + i as f32 * 20.0 + 5.0, r.w, 14.0, Align::Center, Weight::Regular, cx.muted());
-                }
+                crate::ui::empty::draw(cx, r, &msg);
             }
             Ok(list) => {
                 for c in &list {

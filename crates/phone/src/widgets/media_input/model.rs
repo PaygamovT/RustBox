@@ -83,8 +83,8 @@ pub fn player_offset(lines: &[String], app: &str) -> Option<i64> {
     })
 }
 
-/// `label | action | icon` entries.
-pub fn parse_items(lines: &[String]) -> Vec<(String, String)> {
+/// `label | action | icon` entries as `(label, icon, action)`.
+pub fn parse_items(lines: &[String]) -> Vec<(String, String, String)> {
     lines
         .iter()
         .filter_map(|l| {
@@ -95,7 +95,7 @@ pub fn parse_items(lines: &[String]) -> Vec<(String, String)> {
                 return None;
             }
             let icon = it.next().unwrap_or("");
-            Some((label.to_string(), icon.to_string()))
+            Some((label.to_string(), icon.to_string(), spec.to_string()))
         })
         .collect()
 }
@@ -362,7 +362,7 @@ mod tests {
 
     #[test]
     fn items_and_profiles() {
-        assert_eq!(parse_items(&["A | keys:a | x".into(), "bad".into()]), vec![("A".to_string(), "x".to_string())]);
+        assert_eq!(parse_items(&["A | keys:a | x".into(), "bad".into()]), vec![("A".to_string(), "x".to_string(), "keys:a".to_string())]);
         let p = console_profile(&["ps.exe: B=b; Undo=ctrl+z; dial=[,]".into(), "*: M=mute".into()], "PS.exe").unwrap();
         assert_eq!(p.0, ["B", "Undo"]);
         assert!(p.1);

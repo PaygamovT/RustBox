@@ -37,11 +37,7 @@ pub fn data_or_note<'a>(cx: &DrawCtx, r: Rect, w: &'a WidgetView, id: &str, what
 }
 
 pub fn note(cx: &DrawCtx, r: Rect, text: &str) {
-    let lines = cx.fonts.wrap(text, 14.0, r.w - 8.0, Weight::Regular);
-    let h = lines.len() as f32 * 18.0;
-    for (i, l) in lines.iter().take(6).enumerate() {
-        text_center(cx, l, r.x + r.w / 2.0, r.y + (r.h - h) / 2.0 + 9.0 + i as f32 * 18.0, 14.0, r.w, Weight::Regular, cx.muted());
-    }
+    crate::ui::empty::draw(cx, r, text);
 }
 
 pub fn text_left(cx: &DrawCtx, text: &str, x: f32, mid: f32, size: f32, max_w: f32, weight: Weight, col: Color) {

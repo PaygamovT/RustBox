@@ -41,18 +41,9 @@ pub fn feed<'a>(w: &'a WidgetView, prefix: &str, setup_hint: &str) -> Feed<'a> {
     }
 }
 
-/// Centred wrapped message in the card.
-pub fn message(cx: &DrawCtx, rect: Rect, text: &str, is_error: bool) {
-    let r = cx.inner(rect);
-    let size = 13.0;
-    let lines = cx.fonts.wrap(text, size, r.w, Weight::Regular);
-    let lh = size + 4.0;
-    let shown = lines.len().min(((r.h / lh) as usize).max(1));
-    let top = r.y + (r.h - lh * shown as f32) / 2.0 + size;
-    let col = if is_error { bad() } else { cx.muted() };
-    for (i, l) in lines.iter().take(shown).enumerate() {
-        cx.fonts.draw_aligned(l, r.x, top + lh * i as f32, r.w, size, Align::Center, Weight::Regular, col);
-    }
+/// Empty / loading / error state.
+pub fn message(cx: &DrawCtx, rect: Rect, text: &str, _is_error: bool) {
+    crate::ui::empty::draw(cx, cx.inner(rect), text);
 }
 
 pub fn str_of<'a>(v: &'a Value, k: &str) -> &'a str {

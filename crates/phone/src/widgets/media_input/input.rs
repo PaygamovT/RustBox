@@ -36,26 +36,35 @@ fn lines(w: &WidgetView, key: &str) -> Vec<String> {
 }
 
 fn msg(cx: &DrawCtx, r: Rect, text: &str) {
-    let lines = cx.fonts.wrap(text, 14.0, r.w, Weight::Regular);
-    let top = r.y + r.h / 2.0 - lines.len() as f32 * 10.0;
-    for (i, l) in lines.iter().enumerate() {
-        text_center(cx, l, r.x + r.w / 2.0, top + i as f32 * 20.0, 14.0, r.w, Weight::Regular, cx.muted());
-    }
+    crate::ui::empty::draw(cx, r, text);
 }
 
-/// A key cap with an optional icon on top of its label.
-fn key_cap(cx: &DrawCtx, r: Rect, icon: &str, label: &str, show_label: bool) {
-    rounded_rect(r, (r.h * 0.18).min(14.0), cx.track());
-    let size = (r.h * 0.22).clamp(10.0, 18.0);
-    let has_icon = !icon.is_empty();
-    if has_icon {
-        let isz = (r.h * 0.38).clamp(14.0, 36.0);
+/// A key cap: tinted tile, icon (given, guessed from the text, or the first letter) and label.
+fn key_cap(cx: &DrawCtx, r: Rect, icon: &str, label: &str, action: &str, show_label: bool) {
+    use crate::ui::icons;
+    let guessed = if icon.is_empty() { icons::guess(label, action) } else { icons::from_glyph(icon) };
+    let tint = guessed.and_then(icons::tint).unwrap_or_else(|| icons::hashed_tint(label));
+    rounded_rect(r, (r.h * 0.2).min(16.0), icons::tile_fill(cx.track(), tint, 0.2));
+    let show_label = show_label && !label.is_empty();
+    // a low tile has room for one of the two only
+    let show_icon = r.h >= 44.0 || !show_label;
+    if show_icon {
+        let isz = (r.h * 0.4).clamp(16.0, 44.0).min(r.w * 0.6);
         let cy = if show_label { r.y + r.h * 0.38 } else { r.y + r.h / 2.0 };
-        cx.fonts.draw_icon(icon, r.x + r.w / 2.0, cy, isz, cx.fg());
+        let mid = r.x + r.w / 2.0;
+        match guessed {
+            Some(name) => {
+                icons::draw(name, mid, cy, isz, tint);
+            }
+            None if icon.is_empty() => icons::monogram(cx.fonts, label, mid, cy, isz, tint),
+            None => cx.fonts.draw_icon(icon, mid, cy, isz, tint),
+        }
     }
-    if show_label && !label.is_empty() {
-        let mid = if has_icon { r.y + r.h * 0.78 } else { r.y + r.h / 2.0 };
-        text_center(cx, label, r.x + r.w / 2.0, mid, size, r.w - 8.0, Weight::Bold, cx.fg());
+    if show_label {
+        let size = (r.h * 0.19).clamp(11.0, 17.0);
+        let mid = if show_icon { r.y + r.h * 0.8 } else { r.y + r.h / 2.0 };
+        let size = cx.fonts.fit_size(label, size, r.w - 8.0, Weight::Bold).max(9.0);
+        text_center(cx, label, r.x + r.w / 2.0, mid, size, r.w - 6.0, Weight::Bold, cx.fg());
     }
 }
 
@@ -68,7 +77,7 @@ fn grid(r: Rect, n: usize, cols: usize) -> Vec<Rect> {
     let rows = n.div_ceil(cols);
     let gap = 6.0;
     let cw = (r.w - gap * (cols as f32 - 1.0)) / cols as f32;
-    let ch = ((r.h - gap * (rows as f32 - 1.0)) / rows as f32).min(cw * 1.2).max(10.0);
+    let ch = ((r.h - gap * (rows as f32 - 1.0)) / rows as f32).min(cw * 1.8).max(10.0);
     (0..n)
         .map(|i| Rect::new(r.x + (i % cols) as f32 * (cw + gap), r.y + (i / cols) as f32 * (ch + gap), cw, ch))
         .collect()
@@ -78,7 +87,7 @@ fn grid(r: Rect, n: usize, cols: usize) -> Vec<Rect> {
 
 struct Shortcuts;
 
-fn item_rects(rect: Rect, w: &WidgetView) -> (Vec<(String, String)>, Vec<Rect>) {
+fn item_rects(rect: Rect, w: &WidgetView) -> (Vec<(String, String, String)>, Vec<Rect>) {
     let items = parse_items(&lines(w, "items"));
     let cols = w.opt_f64("columns", 4.0) as usize;
     let rects = grid(inner(rect), items.len(), cols);
@@ -91,8 +100,8 @@ impl WidgetImpl for Shortcuts {
         if items.is_empty() {
             return msg(cx, inner(rect), "No shortcuts yet: add lines like  Mute | keys:ctrl+shift+m  in the widget settings");
         }
-        for ((label, icon), r) in items.iter().zip(&rects) {
-            key_cap(cx, *r, icon, label, true);
+        for ((label, icon, action), r) in items.iter().zip(&rects) {
+            key_cap(cx, *r, icon, label, action, true);
         }
     }
 
@@ -111,7 +120,7 @@ impl WidgetImpl for BigButton {
         if w.opt_str("action").unwrap_or("").is_empty() {
             return msg(cx, r, "Set an action in the widget settings");
         }
-        key_cap(cx, r, w.opt_str("icon").unwrap_or(""), w.opt_str("label").unwrap_or(""), w.opt_bool("showLabel", true));
+        key_cap(cx, r, w.opt_str("icon").unwrap_or(""), w.opt_str("label").unwrap_or(""), w.opt_str("action").unwrap_or(""), w.opt_bool("showLabel", true));
     }
 
     fn on_tap(&mut self, cx: &mut TapCtx, _rect: Rect, _pos: Vec2) -> Option<Action> {
@@ -233,18 +242,20 @@ impl WidgetImpl for Clipboard {
         if !title.is_empty() {
             text_mid(cx, title, r.x, r.y + 9.0, 14.0, r.w, Weight::Bold, cx.fg());
         }
+        let top = if title.is_empty() { 0.0 } else { 26.0 };
+        let area = Rect::new(r.x, r.y + top, r.w, (r.h - top).max(20.0));
         if !w.opt_bool("record", false) {
-            return msg(cx, r, "Recording is off. Turn it on in the widget settings to see what is copied on the PC.");
+            return msg(cx, area, "Recording is off. Turn it on in the widget settings to see what is copied on the PC.");
         }
         let Some((d, _)) = feed_prefixed(w, "clipboard:") else {
-            return msg(cx, r, "waiting for the PC...");
+            return msg(cx, area, "waiting for the PC...");
         };
         if d["supported"] == json!(false) {
-            return msg(cx, r, "Clipboard history: Windows only");
+            return msg(cx, area, "Clipboard history: Windows only");
         }
         let items: Vec<&str> = d["items"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         if items.is_empty() {
-            return msg(cx, r, "Nothing copied yet");
+            return msg(cx, area, "Nothing copied yet");
         }
         for (row, text) in clip_rows(r, items.len(), !title.is_empty()).iter().zip(&items) {
             rounded_rect(*row, 8.0, cx.track());
@@ -338,7 +349,7 @@ impl WidgetImpl for Console {
         };
         let (rects, dial) = console_layout(r, labels.len(), w.opt_bool("dial", true) && has_dial);
         for (l, rc) in labels.iter().zip(&rects) {
-            key_cap(cx, *rc, "", l, true);
+            key_cap(cx, *rc, "", l, "", true);
         }
         if let Some((x, y, rad)) = dial {
             ring(x, y, rad * 0.9, rad * 0.22, cx.track());

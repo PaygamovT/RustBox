@@ -22,18 +22,15 @@ impl WidgetImpl for Photos {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let r = cx.inner(rect);
         let ids = w.feed_ids();
-        let msg = |cx: &DrawCtx, a: &str, b: &str| {
-            cx.fonts.draw_aligned(a, r.x, r.y + r.h / 2.0, r.w, 14.0, Align::Center, Weight::Bold, cx.fg());
-            cx.fonts.draw_aligned(b, r.x, r.y + r.h / 2.0 + 18.0, r.w, 12.0, Align::Center, Weight::Regular, cx.muted());
-        };
+        let msg = |cx: &DrawCtx, text: &str| crate::ui::empty::draw(cx, r, text);
         if ids.is_empty() {
-            return msg(cx, "Photo frame", "Set a PC folder or an Immich album in the widget options");
+            return msg(cx, "Set a PC folder or an Immich album in the widget options");
         }
         let Some(ev) = ids.iter().filter_map(|id| w.feed(id)).next() else {
-            return msg(cx, "Photo frame", "Loading...");
+            return msg(cx, "Loading...");
         };
         if !ev.ok {
-            return msg(cx, "Photo frame", ev.error.as_deref().unwrap_or("Photos unavailable"));
+            return msg(cx, ev.error.as_deref().unwrap_or("Photos unavailable"));
         }
         let d = &ev.data;
         let (name, index) = (d["name"].as_str().unwrap_or(""), d["index"].as_u64().unwrap_or(0));
@@ -47,7 +44,7 @@ impl WidgetImpl for Photos {
         }
         let fit = if w.opt_str("fit") == Some("contain") { ImageFit::Contain } else { ImageFit::Cover };
         if !cx.images.draw(&key, rect, fit, macroquad::prelude::WHITE) {
-            return msg(cx, "Photo frame", "The photo could not be shown");
+            return msg(cx, "The photo could not be shown");
         }
         if w.opt_bool("filename", false) && !name.is_empty() {
             let bar = Rect::new(rect.x, rect.bottom() - 24.0, rect.w, 24.0);

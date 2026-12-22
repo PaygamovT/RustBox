@@ -46,13 +46,13 @@ impl WidgetImpl for Sessions {
         let r = cx.inner(rect);
         let data = match feed_or_message(w) {
             Ok(d) => d,
-            Err(m) => return message(cx, r, &m, cx.muted()),
+            Err(m) => return message(cx, r, &m),
         };
         let list = data["sessions"].as_array().map(|a| a.as_slice()).unwrap_or_default();
         if list.is_empty() {
             // autoHide only hides the content (the layout does not give the space away yet)
             if !w.opt_bool("autoHide", false) {
-                message(cx, r, "No AI sessions running", cx.muted());
+                message(cx, r, "No AI sessions running");
             }
             return;
         }

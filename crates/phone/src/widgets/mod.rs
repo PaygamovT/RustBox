@@ -420,6 +420,7 @@ impl WidgetHost {
                 images: &mut images,
                 toasts,
             };
+            let _scope = crate::ui::empty::enter(&view.widget.kind, rect);
             self.instance(view.page, view.widget)
                 .draw(&mut cx, rect, view);
             self.images = images;

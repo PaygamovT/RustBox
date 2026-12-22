@@ -235,8 +235,7 @@ impl WidgetImpl for Bar {
         let r = rect.inset(6.0);
         let Some(d) = ok else {
             let m = d.and_then(discord_message).or_else(|| feed_error(w)).unwrap_or_else(|| "Waiting for the PC...".into());
-            text_mid(cx, &m, r.x, r.y + r.h / 2.0, 13.0, r.w, Weight::Regular, fg);
-            return;
+            return message(cx, r, &m);
         };
         let (m, dfn) = (d["muted"].as_bool() == Some(true), d["deafened"].as_bool() == Some(true));
         if r.h > r.w * 1.4 {
@@ -373,7 +372,7 @@ impl WidgetImpl for Pings {
         }
         if notes.is_empty() {
             let m = feed_data(w, "discord").and_then(discord_message).unwrap_or_else(|| "No pings".into());
-            return text_mid(cx, &m, r.x + 4.0, r.y + r.h / 2.0, 13.0, r.w, Weight::Regular, cx.muted());
+            return message(cx, r, &m);
         }
         let i = ticker_index(w.time, 4.0, notes.len(), self.skip);
         let n = &notes[i];

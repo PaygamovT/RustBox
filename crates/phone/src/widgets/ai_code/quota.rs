@@ -52,11 +52,11 @@ impl WidgetImpl for Quotas {
         let r = cx.inner(rect);
         let data = match feed_or_message(w) {
             Ok(d) => d,
-            Err(m) => return message(cx, r, &m, cx.muted()),
+            Err(m) => return message(cx, r, &m),
         };
         let cards = selected_cards(data, w);
         if cards.is_empty() {
-            return message(cx, r, "Pick at least one provider in the widget options", cx.muted());
+            return message(cx, r, "Pick at least one provider in the widget options");
         }
         let list = w.opt_str("layout") == Some("list");
         let session = w.opt_bool("sessionDetails", true).then(|| &data["codex_session"]);
@@ -144,7 +144,7 @@ fn draw_card(cx: &DrawCtx, r: Rect, c: &Value, session: Option<&Value>, now: i64
     let err = c["error"].as_str();
     if limits.is_empty() {
         let msg = err.unwrap_or("No data");
-        message(cx, Rect::new(p.x, y, p.w, (p.bottom() - y).max(0.0)), msg, color(WARN));
+        message(cx, Rect::new(p.x, y, p.w, (p.bottom() - y).max(0.0)), msg);
         return;
     }
     let reserve = 14.0 * (usize::from(c["extra"].is_string()) + usize::from(err.is_some()) + usize::from(session.is_some_and(Value::is_object))) as f32;
@@ -219,18 +219,18 @@ impl WidgetImpl for QuotaRing {
         let r = cx.inner(rect);
         let data = match feed_or_message(w) {
             Ok(d) => d,
-            Err(m) => return message(cx, r, &m, cx.muted()),
+            Err(m) => return message(cx, r, &m),
         };
         let id = w.opt_str("provider").unwrap_or("claude");
         let idx = w.opt_str("limit").and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
         let Some(card) = data["providers"].as_array().and_then(|a| a.iter().find(|c| c["id"].as_str() == Some(id))) else {
-            return message(cx, r, "No data", cx.muted());
+            return message(cx, r, "No data");
         };
         let name = card["name"].as_str().unwrap_or(id);
         let Some(l) = card["limits"].as_array().and_then(|l| l.get(idx)) else {
             let msg = card["error"].as_str().unwrap_or("This limit does not exist");
             cx.fonts.draw_aligned(name, r.x, r.y + 13.0, r.w, 13.0, Align::Center, Weight::Bold, cx.fg());
-            return message(cx, Rect::new(r.x, r.y + 18.0, r.w, r.h - 18.0), msg, color(WARN));
+            return message(cx, Rect::new(r.x, r.y + 18.0, r.w, r.h - 18.0), msg);
         };
         let pct = l["percent"].as_f64().unwrap_or(0.0);
         let col = sev_color(l["severity"].as_str().unwrap_or("normal"), cx.accent());

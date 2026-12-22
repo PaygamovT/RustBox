@@ -1,6 +1,8 @@
 //! macroquad shell shared by the Android activity and the desktop preview.
 
 pub mod attention;
+pub mod empty;
+pub mod icons;
 pub mod image;
 mod pairscreen;
 pub mod screen;

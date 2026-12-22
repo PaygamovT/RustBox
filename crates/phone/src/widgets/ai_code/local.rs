@@ -23,11 +23,11 @@ impl WidgetImpl for LlamaSwap {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let r = cx.inner(rect);
         if w.feed_ids().is_empty() {
-            return message(cx, r, "Set the llama-swap address in the widget options", cx.muted());
+            return message(cx, r, "Set the llama-swap address in the widget options");
         }
         let d = match feed_or_message(w) {
             Ok(d) => d,
-            Err(m) => return message(cx, r, &m, color(WARN)),
+            Err(m) => return message(cx, r, &m),
         };
         let connected = d["connected"].as_bool().unwrap_or(false);
         circle(r.x + 5.0, r.y + 9.0, 4.5, if connected { color(GOOD) } else { color(WARN) });
@@ -37,7 +37,7 @@ impl WidgetImpl for LlamaSwap {
         }
         if !connected {
             let msg = d["error"].as_str().unwrap_or("offline");
-            return message(cx, Rect::new(r.x, r.y + 22.0, r.w, r.h - 22.0), msg, cx.muted());
+            return message(cx, Rect::new(r.x, r.y + 22.0, r.w, r.h - 22.0), msg);
         }
         let loaded: Vec<&str> = d["loaded"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         let mut y = r.y + 30.0;
@@ -110,7 +110,7 @@ impl WidgetImpl for Hermes {
         let r = cx.inner(rect);
         let d = match feed_or_message(w) {
             Ok(d) => d,
-            Err(m) => return message(cx, r, &m, cx.muted()),
+            Err(m) => return message(cx, r, &m),
         };
         let online = d["online"].as_bool().unwrap_or(false);
         circle(r.x + 5.0, r.y + 9.0, 4.5, if online { color(GOOD) } else { color(WARN) });

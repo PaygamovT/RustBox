@@ -53,15 +53,7 @@ pub fn text_right(cx: &DrawCtx, text: &str, right: f32, mid: f32, size: f32, max
 
 /// A centred, wrapped message (states such as "Discord is not running").
 pub fn message(cx: &DrawCtx, r: Rect, text: &str) {
-    let size = if r.h < 40.0 { 12.0 } else { 14.0 };
-    let lines = cx.fonts.wrap(text, size, r.w, Weight::Regular);
-    let line_h = size * 1.3;
-    let total = lines.len().min(((r.h / line_h) as usize).max(1)) as f32 * line_h;
-    let mut y = r.y + (r.h - total) / 2.0 + size;
-    for l in lines.iter().take(((r.h / line_h) as usize).max(1)) {
-        cx.fonts.draw_aligned(l, r.x, y, r.w, size, Align::Center, Weight::Regular, cx.muted());
-        y += line_h;
-    }
+    crate::ui::empty::draw(cx, r, text);
 }
 
 /// Filled round-rect button with a centred label. Returns its rect for hit registration.

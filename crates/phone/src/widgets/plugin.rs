@@ -33,7 +33,7 @@ impl WidgetImpl for Plugin {
             Ok(f) => f,
             Err(m) => {
                 let m = if w.opt_str("plugin").unwrap_or("").is_empty() { "Set the plugin and widget ids in the options".to_string() } else { m };
-                return message(cx, r, &m, cx.muted());
+                return message(cx, r, &m);
             }
         };
         let name = feed["name"].as_str().unwrap_or("Plugin");
@@ -42,7 +42,7 @@ impl WidgetImpl for Plugin {
         cx.fonts.draw_aligned(&head.to_uppercase(), r.x, r.y + 11.0, r.w, 11.0, Align::Left, Weight::Bold, cx.muted());
         let body = Rect::new(r.x, r.y + 18.0, r.w, r.h - 18.0);
         if let Some(e) = d["error"].as_str() {
-            return message(cx, body, e, color([230, 90, 90]));
+            return message(cx, body, e);
         }
         if let Some(h) = d["html"].as_str() {
             let lines = html_lines(h);
@@ -93,7 +93,7 @@ impl WidgetImpl for Plugin {
                 cx.fonts.draw_aligned(l, body.x, body.y + size + i as f32 * size * 1.35, body.w, size, Align::Left, Weight::Regular, cx.fg());
             }
         } else {
-            message(cx, body, "The plugin returned nothing to show", cx.muted());
+            message(cx, body, "The plugin returned nothing to show");
         }
     }
 

@@ -481,6 +481,8 @@ fn fetch_keyed(ctx: &ProviderCtx, id: &str, ep: &Endpoints, now: i64) -> Result<
 struct Slot {
     card: Option<Value>,
     next_at: i64,
+    /// When the sign-in file was last written: a new sign-in is tried at once.
+    signed_in: Option<i64>,
 }
 
 struct Quotas {
@@ -502,10 +504,11 @@ impl Quotas {
         if !matches!(id, "claude" | "codex" | "ollama" | "zai") {
             return error_card(id, &display_name(id), "Unknown provider");
         }
+        let signed_in = (id == "claude").then(|| mtime_ms(&self.paths.claude_dir().join(".credentials.json"))).flatten();
         let (prev, due) = {
             let slots = self.slots.lock().unwrap();
             let s = slots.get(id);
-            (s.and_then(|s| s.card.clone()), s.is_none_or(|s| s.next_at <= now))
+            (s.and_then(|s| s.card.clone()), s.is_none_or(|s| s.next_at <= now || s.signed_in != signed_in))
         };
         if !due {
             return prev.unwrap_or_else(|| error_card(id, &display_name(id), "waiting"));
@@ -533,7 +536,7 @@ impl Quotas {
         self.slots
             .lock()
             .unwrap()
-            .insert(id.to_string(), Slot { card: Some(card.clone()), next_at: now + delay });
+            .insert(id.to_string(), Slot { card: Some(card.clone()), next_at: now + delay, signed_in });
         card
     }
 }
@@ -725,6 +728,20 @@ pub(crate) mod tests {
         write(&home.join(".claude/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"t","expiresAt":10}}"#);
         let d = quotas(&home, Endpoints::default()).sample(&c, Some("claude|true")).unwrap();
         assert!(d["providers"][0]["error"].as_str().unwrap().contains("expired"));
+    }
+
+    #[test]
+    fn a_new_sign_in_is_tried_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("h");
+        let url = serve(|_, _| (200, USAGE.to_string()));
+        let q = quotas(&home, Endpoints { claude: format!("{url}/u"), ..Endpoints::default() });
+        let c = ctx(dir.path(), Arc::new(MemSecretStore::new()), 1_000);
+        let d = q.sample(&c, Some("claude|true")).unwrap();
+        assert!(d["providers"][0]["error"].is_string());
+        write(&home.join(".claude/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"t"}}"#);
+        let d = q.sample(&c, Some("claude|true")).unwrap();
+        assert!(d["providers"][0]["error"].is_null(), "no waiting for the back-off");
     }
 
     #[test]

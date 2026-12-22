@@ -134,6 +134,7 @@ fn start_manager(opts: &AppOptions) -> Handle {
             "RustBox desktop preview".into()
         },
         plain_port: DEFAULT_PHONE_PORT,
+        search_lan: true,
         ..ManagerConfig::default()
     };
     let storage: Arc<dyn Storage> = match &opts.key {

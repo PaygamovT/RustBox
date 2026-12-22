@@ -7,6 +7,7 @@
 //! triggers reconnects with backoff while `GET /api/state` is polled.
 
 use std::collections::{HashMap, VecDeque};
+use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -75,6 +76,8 @@ pub struct ManagerConfig {
     /// Device name sent when claiming a pairing code.
     pub device_name: String,
     pub timings: Timings,
+    /// Look for the paired PC in the local network when its stored addresses do not answer.
+    pub search_lan: bool,
 }
 
 impl Default for ManagerConfig {
@@ -84,6 +87,7 @@ impl Default for ManagerConfig {
             plain_port: DEFAULT_PHONE_PORT,
             device_name: "RustBox phone".into(),
             timings: Timings::default(),
+            search_lan: false,
         }
     }
 }
@@ -237,6 +241,10 @@ enum Command {
     /// The page the panel shows changed.
     Report(String),
 }
+
+/// Pause after a fruitless search of the local network; doubles up to the maximum.
+const SEARCH_FIRST: Duration = Duration::from_secs(15);
+const SEARCH_MAX: Duration = Duration::from_secs(300);
 
 type Toasts = Arc<Mutex<VecDeque<String>>>;
 
@@ -461,6 +469,58 @@ impl Endpoint {
     }
 }
 
+/// The /24 around `own`, without `own` itself; empty unless it is a private address.
+fn neighbours(own: Ipv4Addr) -> Vec<String> {
+    if !own.is_private() {
+        return Vec::new();
+    }
+    let [a, b, c, d] = own.octets();
+    (1..=254)
+        .filter(|h| *h != d)
+        .map(|h| Ipv4Addr::new(a, b, c, h).to_string())
+        .collect()
+}
+
+/// This device's address in the local network. Nothing is sent: connecting a UDP socket only
+/// picks the route.
+async fn own_ip() -> Option<Ipv4Addr> {
+    let s = tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))
+        .await
+        .ok()?;
+    s.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).await.ok()?;
+    match s.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) => Some(ip),
+        std::net::IpAddr::V6(_) => None,
+    }
+}
+
+/// Find the paired PC among `hosts`: the one that answers on `port` with the pinned certificate.
+/// No key is sent, so other machines learn nothing.
+async fn find_pc(hosts: Vec<String>, port: u16, fingerprint: &str, t: &Timings) -> Option<String> {
+    let mut tasks = tokio::task::JoinSet::new();
+    let room = Arc::new(tokio::sync::Semaphore::new(64));
+    for host in hosts {
+        let (t, room) = (t.clone(), room.clone());
+        let ep = Endpoint::Tls {
+            host: host.clone(),
+            port,
+            fingerprint: fingerprint.to_string(),
+        };
+        tasks.spawn(async move {
+            let _slot = room.acquire().await.ok()?;
+            let quick = t.connect.min(Duration::from_millis(1500));
+            let ok = tokio::time::timeout(quick, ep.connect(&t)).await;
+            matches!(ok, Ok(Ok(_))).then_some(host)
+        });
+    }
+    while let Some(r) = tasks.join_next().await {
+        if let Ok(Some(host)) = r {
+            return Some(host);
+        }
+    }
+    None
+}
+
 /// Keeps the voice call up while the user wants one: connects over the current link and
 /// reconnects after every drop. Ends with the manager.
 async fn voice_task(mut link: watch::Receiver<Option<(Endpoint, String)>>, t: Timings) {
@@ -609,12 +669,14 @@ impl Manager {
         let t = self.cfg.timings.clone();
         let mut backoff = Backoff::new(t.backoff_base, t.backoff_max);
         tokio::spawn(voice_task(self.voice_link.subscribe(), t.clone()));
+        let (mut search_at, mut search_wait) = (Instant::now(), SEARCH_FIRST);
         while self.alive {
             self.drain_commands().await;
             let mut creds = self.load_creds();
             if creds.is_none() {
                 creds = self.fetch_usb_pair().await;
             }
+            let mut connected = false;
             if let Some(c) = creds {
                 for ep in self.candidates(&c) {
                     if !self.alive {
@@ -627,6 +689,7 @@ impl Manager {
                         self.load_creds();
                     }
                     if out.connected || out.unauthorized {
+                        connected = true;
                         break;
                     }
                 }
@@ -635,9 +698,44 @@ impl Manager {
                 return;
             }
             self.set_conn(ConnState::Offline, false);
+            if connected {
+                search_wait = SEARCH_FIRST;
+                search_at = Instant::now();
+            } else if self.cfg.search_lan && Instant::now() >= search_at {
+                // the router may have given the PC a new address
+                if self.search_pc().await {
+                    continue;
+                }
+                search_at = Instant::now() + search_wait;
+                search_wait = (search_wait * 2).min(SEARCH_MAX);
+            }
             let delay = backoff.next_delay();
             self.down_phase(delay).await;
         }
+    }
+
+    /// Look for the paired PC in the phone's network and remember its new address.
+    async fn search_pc(&self) -> bool {
+        let Some(mut creds) = self.storage.load() else {
+            return false;
+        };
+        let fp = normalize_fingerprint(&creds.fingerprint);
+        let Some(own) = own_ip().await.filter(|_| !fp.is_empty()) else {
+            return false;
+        };
+        let hosts = neighbours(own)
+            .into_iter()
+            .filter(|h| !creds.hosts.contains(h))
+            .collect();
+        let Some(host) = find_pc(hosts, creds.port, &fp, &self.cfg.timings).await else {
+            return false;
+        };
+        creds.hosts.insert(0, host);
+        creds.hosts.truncate(8);
+        if let Err(e) = self.storage.save(&creds) {
+            self.update(|s| s.last_error = format!("saving pairing data: {e}"));
+        }
+        true
     }
 
     /// While the stream is down: poll `/api/state` every `poll` until `delay` passed.

@@ -13,6 +13,7 @@ import android.media.AudioTrack;
 import android.media.MediaRecorder;
 import android.media.audiofx.AcousticEchoCanceler;
 import android.media.audiofx.NoiseSuppressor;
+import android.net.wifi.WifiManager;
 import android.os.Process;
 import android.util.Log;
 
@@ -41,6 +42,7 @@ final class Voice {
     private static Worker micThread;
     private static Worker speakerThread;
     private static int running;
+    private static WifiManager.WifiLock wifi;
 
     private abstract static class Worker extends Thread {
         volatile boolean stop;
@@ -81,6 +83,7 @@ final class Voice {
         am.setSpeakerphoneOn(mic && !hasHeadset(am));
         activity.setVolumeControlStream(
                 mic ? AudioManager.STREAM_VOICE_CALL : speaker ? AudioManager.STREAM_MUSIC : AudioManager.USE_DEFAULT_STREAM_TYPE);
+        keepWifiAwake(activity, mic || speaker);
         if (speaker) {
             speakerThread = new SpeakerThread(mic);
             speakerThread.start();
@@ -88,6 +91,22 @@ final class Voice {
         if (mic) {
             micThread = new MicThread();
             micThread.start();
+        }
+    }
+
+    /** Power saving parks the Wi-Fi radio between packets, which is heard as gaps. */
+    private static void keepWifiAwake(Activity activity, boolean on) {
+        if (wifi == null) {
+            WifiManager wm = (WifiManager) activity.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            // 4 = WIFI_MODE_FULL_LOW_LATENCY (Android 10+), not in the oldest SDK we compile with
+            int mode = android.os.Build.VERSION.SDK_INT >= 29 ? 4 : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+            wifi = wm.createWifiLock(mode, "rustbox:voice");
+            wifi.setReferenceCounted(false);
+        }
+        if (on) {
+            wifi.acquire();
+        } else if (wifi.isHeld()) {
+            wifi.release();
         }
     }
 

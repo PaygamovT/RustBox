@@ -318,6 +318,7 @@ fn cfg(port: u16) -> ManagerConfig {
         plain_port: port,
         device_name: "Test Phone".into(),
         timings: fast(),
+        search_lan: false,
     }
 }
 
@@ -870,4 +871,22 @@ async fn widget_data_round_trip() {
     );
     h.put_widget_data("home", "w1", serde_json::json!({}));
     assert_eq!(wait_toast(&h).await, "widget data: too big");
+}
+
+#[test]
+fn only_private_networks_are_searched() {
+    let n = neighbours("192.168.7.20".parse().unwrap());
+    assert_eq!(n.len(), 253);
+    assert!(n.contains(&"192.168.7.101".to_string()) && !n.contains(&"192.168.7.20".to_string()));
+    assert!(neighbours("8.8.8.8".parse().unwrap()).is_empty());
+}
+
+#[tokio::test]
+async fn search_accepts_only_the_paired_certificate() {
+    let a = start_agent(Mode::Normal, true).await;
+    let hosts = vec!["127.0.0.1".to_string()];
+    let found = find_pc(hosts.clone(), a.port, &a.cert_fp, &fast()).await;
+    assert_eq!(found.as_deref(), Some("127.0.0.1"));
+    let other = "ab".repeat(32);
+    assert_eq!(find_pc(hosts, a.port, &other, &fast()).await, None);
 }

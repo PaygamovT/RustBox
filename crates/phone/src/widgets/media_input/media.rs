@@ -243,7 +243,7 @@ impl WidgetImpl for Media {
             let fit = if w.opt_str("artworkFit") == Some("fit") { ImageFit::Contain } else { ImageFit::Cover };
             cx.images.draw("media-art", l.art, fit, WHITE);
         } else {
-            text_center(cx, "♪", l.art.x + l.art.w / 2.0, l.art.y + l.art.h / 2.0, l.art.h * 0.4, l.art.w, Weight::Regular, cx.muted());
+            cx.fonts.draw_icon("♪", l.art.x + l.art.w / 2.0, l.art.y + l.art.h / 2.0, l.art.h * 0.4, cx.muted());
         }
         let anchor = |txt: &str, size: f32, weight: Weight| {
             let wd = cx.fonts.width(txt, size, weight).min(l.text_w);

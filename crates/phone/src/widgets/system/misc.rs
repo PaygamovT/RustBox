@@ -210,7 +210,7 @@ impl WidgetImpl for ComputerTime {
         let d = d.unwrap();
         let week = self.is_week(w);
         let p = parse_period(&d[if week { "week" } else { "today" }]);
-        let label = format!("{} ⇄", if week { "Last 7 days" } else { "Today" });
+        let label = format!("{} ›", if week { "Last 7 days" } else { "Today" });
         cx.fonts.draw_fit(&label, r.right(), r.y + ts + 1.0, ts, r.w * 0.4, 1.0, Weight::Regular, cx.muted());
         let show_chart = w.opt_bool("chart", true) && r.h > 150.0;
         let chart_h = if show_chart { (r.h * 0.3).clamp(40.0, 90.0) } else { 0.0 };

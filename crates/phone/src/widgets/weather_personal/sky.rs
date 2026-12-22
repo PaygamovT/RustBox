@@ -319,8 +319,11 @@ impl WidgetImpl for SunMoon {
 
         let ty = arc_area.bottom() + text_h - 4.0;
         let hm = |t: NaiveDateTime| t.format("%H:%M").to_string();
-        cx.fonts.draw_aligned(&format!("↑ {}", hm(rise)), r.x, ty, r.w / 3.0, 13.0, Align::Left, Weight::Regular, cx.fg());
-        cx.fonts.draw_aligned(&format!("{} ↓", hm(set)), r.x, ty, r.w, 13.0, Align::Right, Weight::Regular, cx.fg());
+        // drawn arrows: Android's text font has none
+        crate::ui::shapes::arrow(r.x + 5.0, ty - 5.0, 8.0, true, cx.muted());
+        crate::ui::shapes::arrow(r.right() - 5.0, ty - 5.0, 8.0, false, cx.muted());
+        cx.fonts.draw_aligned(&hm(rise), r.x + 14.0, ty, r.w / 3.0, 13.0, Align::Left, Weight::Regular, cx.fg());
+        cx.fonts.draw_aligned(&hm(set), r.x, ty, r.w - 14.0, 13.0, Align::Right, Weight::Regular, cx.fg());
         let mid_text = if now < rise {
             format!("Rises in {}", dur_text((rise - now).num_minutes()))
         } else if now > set {

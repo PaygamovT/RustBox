@@ -403,7 +403,7 @@ impl WidgetImpl for Meters {
         }
         if s.gpu_count() > 1 {
             let g = s.gpu(self.gpu % s.gpu_count()).and_then(|g| g["name"].as_str()).unwrap_or("");
-            head_right = format!("{} ⟳  {head_right}", metrics::short_gpu(g));
+            head_right = format!("{} ›  {head_right}", metrics::short_gpu(g));
         }
         cx.fonts.draw_fit(&head_right, r.right(), r.y + ts, ts, r.w * 0.6, 1.0, Weight::Regular, cx.muted());
         let rows = meter_rows(&s, self.gpu % s.gpu_count().max(1));

@@ -222,7 +222,7 @@ impl WidgetImpl for Checklist {
             cx.fonts.draw_aligned(&text, m.x, m.y + m.h / 2.0 + 4.0, m.w, 12.0, Align::Center, Weight::Regular, cx.accent());
         }
         if items.is_empty() {
-            cx.fonts.draw_aligned("Tap ✎ to add items", r.x, r.y + r.h / 2.0 + 20.0, r.w, 13.0, Align::Center, Weight::Regular, cx.muted());
+            cx.fonts.draw_aligned("Tap the pencil to add items", r.x, r.y + r.h / 2.0 + 20.0, r.w, 13.0, Align::Center, Weight::Regular, cx.muted());
         }
     }
 

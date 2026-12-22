@@ -2,7 +2,7 @@
 //! while the computer is loaded and falls asleep after a quiet while. (The original's custom sprite
 //! folders and its AI/CI/music reactions are not implemented.)
 
-use macroquad::prelude::{draw_ellipse, Color, Vec2};
+use macroquad::prelude::{draw_ellipse, draw_triangle, vec2, Color, Vec2};
 
 use super::util::hex_or;
 use crate::core::layout::Rect;
@@ -89,7 +89,15 @@ impl WidgetImpl for Pet {
         draw_ellipse(cx0, floor + 1.0, bw * 0.45 * (1.0 - lift / stage.h * 0.5), 4.0, 0.0, Color::new(0.0, 0.0, 0.0, 0.25));
         // body: a dome on a rounded base
         rounded_rect(Rect::new(cx0 - bw / 2.0, top + bh * 0.45, bw, bh * 0.55), bh * 0.22, body);
-        draw_ellipse(cx0, top + bh * 0.55, bw / 2.0, bh * 0.55, 0.0, body);
+        // (macroquad's ellipse has 20 sides, far too few at this size)
+        let (ry, cy) = (bh * 0.5, top + bh * 0.5);
+        let at = |i: usize| {
+            let (sin, cos) = (std::f32::consts::TAU * i as f32 / 72.0).sin_cos();
+            vec2(cx0 + bw / 2.0 * cos, cy + ry * sin)
+        };
+        for i in 0..72 {
+            draw_triangle(vec2(cx0, cy), at(i), at(i + 1), body);
+        }
         draw_ellipse(cx0 - bw * 0.22, top + bh * 0.25, bw * 0.1, bh * 0.07, -0.6, Color::new(1.0, 1.0, 1.0, 0.35));
 
         // face

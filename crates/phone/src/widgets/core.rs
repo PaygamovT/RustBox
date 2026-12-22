@@ -232,7 +232,7 @@ fn chart(c: &Ctx, r: Rect, series: &[Series], scale_text: &str) {
     let mut x = r.x;
     for s in series {
         let col = color(c.pal.series(s.color));
-        draw_circle(x + ts * 0.35, r.y + ts * 0.6, ts * 0.3, col);
+        crate::ui::shapes::circle(x + ts * 0.35, r.y + ts * 0.6, ts * 0.3, col);
         let label = format!("{} {}", s.label, s.last_text);
         let w = c.fonts.width(&label, ts, Weight::Regular);
         c.fonts

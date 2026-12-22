@@ -75,7 +75,8 @@ fn draw_cell(cx: &DrawCtx, c: &Cell, armed: bool, time: f64) {
     let radius = (r.h * 0.18).min(14.0);
     let base = cx.track();
     let tone = if armed { Tone::Fail } else { c.tone };
-    match tone_color(cx, tone) {
+    let custom = c.colour.filter(|_| !armed).map(crate::ui::shapes::color);
+    match custom.or_else(|| tone_color(cx, tone)) {
         Some(col) => {
             let a = if tone == Tone::Running { 0.18 + 0.12 * ((time * 4.0).sin() as f32 * 0.5 + 0.5) } else { 0.22 };
             // one blended fill (two stacked translucent fills leave dark corners)

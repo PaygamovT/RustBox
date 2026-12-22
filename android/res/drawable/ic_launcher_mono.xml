@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Four panel tiles; the first is a ring gauge. Everything stays inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M36.02,46.98 A7.75,7.75 0 1 1 46.98,46.98" android:strokeColor="#FFFFFF" android:strokeWidth="5.5" android:strokeLineCap="round" />
+    <path android:pathData="M62.5,30h10a5.5,5.5 0 0 1 5.5,5.5v10a5.5,5.5 0 0 1 -5.5,5.5h-10a5.5,5.5 0 0 1 -5.5,-5.5v-10a5.5,5.5 0 0 1 5.5,-5.5z" android:fillColor="#FFFFFF" />
+    <path android:pathData="M36.5,57h10a5.5,5.5 0 0 1 5.5,5.5v10a5.5,5.5 0 0 1 -5.5,5.5h-10a5.5,5.5 0 0 1 -5.5,-5.5v-10a5.5,5.5 0 0 1 5.5,-5.5z" android:fillColor="#FFFFFF" />
+    <path android:pathData="M62.5,57h10a5.5,5.5 0 0 1 5.5,5.5v10a5.5,5.5 0 0 1 -5.5,5.5h-10a5.5,5.5 0 0 1 -5.5,-5.5v-10a5.5,5.5 0 0 1 5.5,-5.5z" android:fillColor="#FFFFFF" />
+</vector>

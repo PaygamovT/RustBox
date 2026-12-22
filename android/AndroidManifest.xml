@@ -11,6 +11,7 @@
 
     <application
         android:label="RustBox"
+        android:icon="@mipmap/ic_launcher"
         android:hasCode="true"
         android:allowBackup="false"
         android:extractNativeLibs="true"

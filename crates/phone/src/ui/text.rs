@@ -22,10 +22,27 @@ const BOLD_CANDIDATES: &[&str] = &[
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
 ];
 
+/// Nearest-neighbour sampling drops thin glyphs (`'`, `I`, `|`) that land between two pixels.
+fn load_font(bytes: &[u8]) -> Option<Font> {
+    let mut f = load_ttf_font_from_bytes(bytes).ok()?;
+    f.set_filter(FilterMode::Linear);
+    Some(f)
+}
+
+/// Colour emoji cannot be rasterised here; leave them out instead of drawing empty boxes.
+fn printable(text: &str) -> std::borrow::Cow<'_, str> {
+    let emoji = |c: char| matches!(c as u32, 0x1f000..=0x1faff | 0xfe00..=0xfe0f | 0x200d);
+    if text.contains(emoji) {
+        text.replace(emoji, "").trim().to_string().into()
+    } else {
+        text.into()
+    }
+}
+
 fn load_first(paths: &[&str]) -> Option<Font> {
     paths.iter().find_map(|p| {
         let bytes = std::fs::read(p).ok()?;
-        load_ttf_font_from_bytes(&bytes).ok()
+        load_font(&bytes)
     })
 }
 
@@ -139,7 +156,7 @@ impl Fonts {
             "vt323" => Some(VT323),
             _ => None,
         };
-        let bundled = bytes.and_then(|b| load_ttf_font_from_bytes(b).ok());
+        let bundled = bytes.and_then(load_font);
         let script = load_first(script_candidates(lang));
         Fonts {
             regular,
@@ -165,6 +182,8 @@ impl Fonts {
 
     /// Width of `text` at logical size `size`.
     pub fn width(&self, text: &str, size: f32, w: Weight) -> f32 {
+        let text = printable(text);
+        let text = text.as_ref();
         let k = screen_dpi_scale().max(1.0);
         measure_text(
             text,
@@ -177,11 +196,15 @@ impl Fonts {
 
     /// Draw with the baseline at `y`.
     pub fn draw(&self, text: &str, x: f32, y: f32, size: f32, w: Weight, color: Color) {
+        let text = printable(text);
+        let text = text.as_ref();
         let k = screen_dpi_scale().max(1.0);
+        // whole device pixels keep the glyphs crisp
+        let snap = |v: f32| (v * k).round() / k;
         draw_text_ex(
             text,
-            x,
-            y,
+            snap(x),
+            snap(y),
             TextParams {
                 font: self.font(w, text),
                 font_size: (size * k).round().max(1.0) as u16,
@@ -310,6 +333,15 @@ impl Fonts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emoji_are_left_out() {
+        assert_eq!(printable("Sprint \u{1f3c3}\u{200d}\u{fe0f}"), "Sprint");
+        assert!(matches!(
+            printable("a \u{b7} b"),
+            std::borrow::Cow::Borrowed(_)
+        ));
+    }
 
     #[test]
     fn script_and_coverage_rules() {

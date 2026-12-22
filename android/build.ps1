@@ -105,6 +105,10 @@ Remove-Item $JavaDir -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $PkgDir, (Join-Path $JavaDir 'quad_native') | Out-Null
 $act = (Get-Content (Join-Path $MqJava 'MainActivity.java') -Raw) `
     -replace 'TARGET_PACKAGE_NAME', $Package -replace 'LIBRARY_NAME', $LibName
+# A desk panel must stay lit: miniquad's activity lets the screen time out.
+$create = 'super.onCreate(savedInstanceState);'
+if (-not $act.Contains($create)) { throw "miniquad's MainActivity changed: '$create' not found" }
+$act = $act.Replace($create, "$create getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);")
 [IO.File]::WriteAllText((Join-Path $PkgDir 'MainActivity.java'), $act, (New-Object Text.UTF8Encoding $false))
 Copy-Item (Join-Path $MqJava 'QuadNative.java') (Join-Path $JavaDir 'quad_native\QuadNative.java')
 
@@ -119,11 +123,14 @@ $classFiles = Get-ChildItem $Classes -Recurse -Filter *.class | ForEach-Object {
 Run (Join-Path $BT 'd8.bat') (@('--min-api', "$Platform", '--lib', $AndroidJar, '--output', $Dex) + $classFiles)
 
 # ---- 3. APK: manifest (aapt2) + dex + native lib ---------------------------
-Step 'aapt2 link'
+Step 'aapt2 compile + link'
+$Res = Join-Path $Build 'res.zip'
+Remove-Item $Res -Force -ErrorAction SilentlyContinue
+Run (Join-Path $BT 'aapt2.exe') @('compile', '--dir', (Join-Path $Android 'res'), '-o', $Res)
 $Base = Join-Path $Build 'base.apk'
 Remove-Item $Base -Force -ErrorAction SilentlyContinue
 Run (Join-Path $BT 'aapt2.exe') @('link', '-o', $Base, '--manifest', (Join-Path $Android 'AndroidManifest.xml'),
-    '-I', $AndroidJar, '--min-sdk-version', "$Platform", '--target-sdk-version', "$TargetSdk")
+    '-I', $AndroidJar, '--min-sdk-version', "$Platform", '--target-sdk-version', "$TargetSdk", $Res)
 
 Step 'add classes.dex and native library'
 Add-Type -AssemblyName System.IO.Compression

@@ -34,11 +34,13 @@ pub struct Cell {
     pub act: Option<Act>,
     /// Icon only (row buttons).
     pub small: bool,
+    /// Colour chosen in the options (dev-servers); replaces the tone colour.
+    pub colour: Option<crate::core::model::Rgb>,
 }
 
 impl Cell {
     fn new(rect: Rect, icon: &str, label: &str) -> Cell {
-        Cell { rect, icon: icon.into(), label: label.into(), sub: String::new(), tone: Tone::Idle, act: None, small: false }
+        Cell { rect, icon: icon.into(), label: label.into(), sub: String::new(), tone: Tone::Idle, act: None, small: false, colour: None }
     }
     fn act(mut self, name: &'static str, args: Value) -> Cell {
         self.act = Some(Act { name, args, confirm_key: None });
@@ -151,6 +153,10 @@ fn items(w: &WidgetView, r: Rect, kind: &str) -> Result<Vec<Cell>, String> {
                 let running = jv.as_ref().is_some_and(|j| j.state == JobState::Running);
                 c.sub = if running { "running - tap to stop".into() } else { jv.as_ref().map(|j| job_text(j, "")).unwrap_or_else(|| "stopped".into()) };
                 c.tone = if running { Tone::Running } else { Tone::Idle };
+                if w.opt_bool("customColors", false) && !list_layout {
+                    let (key, def) = if running { ("runningColor", "#34d399") } else { ("stoppedColor", "#94a3b8") };
+                    c.colour = crate::core::model::parse_hex_color(w.opt_str(key).unwrap_or(def));
+                }
                 c.icon = "💻".into();
                 c = if running { c.act("deck.stop", args).confirm(format!("stop:{i}")) } else { c.act("deck.run", args) };
             }

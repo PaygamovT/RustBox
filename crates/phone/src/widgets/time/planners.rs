@@ -104,6 +104,10 @@ fn events_of(w: &WidgetView) -> (Option<Vec<Event>>, Vec<String>) {
 }
 
 fn feed_note(w: &WidgetView) -> &'static str {
+    // without a source the feed never starts, so "Loading..." would stay forever
+    if w.opt_str("source").unwrap_or("").trim().is_empty() {
+        return "Add an ICS source in the widget options";
+    }
     match w.first_feed() {
         None => "Loading...",
         Some(f) if !f.ok => "Calendar unavailable",

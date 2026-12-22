@@ -62,6 +62,11 @@ fn src<'a>(w: &'a WidgetView) -> Src<'a> {
 
 struct Stat;
 
+/// The metric's own colour (same as its section label), else its chart series colour.
+fn metric_rgb(cx: &DrawCtx, m: Metric) -> crate::core::model::Rgb {
+    crate::ui::style::label_rgb(m.label()).unwrap_or_else(|| cx.pal.series(m.color()))
+}
+
 impl WidgetImpl for Stat {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let r = cx.inner(rect);
@@ -71,7 +76,8 @@ impl WidgetImpl for Stat {
         let m = metrics::parse_or_cpu(w.opt_str("metric"));
         let s = src(w);
         let rd = metrics::reading(m, &s, true);
-        let col = leveled(series_color(cx, m.color()), metrics::level(m, &rd));
+        // the number stays neutral until it needs attention; the label and the line carry the colour
+        let col = leveled(cx.fg(), metrics::level(m, &rd));
         let details = w.opt_bool("details", false);
 
         let mut label = m.label().to_string();
@@ -126,9 +132,9 @@ impl WidgetImpl for Stat {
             let _ = vw;
             return;
         }
-        // sparkline behind the text, lower part
-        let plot = Rect::new(r.x, r.y + r.h * 0.5, r.w, r.h * 0.5);
-        sparkline(plot, &pts, crate::core::history::HISTORY_LEN, 2.0, with_alpha(cx.pal.series(m.color()), 0.55));
+        // sparkline across the whole card, lower part, behind the text
+        let plot = Rect::new(rect.x + 1.0, rect.y + rect.h * 0.55, rect.w - 2.0, rect.h * 0.45 - 2.0);
+        sparkline(plot, &pts, crate::core::history::HISTORY_LEN, 2.0, with_alpha(metric_rgb(cx, m), 0.6));
         crate::ui::style::section_label(cx.fonts, &cx.pal, &label, r.x, r.y + ts, ts, r.w, 0.0);
         let lines = if sub2.is_empty() { 1.0 } else { 2.0 };
         let big = ((r.h - ts - 6.0 - lines * (ts + 3.0)) * 0.92).clamp(14.0, 64.0);
@@ -161,7 +167,7 @@ impl WidgetImpl for Gauge {
         let s = src(w);
         let rd = metrics::reading(m, &s, false);
         let level = metrics::level(m, &rd);
-        let col = leveled(series_color(cx, m.color()), level);
+        let col = leveled(color(metric_rgb(cx, m)), level);
         let ts = small(r);
         let label_h = ts + 4.0;
         let sub_h = if rd.sub.is_empty() { 0.0 } else { ts + 4.0 };
@@ -263,9 +269,9 @@ impl WidgetImpl for Chart {
                 let rd = metrics::reading(ms[0], &s, false);
                 let big = (r.h * 0.26).clamp(14.0, 40.0);
                 let base = top + big * 0.85;
-                let col = leveled(series_color(cx, ms[0].color()), metrics::level(ms[0], &rd));
+                let col = leveled(cx.fg(), metrics::level(ms[0], &rd));
                 let used = value_unit(cx, &rd.text, &rd.unit, r.x, base, big, r.w * 0.6, col);
-                if !rd.sub.is_empty() {
+                if !rd.sub.is_empty() && rd.sub != chip {
                     cx.fonts.draw_fit(&rd.sub, r.x + used + 12.0, base, ts, (r.w - used - 12.0).max(10.0), 0.0, Weight::Regular, cx.muted());
                 }
                 top = base + 8.0;
@@ -312,7 +318,8 @@ impl WidgetImpl for Chart {
             if i == 0 {
                 first_scale = Some((*m, sc));
             }
-            sparkline(plot, &pts, crate::core::history::HISTORY_LEN, 2.4, series_color(cx, m.color()));
+            let col = if single { color(metric_rgb(cx, *m)) } else { series_color(cx, m.color()) };
+            sparkline(plot, &pts, crate::core::history::HISTORY_LEN, 2.4, col);
         }
         if let Some((m, sc)) = first_scale {
             cx.fonts.draw_fit(&metrics::scale_text(m, sc), plot.right(), plot.y + ts, ts * 0.9, plot.w * 0.4, 1.0, Weight::Regular, cx.muted());
@@ -495,9 +502,6 @@ pub fn gpu_chips(g: &Value) -> Vec<String> {
     if let Some(d) = g["driver"].as_str() {
         v.push(format!("Driver {d}"));
     }
-    if let Some(s) = g["source"].as_str() {
-        v.push(s.to_string());
-    }
     v
 }
 
@@ -629,7 +633,7 @@ mod tests {
         assert_eq!(labels, ["VRAM", "Shared memory", "Power", "Temperature"]);
         assert_eq!(rows[2].text, "100 / 200 W");
         assert_eq!(rows[3].text, "72 / 110°C");
-        assert_eq!(gpu_chips(&g), ["Core 1500 MHz", "Memory 7000 MHz", "Fan 40% · 1200 rpm", "Driver 551.1", "nvidia-smi"]);
+        assert_eq!(gpu_chips(&g), ["Core 1500 MHz", "Memory 7000 MHz", "Fan 40% · 1200 rpm", "Driver 551.1"]);
         assert!(gpu_rows(&json!({"name": "x"})).is_empty());
     }
 

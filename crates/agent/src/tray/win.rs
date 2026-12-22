@@ -24,18 +24,33 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// A 16x16 round accent-coloured icon drawn in memory (no resource file needed).
+/// The app icon at 16x16, drawn in memory (no resource file needed): four panel tiles, the first
+/// one a ring gauge (same motif as `assets/icon.svg`).
 fn make_icon() -> Result<HICON> {
     let mut px = [0u32; 16 * 16];
     let mut mask = [0xffu8; 16 * 2]; // 1 = transparent (AND mask)
-    for y in 0..16i32 {
-        for x in 0..16i32 {
-            let (dx, dy) = (x * 2 - 15, y * 2 - 15);
-            if dx * dx + dy * dy <= 15 * 15 {
-                // BGRA, ARGB as 0xAARRGGBB: accent blue with a lighter top
-                px[(y * 16 + x) as usize] = if y < 6 { 0xff5aa0ff } else { 0xff2f6fe0 };
-                mask[(y * 2 + x / 8) as usize] &= !(0x80 >> (x % 8));
+    for y in 0..16usize {
+        for x in 0..16usize {
+            // two 7 px tiles per axis with a 2 px gap
+            let (tx, ty) = (x % 9, y % 9);
+            let corner = (tx == 0 || tx == 6) && (ty == 0 || ty == 6);
+            if tx > 6 || ty > 6 || corner {
+                continue;
             }
+            let argb = match (x > 8, y > 8) {
+                (false, false) => {
+                    let hole = (2..=4).contains(&tx) && ty >= 2;
+                    if hole {
+                        continue; // open at the bottom like the gauge
+                    }
+                    0xff2d_d4bf
+                }
+                (true, false) => 0xff84_cc16,
+                (false, true) => 0xffa7_8bfa,
+                (true, true) => 0xfff5_9e0b,
+            };
+            px[y * 16 + x] = argb;
+            mask[y * 2 + x / 8] &= !(0x80 >> (x % 8));
         }
     }
     // SAFETY: the bitmaps are created from live local buffers (GDI copies them) and released below.

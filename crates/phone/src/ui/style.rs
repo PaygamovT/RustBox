@@ -20,7 +20,7 @@ pub const GREEN: Rgb = [0x6c, 0xdc, 0x5a];
 pub const PURPLE: Rgb = [0xa7, 0x8b, 0xfa];
 pub const ORANGE: Rgb = [0xf5, 0xa6, 0x23];
 
-const SEG: usize = 6;
+const SEG: usize = 12;
 const PTS: usize = 4 * (SEG + 1);
 
 fn rgba(c: Rgb, a: f32) -> [u8; 4] {
@@ -75,13 +75,58 @@ pub fn gradient_rounded(r: Rect, radius: f32, top: Rgb, bottom: Rgb, alpha: f32)
         let t = ((p.1 - r.y) / r.h).clamp(0.0, 1.0);
         v[i + 1] = vert(p.0, p.1, rgba(mix(top, bottom, t), alpha));
     }
+    submit(&v, &fan());
+}
+
+/// Triangle fan indices: centre vertex 0, outline vertices `1..=PTS`.
+fn fan() -> [u16; PTS * 3] {
     let mut idx = [0u16; PTS * 3];
     for i in 0..PTS {
-        idx[i * 3] = 0;
         idx[i * 3 + 1] = (i + 1) as u16;
         idx[i * 3 + 2] = ((i + 1) % PTS + 1) as u16;
     }
-    submit(&v, &idx);
+    idx
+}
+
+/// Rounded rectangle in one colour (alpha included), drawn as a single polygon.
+pub fn fill_rounded(r: Rect, radius: f32, col: Color) {
+    if r.w <= 0.0 || r.h <= 0.0 {
+        return;
+    }
+    if radius < 0.5 {
+        draw_rectangle(r.x, r.y, r.w, r.h, col);
+        return;
+    }
+    let c: [u8; 4] = col.into();
+    let mut v = [vert(r.x + r.w / 2.0, r.y + r.h / 2.0, c); PTS + 1];
+    for (i, p) in outline(r, radius).iter().enumerate() {
+        v[i + 1] = vert(p.0, p.1, c);
+    }
+    submit(&v, &fan());
+}
+
+/// Ring segment as one strip with shared vertices (separate line pieces leave visible seams).
+pub fn fill_arc(cx: f32, cy: f32, radius: f32, thickness: f32, a0: f32, a1: f32, col: Color) {
+    const MAX: usize = 96;
+    let turn = (a1 - a0).abs() / std::f32::consts::TAU;
+    let n = ((turn * MAX as f32).ceil() as usize).clamp(2, MAX);
+    let c: [u8; 4] = col.into();
+    let (inner, outer) = (
+        (radius - thickness / 2.0).max(0.0),
+        radius + thickness / 2.0,
+    );
+    let mut v = [vert(0.0, 0.0, c); (MAX + 1) * 2];
+    let mut idx = [0u16; MAX * 6];
+    for i in 0..=n {
+        let (sin, cos) = (a0 + (a1 - a0) * i as f32 / n as f32).sin_cos();
+        v[i * 2] = vert(cx + inner * cos, cy + inner * sin, c);
+        v[i * 2 + 1] = vert(cx + outer * cos, cy + outer * sin, c);
+    }
+    for i in 0..n {
+        let q = (i * 2) as u16;
+        idx[i * 6..i * 6 + 6].copy_from_slice(&[q, q + 1, q + 2, q + 2, q + 1, q + 3]);
+    }
+    submit(&v[..(n + 1) * 2], &idx[..n * 6]);
 }
 
 /// Thin rounded outline.
@@ -196,7 +241,7 @@ pub fn pager_dots(dots: &[Dot], pal: &Palette) {
             let rect = Rect::new(d.cx - r * 2.7, d.cy - r, r * 5.4, r * 2.0);
             rounded_rect(rect, r, color(pal.fg));
         } else {
-            draw_circle(d.cx, d.cy, d.radius * 0.62, dim);
+            super::shapes::circle(d.cx, d.cy, d.radius * 0.62, dim);
         }
     }
 }

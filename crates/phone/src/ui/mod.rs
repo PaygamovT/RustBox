@@ -917,7 +917,7 @@ impl App {
             (ConnState::Offline, _) => (t("p.conn.offline"), [0xff, 0x5c, 0x5c]),
         };
         let cy = strip.y + strip.h / 2.0;
-        draw_circle(strip.x + 12.0, cy, 4.0, color(col));
+        shapes::circle(strip.x + 12.0, cy, 4.0, color(col));
         self.fonts.draw_fit(
             label,
             strip.x + 22.0,

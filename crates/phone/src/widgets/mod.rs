@@ -159,7 +159,12 @@ impl DrawCtx<'_> {
     }
     /// Colour of empty bar/gauge tracks and grid lines.
     pub fn track(&self) -> Color {
-        color(crate::core::model::mix(self.pal.card(), self.pal.fg, 0.16))
+        // mixed from the colour the card really has, so tracks keep the glass tint
+        let base = match self.pal.card_style {
+            crate::core::model::CardStyle::Glass => crate::ui::style::card_gradient(&self.pal).0,
+            _ => self.pal.card(),
+        };
+        color(crate::core::model::mix(base, self.pal.fg, 0.12))
     }
     /// Theme accent colour.
     pub fn accent(&self) -> Color {

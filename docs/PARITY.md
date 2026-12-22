@@ -46,7 +46,7 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 1 | Layout | `pagebuttons` | Page buttons | done (basic): `ids`, `labels`, `title`; auto grid of buttons, current page highlighted, tap opens the page; editor has a page picker |
 | 1 | Layout | `stack` | Smart Stack | done (basic): vertical swipe / dots / `interval` rotation with slide animation, `showDots`; children get taps, long-press, actions (`<stack>.<n>`) and data (inside the stack's document); no nested stacks; the editor edits children as type + JSON options |
 | 1 | Personal | `agenda` | Agenda | done (basic): ICS files/URLs only (option `source`), no Windows/macOS system calendar; autoHide hides the content but the card stays; not verified live against Google/Outlook URLs |
-| 1 | Personal | `battery` | Phone battery | done |
+| 1 | Personal | `battery` | Phone battery | basic: reads `/sys/class/power_supply`, which Android normally hides from apps, so expect "Battery unavailable" until it goes through `BatteryManager` (JNI); never seen working on a phone |
 | 1 | Personal | `breathe` | Breathe | done |
 | 1 | Personal | `checklist` | Checklist | done |
 | 1 | Personal | `counter` | Counter | done |
@@ -290,3 +290,10 @@ Rows that were `todo` and are now implemented (the Platform line above still lis
 | Browser panel (full-page text view of `html` widget / plugin html, scripts dropped) | done, text only | tap on `html`; no web view on the phone (no JS, CSS, images, forms, links) |
 Verified: unit tests (adapters, replies, prompt logic with threads, plugin approval/whitelist/timeout/output cap with real child processes), an in-process agent integration test (`crates/agent/tests/hooks.rs`, includes the helper binary), desktop screenshots of the prompt card (landscape, portrait) and the text panel. **Not verified:** any real coding-agent tool except through synthetic payloads (Codex/Cursor/Copilot/OpenCode/Pi/Vibe/WorkBuddy/Hermes formats are guesses from their docs), a real phone, plugin approval in a real browser session.
 Shared edits outside the group: `protocol::GLOBAL_FEEDS` (feed `attention` is always active), `TapCtx::open_panel/show_prompts`, `Handle::post` in the phone manager, `ai_code/local.rs` (hook sessions merged), `web_public/sites.rs` (`html` tap opens the panel, long press reloads).
+
+## Audit 2026-12-22 (against the original's `widgets.json`)
+
+- All 165 widget types exist. Of the original's 455 widget options 39 are missing (for example `media`: source, listen, keepPlaying, lyrics; `games`: covers, totals, period, picker; `trackpad`: inertia and haptics; `sessions`: WorkBuddy and Vibe approvals). Six of them are the deck widgets' `ids`, replaced here by item lines.
+- Options shown in the editor that do nothing: `codexbar.showOverview`, `hermes-office.tasks`, `dictate.language`, `pc-listen.keepPlaying`, `media.skipButtons`, `lyrics.autoHide`, `apps.search`, `slack.toast`, `hadash.kiosk/transparent`, `inbox.autoHide`, every `giveTo`, every `sound` / `soundVolume`, `pet` sprites and AI/CI/quota/music reactions.
+- Fixed: the phone screen timed out (no `FLAG_KEEP_SCREEN_ON`), 20-sided circles, seams in rings, dark corners of translucent boxes, vanishing thin glyphs, empty boxes for emoji, "Loading..." forever in `agenda` / `nextup` without a source, ignored `dev-servers` colours, duplicated CPU name in `chart`. App icon added (`android/res`, `assets/icon.svg`, tray, editor).
+- Open: no Android bridge at all (battery, vibration, sound, app list and launch, speech, phone media, notifications); no CJK glyphs unless the language is ja/ko/zh; portrait layout is not reachable on Android (`sensorLandscape`, as in the original's manifest).

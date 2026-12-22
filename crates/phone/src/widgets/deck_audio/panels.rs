@@ -19,7 +19,6 @@ pub fn register(reg: &mut WidgetRegistry) {
     reg.register("push-to-talk", || Box::new(PushToTalk::default()));
     reg.register("audio-meter", || Box::new(Levels::default()));
     reg.register("audio-ducking", || Box::new(Ducking));
-    reg.register("pc-listen", || Box::new(Listen::default()));
 }
 
 fn arr(d: &Value, key: &str) -> Vec<Value> {
@@ -215,30 +214,3 @@ impl WidgetImpl for Ducking {
     }
 }
 
-// ------------------------------------------------------------------ listen to PC audio
-
-#[derive(Default)]
-struct Listen {
-    play: MeterPlay,
-    lv: f32,
-    last: f64,
-}
-
-impl WidgetImpl for Listen {
-    fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
-        let r = with_title(cx, cx.inner(rect), w);
-        if data_or_note(cx, r, w, "audio-meter", "listen").is_none() {
-            return;
-        }
-        let dt = (w.time - self.last).clamp(0.0, 0.2) as f32;
-        self.last = w.time;
-        self.lv = smooth(self.lv, self.play.levels(w).map(|l| l[0]).unwrap_or(0.0), dt);
-        let (mx, my) = (r.x + r.w / 2.0, r.y + r.h * 0.34);
-        let rad = (r.h * 0.2).clamp(14.0, 34.0);
-        round_button(mx, my, rad, cx.track());
-        speaker_icon(mx, my, rad * 1.1, false, cx.fg());
-        text_center(cx, "PC audio is not streamed to the phone yet", mx, my + rad + 16.0, 13.0, r.w, Weight::Bold, cx.fg());
-        meter(cx, Rect::new(r.x + 8.0, my + rad + 30.0, r.w - 16.0, 8.0), false, self.lv, None);
-        text_center(cx, "Showing the PC output level", mx, my + rad + 52.0, 11.0, r.w, Weight::Regular, cx.muted());
-    }
-}

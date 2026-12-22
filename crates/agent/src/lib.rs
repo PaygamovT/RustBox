@@ -15,3 +15,4 @@ pub mod store;
 pub mod tls;
 pub mod tray;
 pub mod update;
+pub mod voice;

@@ -18,7 +18,7 @@ use rustbox_protocol::{
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 use crate::core::backoff::Backoff;
@@ -26,6 +26,7 @@ use crate::core::http::{self, HttpError, Response};
 use crate::core::pairlink::PairLink;
 use crate::core::storage::Storage;
 use crate::core::tls::{normalize_fingerprint, pinned_connector, server_name};
+use crate::core::voice;
 
 /// What the UI shows as the link status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -348,6 +349,7 @@ fn build(
         cfg,
         alive: true,
         link: None,
+        voice_link: watch::Sender::new(None),
         last_page: String::new(),
         toasts: toasts.clone(),
     };
@@ -459,6 +461,39 @@ impl Endpoint {
     }
 }
 
+/// Keeps the voice call up while the user wants one: connects over the current link and
+/// reconnects after every drop. Ends with the manager.
+async fn voice_task(mut link: watch::Receiver<Option<(Endpoint, String)>>, t: Timings) {
+    let v = voice::voice();
+    loop {
+        while !v.wanted() {
+            tokio::select! {
+                _ = v.changed() => {}
+                r = link.changed() => if r.is_err() { return },
+            }
+        }
+        let current = link.borrow_and_update().clone();
+        if let Some((ep, key)) = current {
+            let call = async {
+                let stream = ep.connect(&t).await?;
+                voice::run_call(v, stream, &ep.host_header(), &key).await
+            };
+            tokio::select! {
+                r = call => if let Err(e) = r { v.set_error(describe_error(&e)) },
+                // the panel moved to another link (cable unplugged): follow it
+                r = link.changed() => if r.is_err() { v.disconnected(); return },
+            }
+            v.disconnected();
+        }
+        if v.wanted() {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+        }
+        if link.has_changed().is_err() {
+            return;
+        }
+    }
+}
+
 fn is_unauthorized(e: &HttpError) -> bool {
     matches!(e, HttpError::Status(401 | 403, _))
 }
@@ -471,6 +506,8 @@ struct Manager {
     alive: bool,
     /// Endpoint + key that last worked; actions and data writes go there.
     link: Option<(Endpoint, String)>,
+    /// The same link for the voice call, which lives in its own task.
+    voice_link: watch::Sender<Option<(Endpoint, String)>>,
     /// Last page reported by the UI (re-sent after every reconnect).
     last_page: String,
     toasts: Toasts,
@@ -522,6 +559,18 @@ impl Manager {
         });
     }
 
+    fn set_link(&mut self, ep: &Endpoint, key: &str) {
+        let link = Some((ep.clone(), key.to_string()));
+        self.voice_link.send_if_modified(|old| {
+            let changed = *old != link;
+            if changed {
+                old.clone_from(&link);
+            }
+            changed
+        });
+        self.link = link;
+    }
+
     fn plain(&self) -> Endpoint {
         Endpoint::Plain {
             host: self.cfg.plain_host.clone(),
@@ -559,6 +608,7 @@ impl Manager {
     async fn run(mut self) {
         let t = self.cfg.timings.clone();
         let mut backoff = Backoff::new(t.backoff_base, t.backoff_max);
+        tokio::spawn(voice_task(self.voice_link.subscribe(), t.clone()));
         while self.alive {
             self.drain_commands().await;
             let mut creds = self.load_creds();
@@ -621,7 +671,7 @@ impl Manager {
                             s.conn = ep.kind();
                             s.streaming = false;
                         });
-                        self.link = Some((ep.clone(), creds.key.clone()));
+                        self.set_link(&ep, &creds.key);
                         self.fetch_config_if_missing(&ep, &creds.key).await;
                         self.poll_feeds(&ep, &creds.key).await;
                         return;
@@ -722,7 +772,7 @@ impl Manager {
             }
         };
         backoff.reset();
-        self.link = Some((ep.clone(), key.to_string()));
+        self.set_link(ep, key);
         self.set_conn(ep.kind(), true);
         self.spawn_report();
         let mut parser = SseParser::new();

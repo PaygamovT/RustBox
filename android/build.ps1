@@ -109,6 +109,31 @@ $act = (Get-Content (Join-Path $MqJava 'MainActivity.java') -Raw) `
 $create = 'super.onCreate(savedInstanceState);'
 if (-not $act.Contains($create)) { throw "miniquad's MainActivity changed: '$create' not found" }
 $act = $act.Replace($create, "$create getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);")
+# Phone audio (android\java\Voice.java): called from Rust, needs the permission callback.
+$body = '//% MAIN_ACTIVITY_BODY'
+if (-not $act.Contains($body)) { throw "miniquad's MainActivity changed: '$body' not found" }
+$act = $act.Replace($body, @'
+    private int voiceFlags;
+
+    public void voice(final int flags) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                voiceFlags = flags;
+                Voice.set(MainActivity.this, flags);
+            }
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+        Voice.permissionResult(this, request, results, voiceFlags);
+    }
+'@)
+$destroy = 'super.onDestroy();'
+if (-not $act.Contains($destroy)) { throw "miniquad's MainActivity changed: '$destroy' not found" }
+$act = $act.Replace($destroy, "$destroy Voice.set(this, 0);")
+Copy-Item (Join-Path $Android 'java\*.java') $PkgDir
 [IO.File]::WriteAllText((Join-Path $PkgDir 'MainActivity.java'), $act, (New-Object Text.UTF8Encoding $false))
 Copy-Item (Join-Path $MqJava 'QuadNative.java') (Join-Path $JavaDir 'quad_native\QuadNative.java')
 

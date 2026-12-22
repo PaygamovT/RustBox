@@ -1725,6 +1725,7 @@ dependencies = [
  "ureq",
  "webpki-roots",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

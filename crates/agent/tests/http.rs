@@ -356,3 +356,41 @@ async fn config_survives_restart() {
     assert_eq!(a.fingerprint, fp, "certificate is persisted");
     a.shutdown().await;
 }
+
+// ---- phone audio ---------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread")]
+async fn voice_upgrade_needs_a_key_and_answers_pings() {
+    use rustbox_protocol::voice::{encode_frame, kind, FrameDecoder, VOICE_PATH, VOICE_UPGRADE};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let a = Harness::new(false).await;
+    let ask = |key: String| {
+        let addr = a.agent.usb_addr;
+        async move {
+            let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let head = format!("GET {VOICE_PATH} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: {VOICE_UPGRADE}\r\nX-RustBox-Key: {key}\r\n\r\n");
+            s.write_all(head.as_bytes()).await.unwrap();
+            let mut got = Vec::new();
+            while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                let b = s.read_u8().await.unwrap();
+                got.push(b);
+            }
+            (String::from_utf8(got).unwrap(), s)
+        }
+    };
+    let (head, _) = ask("nope".into()).await;
+    assert!(head.starts_with("HTTP/1.1 401"), "{head}");
+    let (head, mut s) = ask(a.usb_key().await).await;
+    assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+    s.write_all(&encode_frame(kind::PING, b"abc"))
+        .await
+        .unwrap();
+    let (mut d, mut frames, mut buf) = (FrameDecoder::default(), Vec::new(), [0u8; 512]);
+    while frames.len() < 2 {
+        let n = s.read(&mut buf).await.unwrap();
+        assert!(n > 0);
+        frames.extend(d.push(&buf[..n]));
+    }
+    assert_eq!(frames[0], (kind::PONG, b"abc".to_vec()));
+    assert_eq!(frames[1].0, kind::STATUS);
+}

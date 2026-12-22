@@ -142,7 +142,9 @@ fn face(kind: &str) -> (String, &'static str) {
         "audio-mixer" | "app-volume" | "audio-balance" | "equalizer" | "external-mixer"
         | "obs-mixer" | "osc-pad" => "sliders",
         "device-volume" | "volume" | "soundboard" | "audio-ducking" => "volume",
-        "audio-outputs" | "audio-devices" | "audio-profiles" | "pc-listen" => "headphones",
+        "phone-audio" | "audio-outputs" | "audio-devices" | "audio-profiles" | "pc-listen" => {
+            "headphones"
+        }
         "audio-routing" | "mqtt" => "route",
         "panic-mute" => "volume-off",
         "brightness" | "weather" | "sun" => "sun",

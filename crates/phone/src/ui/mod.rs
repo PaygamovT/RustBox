@@ -1,5 +1,7 @@
 //! macroquad shell shared by the Android activity and the desktop preview.
 
+#[cfg(target_os = "android")]
+mod android_voice;
 pub mod attention;
 pub mod empty;
 pub mod icons;
@@ -198,6 +200,9 @@ struct App {
     wallpaper: Option<(String, Texture2D)>,
     /// Page id last reported to the agent.
     reported_page: String,
+    /// Phone audio switches Android was told about, and whether auto start was looked at.
+    voice_applied: u8,
+    voice_auto: bool,
 }
 
 /// Per-frame geometry the tap handlers need.
@@ -292,6 +297,8 @@ impl App {
             font_key: ("system".into(), "en".into()),
             wallpaper: None,
             reported_page: String::new(),
+            voice_applied: 0,
+            voice_auto: false,
             opts,
         }
     }
@@ -417,6 +424,7 @@ impl App {
 
     fn frame(&mut self) {
         self.sync();
+        self.sync_voice();
         if self.last_page != usize::MAX {
             if let Some(p) = self.opts.start_page.take() {
                 self.pager.goto(p);
@@ -909,6 +917,24 @@ impl App {
         self.press_widget(Press::Tap, x, y, g);
     }
 
+    /// Turn on what the config wants at start and pass switch changes on to Android.
+    fn sync_voice(&mut self) {
+        let v = crate::core::voice::voice();
+        if !self.voice_auto && self.snap.config.is_some() {
+            self.voice_auto = true;
+            let auto = crate::widgets::phone_audio::auto_flags(&self.config);
+            if auto != 0 {
+                v.set_flags(v.flags() | auto);
+            }
+        }
+        let flags = v.flags();
+        if flags != self.voice_applied {
+            self.voice_applied = flags;
+            #[cfg(target_os = "android")]
+            android_voice::apply(flags);
+        }
+    }
+
     fn footer(&self, strip: Rect, pal: Palette) {
         let dots = page_dots(self.pager.count(), self.pager.current(), strip);
         style::pager_dots(&dots, &pal);
@@ -932,6 +958,14 @@ impl App {
             Weight::Regular,
             color(pal.muted()),
         );
+        // on every page: the phone is listening
+        if crate::core::voice::voice().has(rustbox_protocol::voice::flag::MIC) {
+            let x = strip.x + 36.0 + self.fonts.width(label, 12.0, Weight::Regular);
+            let red = [0xff, 0x5c, 0x5c];
+            shapes::circle(x, cy, 5.0, color(red));
+            self.fonts
+                .draw("MIC ON", x + 10.0, cy + 4.5, 12.0, Weight::Bold, color(red));
+        }
         if !self.snap.pc.is_empty() {
             self.fonts.draw_fit(
                 &self.snap.pc,

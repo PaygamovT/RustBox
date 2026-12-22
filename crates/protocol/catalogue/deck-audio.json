@@ -694,7 +694,7 @@
     "name": "Listen to PC audio",
     "category": "Control Deck",
     "icon": "🎧",
-    "desc": "Listen to computer audio on the phone. Streaming is not available yet: the card shows the PC output level.",
+    "desc": "Play the PC's sound on the phone. The same switch as the speaker of \"Phone speaker & mic\".",
     "w": 6,
     "h": 4,
     "min_w": 2,
@@ -705,17 +705,9 @@
         "label": "Title",
         "kind": "string",
         "default": ""
-      },
-      {
-        "key": "keepPlaying",
-        "label": "Keep playing on other pages",
-        "kind": "bool",
-        "default": false
       }
     ],
-    "feeds": [
-      "audio-meter"
-    ],
+    "feeds": [],
     "actions": []
   },
   {

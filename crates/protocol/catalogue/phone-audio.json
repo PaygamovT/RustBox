@@ -1,0 +1,36 @@
+[
+  {
+    "type": "phone-audio",
+    "name": "Phone speaker & mic",
+    "category": "Control Deck",
+    "icon": "🎙",
+    "desc": "Use the phone as the PC's speaker and microphone over Wi-Fi or USB. The call stays on while other pages are shown. For Zoom, Discord and other programs to see the phone as a microphone, install VB-CABLE on the PC and pick CABLE Output there.",
+    "w": 6,
+    "h": 3,
+    "min_w": 3,
+    "min_h": 2,
+    "options": [
+      {
+        "key": "title",
+        "label": "Title",
+        "kind": "string",
+        "default": ""
+      },
+      {
+        "key": "autoSpeaker",
+        "label": "Turn the speaker on when the panel starts",
+        "kind": "bool",
+        "default": false
+      },
+      {
+        "key": "autoMic",
+        "label": "Turn the microphone on when the panel starts",
+        "kind": "bool",
+        "default": false,
+        "help": "The phone listens all the time while the panel is open."
+      }
+    ],
+    "feeds": [],
+    "actions": []
+  }
+]

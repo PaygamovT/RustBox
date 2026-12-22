@@ -6,6 +6,7 @@ mod hub;
 mod listen;
 mod plugin_routes;
 mod routes;
+mod voice_route;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;

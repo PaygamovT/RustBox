@@ -155,7 +155,9 @@ registerPreview('equalizer', (w, c) => {
   return wrap(c, w, `<div style="display:flex;gap:2px">${cols}</div><div class="pv-sub">${d.installed ? 'Equalizer APO found' : 'Equalizer APO not found: gains are saved only'}</div>`);
 });
 
-registerPreview('pc-listen', (w, c) => note(c, 'PC audio is not streamed to the phone yet'));
+const tile = (label) => `<div style="flex:1;display:flex;align-items:center;justify-content:center;border-radius:10px;background:rgba(127,127,127,.25);font-weight:700">${label}</div>`;
+registerPreview('pc-listen', (w, c) => wrap(c, w, `<div style="display:flex;height:80%">${tile('Speaker')}</div>`));
+registerPreview('phone-audio', (w, c) => wrap(c, w, `<div style="display:flex;gap:6px;height:80%">${tile('Speaker')}${tile('Microphone')}</div>`));
 
 registerPreview('audio-routing', (w, c) => {
   const rows = lines(w, 'routes').map((l) => l.split('|').map((x) => x.trim())).filter((p) => p[0] && p[1]);

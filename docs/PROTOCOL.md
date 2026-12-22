@@ -227,3 +227,23 @@ Actions (all declared in the widgets' `actions`; handlers re-check everything):
 | `sys.ctime` | `computer-time` | `{enable}` | switches tracking on/off, persisted in `<data_dir>/computer-time.json` |
 
 `State` is unchanged (no additive fields were needed). The catalogue entries of `stat`, `gauge`, `chart`, `meters` moved from the core definitions to `catalogue/system.json` (full option sets; the MVP metric names `disk`, `net_down`, `net_up` stay valid).
+
+---
+
+# Phone audio (voice link)
+
+`GET /api/voice` with `Connection: Upgrade`, `Upgrade: rustbox-voice` and the usual key (USB and LAN) answers `101` and turns the
+connection into a two-way stream of frames: `kind: u8`, `len: u16 LE`, `payload` (`crates/protocol/src/voice.rs`).
+
+| Kind | From | Payload |
+|---|---|---|
+| 1 `AUDIO` | both | PCM, 48 kHz mono signed 16-bit LE, 10 ms per frame. Phone to PC = microphone, PC to phone = what the PC plays |
+| 2 `PING` / 3 `PONG` | phone / agent | 8 bytes sent back unchanged, once a second. 6 s of silence ends the call |
+| 4 `FLAGS` | phone | one byte: 1 speaker, 2 microphone, 4 play the microphone on the PC's speakers, 8 record it, 16 mute the PC's own output |
+| 5 `STATUS` | agent | JSON `{ "cable": bool, "recording": "<file>"\|null, "error": "..."\|null }`, after every ping |
+
+- The agent captures only while flag 1 is set, and everything except its own process (Windows 10 2004+), so the phone never hears itself.
+- The microphone goes to the "CABLE Input" output when VB-CABLE is installed (other programs then see it as the microphone "CABLE Output"), to the default output
+  with flag 4 and to `<data_dir>/recordings/phone-<date>.wav` with flag 8. Without any of these it is received and dropped.
+- Both ends play from a jitter buffer (50 to 180 ms, grows after dropouts); a backlog is cut instead of becoming delay.
+- Flag 16 mutes the default output for the time of the call and restores it. An agent that is killed meanwhile leaves it muted.

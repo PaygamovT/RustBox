@@ -34,7 +34,7 @@ use serde_json::{json, Value};
 use crate::platform::{ActionHandler, Provider, ProviderCtx, Registry};
 
 #[path = "media_input/audio.rs"]
-mod audio;
+pub(crate) mod audio;
 #[path = "media_input/clip.rs"]
 mod clip;
 #[path = "media_input/com.rs"]

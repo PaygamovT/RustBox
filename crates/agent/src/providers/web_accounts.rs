@@ -50,7 +50,9 @@ mod slack;
 #[path = "web_accounts/testutil.rs"]
 pub(crate) mod testutil;
 #[path = "web_accounts/tls.rs"]
-mod tls;
+pub(crate) mod tls;
+#[path = "web_accounts/nas.rs"]
+mod nas;
 #[path = "web_accounts/trello.rs"]
 mod trello;
 
@@ -76,4 +78,5 @@ pub fn register(reg: &mut crate::platform::Registry) {
     mqtt_feed::register(reg);
     media::register(reg);
     printers::register(reg);
+    nas::register(reg);
 }

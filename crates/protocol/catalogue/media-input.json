@@ -1,5 +1,14 @@
 [
   {
+    "type": "numpad", "name": "Numpad", "category": "Computer", "icon": "🔢",
+    "desc": "The 17 keys of a PC keypad, sent to the active app for spreadsheets, calculators and games.",
+    "w": 4, "h": 5, "min_w": 2, "min_h": 3,
+    "options": [
+      { "key": "control", "label": "Send keypad keys to the computer", "kind": "bool", "default": false }
+    ],
+    "feeds": [], "actions": ["numpad.key"]
+  },
+  {
     "type": "media", "name": "Now playing", "category": "Computer", "icon": "🎵",
     "desc": "Track, cover art, transport controls and volume of what the PC plays (Windows media session).",
     "w": 6, "h": 4, "min_w": 4, "min_h": 2,

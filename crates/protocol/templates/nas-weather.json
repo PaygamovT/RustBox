@@ -1,0 +1,23 @@
+[
+  {
+    "id": "weather", "title": "Weather", "icon": "⛅",
+    "desc": "Current weather, sun times, air quality and the daily and hourly forecast.",
+    "widgets": [
+      {"type":"weather","x":0,"y":0,"w":4,"h":2,"options":{"humidity":true}},
+      {"type":"sun","x":0,"y":2,"w":4,"h":2},
+      {"type":"air","x":0,"y":4,"w":4,"h":2},
+      {"type":"forecast","x":4,"y":0,"w":8,"h":3,"options":{"mode":"daily"}},
+      {"type":"forecast","x":4,"y":3,"w":8,"h":3,"options":{"mode":"hourly"}}
+    ]
+  },
+  {
+    "id": "truenas", "title": "TrueNAS", "icon": "🗄️",
+    "desc": "A NAS server at a glance: overview, pools, alerts and disks.",
+    "widgets": [
+      {"type":"truenas","x":0,"y":0,"w":6,"h":3,"options":{"show":"overview"}},
+      {"type":"truenas","x":6,"y":0,"w":6,"h":3,"options":{"show":"pools"}},
+      {"type":"truenas","x":0,"y":3,"w":6,"h":3,"options":{"show":"alerts"}},
+      {"type":"truenas","x":6,"y":3,"w":6,"h":3,"options":{"show":"disks"}}
+    ]
+  }
+]

@@ -7,7 +7,7 @@ use rustbox_protocol::locale;
 
 static LANG: RwLock<&'static str> = RwLock::new(locale::DEFAULT_LANG);
 
-/// Select the language (`auto` and unknown tags mean English: the phone cannot ask Android).
+/// Select the resolved language (`auto` and unknown tags mean English if no device locale was available).
 pub fn set_lang(tag: &str) {
     let code = locale::normalize(tag);
     if *LANG.read().unwrap() != code {

@@ -176,8 +176,9 @@ pub fn page_dots(count: usize, current: usize, strip: Rect) -> Vec<Dot> {
     if count < 2 {
         return Vec::new();
     }
-    let r = (strip.h * 0.16).clamp(2.0, 6.0);
-    let pitch = r * 4.0;
+    // The middle 40% belongs to navigation, with connection and page name on its sides.
+    let pitch = (strip.w * 0.4 / count as f32).min(28.0);
+    let r = (strip.h * 0.14).min(pitch / 5.9);
     let total = pitch * (count as f32 - 1.0);
     let start = strip.x + strip.w / 2.0 - total / 2.0;
     (0..count)
@@ -340,6 +341,17 @@ mod tests {
         assert_eq!(dot_hit(&d, strip, d[0].cx, 350.0), Some(0));
         assert_eq!(dot_hit(&d, strip, 10.0, 350.0), None);
         assert_eq!(dot_hit(&d, strip, d[0].cx, 100.0), None);
+    }
+
+    #[test]
+    fn many_pages_stay_between_footer_actions() {
+        let strip = Rect::new(4.0, 740.0, 352.0, 32.0);
+        let dots = page_dots(34, 0, strip);
+        for (i, d) in dots.iter().enumerate() {
+            assert!(d.cx - d.radius * 2.2 > strip.x + strip.w * 0.3);
+            assert!(d.cx + d.radius * 2.2 < strip.x + strip.w * 0.7);
+            assert_eq!(dot_hit(&dots, strip, d.cx, d.cy), Some(i));
+        }
     }
 
     #[test]

@@ -504,14 +504,13 @@ impl Actions {
                 Self::may(w, &["brightness"])?;
                 let level = arg_level(args, "level")?;
                 let mons = bright::list()?;
-                // the widget's own monitor option wins; otherwise the id comes from the live list
-                let sel = match opt_str(w, "device").trim() {
-                    "" => args.get("monitor").and_then(Value::as_str).unwrap_or("").to_lowercase(),
-                    o => o.to_lowercase(),
-                };
+                // Restrict the action to the widget's filter and target the exact slider
+                // that the phone touched, even when several monitors match the filter.
+                let sel = opt_str(w, "device");
+                let target = args.get("monitor").and_then(Value::as_str).unwrap_or("");
                 let m = mons
                     .iter()
-                    .find(|m| sel.is_empty() || m.id == sel || m.name.to_lowercase().contains(&sel))
+                    .find(|m| m.matches(sel) && (target.is_empty() || m.id == target))
                     .ok_or_else(|| anyhow!("no such monitor"))?;
                 bright::set(&m.id, level)?;
             }

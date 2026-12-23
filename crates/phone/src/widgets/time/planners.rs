@@ -144,9 +144,11 @@ impl WidgetImpl for Calendar {
         let ts = (r.h * 0.085).clamp(10.0, 16.0);
         // header: ‹ Month Year ›   Week N
         let head_h = ts * 1.9;
-        let month = format!("{} {y}", MONTHS[m as usize - 1]);
+        let ru = crate::core::i18n::lang() == "ru";
+        let months = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+        let month = format!("{} {y}", if ru {months[m as usize - 1]} else {MONTHS[m as usize - 1]});
         let mcol = if self.offset != 0 { cx.accent() } else { cx.fg() };
-        centered(cx, &month, r.x + r.w / 2.0, r.y + head_h / 2.0, ts * 1.25, r.w * 0.6, Weight::Bold, mcol);
+
         let ay = r.y + head_h / 2.0;
         glyph(Glyph::Prev, r.x + ts, ay, ts * 0.6, cx.muted());
         self.hits.add(Rect::new(r.x, r.y, r.w * 0.2, head_h), 0);
@@ -154,16 +156,15 @@ impl WidgetImpl for Calendar {
         self.hits.add(Rect::new(r.x + r.w * 0.2, r.y, r.w * 0.6, head_h), 2);
         glyph(Glyph::Next, r.right() - ts, ay, ts * 0.6, cx.muted());
         let wk = week_number(NaiveDate::from_ymd_opt(y, m, now.day().min(days_in_month(y, m))).unwrap_or(now.date()), first);
-        cx.fonts.draw_aligned(
-            &format!("W{wk}"),
-            r.right() - ts * 2.0 - r.w * 0.16,
-            r.y + head_h / 2.0 + ts * 0.35,
-            r.w * 0.16,
-            ts * 0.85,
-            Align::Right,
-            Weight::Regular,
-            cx.muted(),
-        );
+        let week = if ru { format!("Н{wk}") } else {format!("W{wk}")};
+        let ww = cx.fonts.width(&week, ts * 0.85, Weight::Regular);
+        let space = (r.w - ts * 4.0).max(1.0);
+        let show_week = space > cx.fonts.width(&month, ts, Weight::Bold) + ww + 12.0;
+        let width = if show_week { space - ww - 10.0 } else {space};
+        centered(cx, &month, r.x + ts * 2.0 + width/2.0, ay, ts * 1.14, width, Weight::Bold, mcol);
+        if show_week {
+            cx.fonts.draw(&week, r.right() - ts * 2.0 - ww, ay + ts * 0.29, ts * 0.85, Weight::Regular, cx.muted());
+        }
         // weekday header
         let cells = month_grid(y, m, first, (self.offset == 0).then_some(now.date()));
         let rows = cells.len() / 7;
@@ -174,7 +175,7 @@ impl WidgetImpl for Calendar {
         for i in 0..7 {
             let wd = (first.num_days_from_monday() as usize + i) % 7;
             let col = if wd >= 5 { cx.accent() } else { cx.muted() };
-            centered(cx, &WEEKDAYS[wd][..1], r.x + cw * (i as f32 + 0.5), grid_top + hdr_h / 2.0, ts * 0.9, cw, Weight::Regular, col);
+            centered(cx, if ru { ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"][wd] } else {&WEEKDAYS[wd][..1]}, r.x + cw * (i as f32 + 0.5), grid_top + hdr_h / 2.0, ts * 0.9, cw, Weight::Regular, col);
         }
         let ds = (ch * 0.5).clamp(8.0, ts * 1.2);
         for (i, c) in cells.iter().enumerate() {
@@ -409,8 +410,9 @@ impl WidgetImpl for Progress {
         let r = cx.inner(rect);
         let now = local_civil(now_ms());
         let fr = progress_fractions(now, week_start(false));
-        let (ty, _) = title(cx, r, "Time");
-        let names = ["Day", "Week", "Month", "Year"];
+        let ru = crate::core::i18n::lang() == "ru";
+        let (ty, _) = title(cx, r, if ru {"Время"} else {"Time"});
+        let names = if ru {["День", "Неделя", "Месяц", "Год"]} else {["Day", "Week", "Month", "Year"]};
         let top = ty + 8.0;
         let row_h = ((r.bottom() - top) / 4.0).max(14.0);
         let fs = (row_h * 0.34).clamp(9.0, 15.0);

@@ -8,6 +8,7 @@ use super::capture;
 use super::draw::*;
 use super::model::*;
 use crate::core::layout::Rect;
+use crate::core::i18n::t;
 use crate::ui::image::ImageFit;
 use crate::ui::shapes::{color, progress_bar, rounded_rect};
 use crate::ui::text::Weight;
@@ -21,7 +22,7 @@ pub fn register(reg: &mut WidgetRegistry) {
 }
 
 fn unsupported(cx: &DrawCtx, r: Rect, what: &str) {
-    text_center(cx, what, r.x + r.w / 2.0, r.y + r.h / 2.0, 14.0, r.w, Weight::Regular, cx.muted());
+    crate::ui::empty::draw(cx, r, what);
 }
 
 // ------------------------------------------------------------------ volume slider
@@ -146,8 +147,6 @@ impl WidgetImpl for VolumeW {
     }
 
     fn on_tap(&mut self, _cx: &mut TapCtx, rect: Rect, pos: Vec2) -> Option<Action> {
-        let c = vol_layout(Rect::new(rect.x, rect.y, rect.w, rect.h)).mute;
-        let _ = c;
         // the same inset as `DrawCtx::inner`
         let pad = (rect.h.min(rect.w) * 0.1).clamp(5.0, 14.0);
         let l = vol_layout(Rect::new(rect.x + pad, rect.y + pad, rect.w - 2.0 * pad, rect.h - 2.0 * pad));
@@ -183,36 +182,88 @@ struct MediaLayout {
 }
 
 fn media_layout(r: Rect, show_vol: bool, center: bool) -> MediaLayout {
-    let gap = 10.0;
-    let (art, t) = if r.w >= r.h * 1.3 {
-        let s = r.h.min(r.w * 0.42);
-        (Rect::new(r.x, r.y, s, s), Rect::new(r.x + s + gap, r.y, r.w - s - gap, r.h))
+    let vol = show_vol && r.h >= 112.0 && r.w >= 100.0;
+    let content = Rect::new(r.x, r.y, r.w, r.h - if vol { 40.0 } else { 0.0 });
+    let wide = content.w > content.h * 1.2;
+    let size = if wide { (content.w * 0.40).min(content.h) } else { (content.h * 0.38).min(content.w) };
+    let (art, body) = if wide {
+        let art = Rect::new(r.x, r.y + (content.h-size)/2.0, size, size);
+        (art, Rect::new(art.right()+14.0, r.y, (r.w-size-14.0).max(1.0), content.h))
     } else {
-        let s = r.w.min(r.h * 0.42);
-        let top = r.y + (r.w - s) / 2.0 * 0.0;
-        let a = Rect::new(r.x + (r.w - s) / 2.0, top, s, s);
-        (a, Rect::new(r.x, a.bottom() + gap, r.w, (r.bottom() - a.bottom() - gap).max(40.0)))
+        let art = Rect::new(r.x + (r.w-size)/2.0, r.y, size, size);
+        (art, Rect::new(r.x, art.bottom()+6.0, r.w, (content.h-size-6.0).max(1.0)))
     };
-    let btn = (t.h * 0.22).clamp(22.0, 44.0);
-    let ctrl_y = t.y + t.h * if show_vol { 0.72 } else { 0.8 };
-    let cxm = t.x + t.w / 2.0;
-    let spacing = (btn * 1.5).min(t.w / 3.2);
+    let btn = (body.h * 0.24).min(body.w * 0.22).clamp(12.0, 42.0);
+    let ctrl_y = body.bottom() - btn * 0.68;
+    let cxm = body.x + body.w / 2.0;
+    let spacing = (btn * 1.65).min(body.w * 0.34);
     MediaLayout {
         art,
-        title: t.y + t.h * 0.13,
-        artist: t.y + t.h * 0.30,
-        text_x: t.x,
-        text_w: t.w,
-        bar: Rect::new(t.x, t.y + t.h * 0.44, t.w, 6.0),
-        time_y: t.y + t.h * 0.56,
+        title: body.y + body.h * 0.10,
+        artist: body.y + body.h * 0.25,
+        text_x: body.x,
+        text_w: body.w,
+        bar: Rect::new(body.x, body.y + body.h * 0.405, body.w, 4.0),
+        time_y: body.y + body.h * 0.53,
         prev: (cxm - spacing, ctrl_y),
         play: (cxm, ctrl_y),
         next: (cxm + spacing, ctrl_y),
         btn,
-        vol: show_vol.then(|| Rect::new(t.x + 34.0, t.y + t.h * 0.93 - 5.0, (t.w - 34.0).max(20.0), 10.0)),
-        mute: show_vol.then_some((t.x + 12.0, t.y + t.h * 0.93)),
+        vol: vol.then(|| Rect::new(r.x + 40.0, r.bottom() - 18.0, r.w - 88.0, 6.0)),
+        mute: vol.then_some((r.x + 14.0, r.bottom() - 15.0)),
         align_center: center,
     }
+}
+
+/// A sleeve and vinyl record for an idle player. No fake transport controls.
+fn idle_player(cx: &DrawCtx, r: Rect) {
+    use crate::ui::shapes::{circle, ring};
+    let x = r.x + r.w * 0.5;
+    let y = r.y + r.h * 0.5;
+    let side = (r.h * 0.45).min(r.w * 0.45).min(120.0);
+    let title = (r.h * 0.108).clamp(11.0, 21.0);
+    if r.h < 76.0 || r.w < 95.0 {
+        cx.fonts.draw_fit(t("p.media.idle"), x, y + title * 0.35, title, r.w, 0.5, Weight::Bold, cx.muted());
+        return;
+    }
+    let cy = y - side * 0.32;
+    let vinyl = x + side * 0.29;
+    circle(vinyl, cy, side * 0.48, color([12, 14, 22]));
+    for i in 0..5 {
+        ring(vinyl, cy, side * (0.25 + i as f32 * 0.05), 0.8, color([44, 46, 62]));
+    }
+    circle(vinyl, cy, side * 0.19, cx.accent());
+    circle(vinyl, cy, side * 0.045, color(cx.pal.bg));
+    let cover = Rect::new(x - side * 0.77, cy - side * 0.5, side, side);
+    crate::ui::style::gradient_rounded(cover, side * 0.14, cx.pal.accent, cx.pal.tint, 1.0);
+    let mid = cover.x + side * 0.5;
+    for (i, amp) in [0.15, 0.31, 0.46, 0.24, 0.58, 0.35, 0.21].iter().enumerate() {
+        let h = amp * side;
+        let x = mid + (i as f32 - 3.0) * side * 0.095;
+        rounded_rect(Rect::new(x - side * 0.028, cy - h * 0.5, side * 0.056, h), side * 0.028, WHITE);
+    }
+    let base = cy + side * 0.57 + title * 1.2;
+    cx.fonts.draw_fit(t("p.media.idle"), x, base, title, r.w, 0.5, Weight::Bold, cx.fg());
+    if r.h >= 104.0 {
+        cx.fonts.draw_fit(t("p.media.hint"), x, base + title * 1.1, title * 0.72, r.w, 0.5, Weight::Regular, cx.muted());
+    }
+}
+
+impl Media {
+    fn volume_row(&mut self, cx: &DrawCtx, rect: Rect, w: &WidgetView, l: &MediaLayout) {
+        if let (Some(v), Some((mx, my)), Some((vd, _))) = (l.vol, l.mute, feed(w, "volume")) {
+            let muted = vd["muted"].as_bool().unwrap_or(false);
+            self.slider.drive(Rect::new(v.x - 4.0, v.y - 14.0, v.w + 8.0, v.h + 28.0), false, rect, w);
+            let f = self.slider.shown(vd["level"].as_f64().unwrap_or(0.0) as f32 / 100.0, w.time);
+            crate::ui::icons::draw(if muted { "volume-off" } else { "volume" }, mx, my, 21.0, cx.fg());
+            track(cx, v, false, f, muted);
+            text_center(cx, &format!("{:.0}%", f * 100.0), v.right()+28.0, my, 12.0, 39.0, Weight::Bold, cx.muted());
+        }
+    }
+}
+
+fn media_volume(w: &WidgetView) -> bool {
+    w.opt_bool("showVolume", true) && feed(w, "volume").is_some_and(|(v, _)| v["supported"] != false)
 }
 
 impl WidgetImpl for Media {
@@ -224,12 +275,12 @@ impl WidgetImpl for Media {
         if m["supported"] == json!(false) {
             return unsupported(cx, r, "media: Windows only");
         }
-        if m["active"] != json!(true) {
-            return unsupported(cx, r, "Nothing is playing");
+        let l = media_layout(r, media_volume(w), w.opt_str("align") == Some("center"));
+        self.volume_row(cx, rect, w, &l);
+        if m["active"] != true {
+            let content = Rect::new(r.x, r.y, r.w, r.h - if l.vol.is_some() {40.0} else {0.0});
+            return idle_player(cx, content);
         }
-        let show_vol = w.opt_bool("showVolume", true);
-        let center = w.opt_str("align") == Some("center");
-        let l = media_layout(r, show_vol, center);
         // cover art
         if let Some((a, _)) = feed(w, "media-art") {
             let key = m["key"].as_str().unwrap_or("");
@@ -239,7 +290,7 @@ impl WidgetImpl for Media {
             }
         }
         rounded_rect(l.art, 8.0, cx.track());
-        if self.has_art {
+        if self.has_art && m["key"].as_str() == Some(self.art_key.as_str()) {
             let fit = if w.opt_str("artworkFit") == Some("fit") { ImageFit::Contain } else { ImageFit::Cover };
             cx.images.draw("media-art", l.art, fit, WHITE);
         } else {
@@ -251,7 +302,7 @@ impl WidgetImpl for Media {
         };
         let title = m["title"].as_str().unwrap_or("");
         let artist = m["artist"].as_str().unwrap_or("");
-        let tsize = (l.btn * 0.62).clamp(14.0, 22.0);
+        let tsize = (l.btn * 0.60).clamp(9.0, 22.0);
         text_mid(cx, title, anchor(title, tsize, Weight::Bold), l.title, tsize, l.text_w, Weight::Bold, cx.fg());
         let sub = if artist.is_empty() { m["app"].as_str().unwrap_or("") } else { artist };
         text_mid(cx, sub, anchor(sub, tsize * 0.75, Weight::Regular), l.artist, tsize * 0.75, l.text_w, Weight::Regular, cx.muted());
@@ -259,7 +310,7 @@ impl WidgetImpl for Media {
         let playing = m["status"] == json!("playing");
         let dur = m["dur_ms"].as_i64();
         let pos = self.pos.at(rev, m["pos_ms"].as_i64(), playing, w.time);
-        if let (Some(p), Some(d)) = (pos, dur.filter(|d| *d > 0)) {
+        if let (Some(p), Some(d)) = (pos, dur.filter(|d| *d > 0 && l.btn > 21.0)) {
             progress_bar(l.bar, p as f32 / d as f32, cx.track(), cx.accent());
             let small = (tsize * 0.62).max(10.0);
             text_mid(cx, &mmss(p), l.bar.x, l.time_y, small, 60.0, Weight::Regular, cx.muted());
@@ -277,30 +328,24 @@ impl WidgetImpl for Media {
         } else {
             play_icon(l.play.0, l.play.1, l.btn * 0.5, color(w.pal.bg));
         }
-        // volume row
-        if let (Some(v), Some((mx, my)), Some((vd, _))) = (l.vol, l.mute, feed(w, "volume")) {
-            let muted = vd["muted"].as_bool().unwrap_or(false);
-            self.slider.drive(Rect::new(v.x - 4.0, v.y - 14.0, v.w + 8.0, v.h + 28.0), false, rect, w);
-            let f = self.slider.shown(vd["level"].as_f64().unwrap_or(0.0) as f32 / 100.0, w.time);
-            speaker_icon(mx, my, 16.0, muted, f, cx.muted());
-            track(cx, v, false, f, muted);
-        }
     }
 
-    fn on_tap(&mut self, _cx: &mut TapCtx, rect: Rect, pos: Vec2) -> Option<Action> {
-        let pad = (rect.h.min(rect.w) * 0.1).clamp(5.0, 14.0);
-        let r = Rect::new(rect.x + pad, rect.y + pad, rect.w - 2.0 * pad, rect.h - 2.0 * pad);
-        // option values are not reachable here: the layout without the volume row has the same buttons
-        let l = media_layout(r, true, false);
-        let hit = |c: (f32, f32)| (pos.x - c.0).hypot(pos.y - c.1) <= l.btn * 0.8;
+    fn on_tap(&mut self, cx: &mut TapCtx, rect: Rect, pos: Vec2) -> Option<Action> {
+        let (media, _) = feed(cx.view, "media")?;
+        if media["supported"] == false { return None; }
+        let r = rect.inset((rect.h.min(rect.w) * 0.1).clamp(5.0, 14.0));
+        let l = media_layout(r, media_volume(cx.view), false);
+        if l.mute.is_some_and(|m| (pos.x - m.0).hypot(pos.y - m.1) <= 20.0) {
+            return Some(Action::new("volume.mute"));
+        }
+        if media["active"] != true { return None; }
+        let hit = |c: (f32, f32)| (pos.x - c.0).hypot(pos.y - c.1) <= (l.btn * 0.79).min((l.next.0 - l.play.0) * 0.5);
         if hit(l.play) {
             Some(Action::with_args("media.control", json!({ "op": "play_pause" })))
         } else if hit(l.prev) {
             Some(Action::with_args("media.control", json!({ "op": "prev" })))
         } else if hit(l.next) {
             Some(Action::with_args("media.control", json!({ "op": "next" })))
-        } else if l.mute.is_some_and(|m| (pos.x - m.0).hypot(pos.y - m.1) <= 16.0) {
-            Some(Action::new("volume.mute"))
         } else {
             None
         }

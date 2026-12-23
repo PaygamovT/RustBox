@@ -85,6 +85,13 @@ pub fn weather_line(w: &WidgetView) -> Option<String> {
     Some(s)
 }
 
+fn display_date(d: chrono::NaiveDate) -> String {
+    if crate::core::i18n::lang() != "ru" { return fmt_long_date(d); }
+    let day = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"][d.weekday().num_days_from_monday() as usize];
+    let month = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"][d.month0() as usize];
+    format!("{day}, {} {month}", d.day())
+}
+
 struct Clock;
 
 impl WidgetImpl for Clock {
@@ -97,7 +104,8 @@ impl WidgetImpl for Clock {
         let h24 = w.opt_bool("hour24", true);
         let show_date = w.opt_bool("show_date", true) && w.opt_bool("date", true);
         let seconds = w.opt_bool("show_seconds", false);
-        let center = w.opt_str("align").unwrap_or("center") != "start";
+        let align = if cx.pal.card_style == crate::core::model::CardStyle::Classic { "start" } else { "center" };
+        let center = w.opt_str("align").unwrap_or(align) != "start";
         let blink = w.opt_bool("blinkColon", true);
         let status = w.opt_bool("status", true).then(|| status_line(w)).filter(|s| !s.is_empty());
         let weather = if w.opt_bool("weather", true) { weather_line(w) } else { None };
@@ -105,18 +113,17 @@ impl WidgetImpl for Clock {
         let small_sz = (r.h * 0.13).clamp(9.0, 16.0);
         let mut top = r.y;
         if let Some(s) = &status {
-            let sz = small_sz * 0.9;
-            cx.fonts.draw_aligned(
-                s,
-                r.x,
-                top + sz,
-                r.w,
-                sz,
-                if center { crate::ui::text::Align::Center } else { crate::ui::text::Align::Left },
-                Weight::Regular,
-                cx.muted(),
-            );
-            top += sz * 1.7;
+            // Keep complete readings. Drop uptime first when the subscription status needs room.
+            let mut fields: Vec<_> = s.split("  ·  ").collect();
+            let sz = (small_sz * 0.9).min(13.0);
+            let mut line = fields.join("  ·  ");
+            while fields.len() > 1 && cx.fonts.width(&line, sz, Weight::Regular) > r.w {
+                fields.remove(2.min(fields.len()-1));
+                line = fields.join("  ·  ");
+            }
+            cx.fonts.draw_fit(&line, if center {r.x + r.w/2.0} else {r.x}, top + sz, sz, r.w,
+                if center {0.5} else {0.0}, Weight::Regular, cx.muted());
+            top += sz * 1.5;
         }
         let mut bottom = r.bottom();
         if let Some(wx) = &weather {
@@ -151,23 +158,23 @@ impl WidgetImpl for Clock {
             String::new()
         };
         let full = format!("{hh}:{mm}{ss}{ap}");
-        let size = cx.fonts.fit_size(&full, (area_h * 0.78).clamp(14.0, 110.0), r.w, Weight::Bold);
-        let total_w = cx.fonts.width(&full, size, Weight::Bold);
+        let size = cx.fonts.fit_size(&full, (area_h * 0.88).clamp(14.0, 110.0), r.w, Weight::Regular);
+        let total_w = cx.fonts.width(&full, size, Weight::Regular);
         let x0 = if center { r.x + (r.w - total_w) / 2.0 } else { r.x };
         let base = top + area_h / 2.0 + size * 0.32;
         let dim = blink && t.second() % 2 == 1;
         let fg = cx.fg();
         let colon_col = if dim { with_alpha(cx.pal.fg, 0.25) } else { fg };
-        let wd = |s: &str| cx.fonts.width(s, size, Weight::Bold);
+        let wd = |s: &str| cx.fonts.width(s, size, Weight::Regular);
         let mut x = x0;
-        cx.fonts.draw(&hh, x, base, size, Weight::Bold, fg);
+        cx.fonts.draw(&hh, x, base, size, Weight::Regular, fg);
         x += wd(&hh);
-        cx.fonts.draw(":", x, base, size, Weight::Bold, colon_col);
+        cx.fonts.draw(":", x, base, size, Weight::Regular, colon_col);
         x += wd(":");
-        cx.fonts.draw(&mm, x, base, size, Weight::Bold, fg);
+        cx.fonts.draw(&mm, x, base, size, Weight::Regular, fg);
         x += wd(&mm);
         if !ss.is_empty() {
-            cx.fonts.draw(&ss, x, base, size, Weight::Bold, fg);
+            cx.fonts.draw(&ss, x, base, size, Weight::Regular, fg);
             x += wd(&ss);
         }
         if !ap.is_empty() {
@@ -175,7 +182,7 @@ impl WidgetImpl for Clock {
         }
         if show_date {
             cx.fonts.draw_fit(
-                &fmt_long_date(t.date()),
+                &display_date(t.date()),
                 if center { r.x + r.w / 2.0 } else { r.x },
                 base + small_sz * 1.6,
                 small_sz * 1.1,
@@ -306,6 +313,9 @@ impl WidgetImpl for WorldClock {
                 Some(t) => (fmt_clock(t, h12), zone_day_note(local, t)),
                 None => ("??".to_string(), "unknown zone".to_string()),
             };
+            let note = if crate::core::i18n::lang() == "ru" {
+                note.replace("Today", "Сегодня").replace("Tomorrow", "Завтра").replace("Yesterday", "Вчера").replace('h', " ч")
+            } else {note};
             let pad = 4.0;
             let inner = cell.inset(pad);
             if i > 0 {
@@ -315,7 +325,7 @@ impl WidgetImpl for WorldClock {
                     line(cell.x, cell.y + 6.0, cell.x, cell.bottom() - 6.0, 1.0, cx.track());
                 }
             }
-            if vertical {
+            if vertical && inner.w > 175.0 {
                 // name left, time right, note under the name
                 let nm = (inner.h * 0.3).clamp(10.0, 16.0);
                 let big = (inner.h * 0.5).clamp(14.0, 34.0);
@@ -348,7 +358,7 @@ impl WidgetImpl for WordClock {
         let (lead, main) = time_in_words(t.hour(), t.minute());
         let sm = (r.h * 0.11).clamp(9.0, 16.0);
         cx.fonts.draw_fit(lead, r.x, r.y + sm, sm * 1.1, r.w, 0.0, Weight::Regular, cx.muted());
-        let date = fmt_long_date(t.date());
+        let date = display_date(t.date());
         cx.fonts.draw_fit(&date, r.x, r.bottom(), sm, r.w, 0.0, Weight::Regular, cx.muted());
         // the words, wrapped; the last word (the hour) in the accent colour
         let area = Rect::new(r.x, r.y + sm * 1.6, r.w, (r.h - sm * 3.4).max(10.0));

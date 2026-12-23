@@ -128,7 +128,7 @@ fn face(kind: &str) -> (String, &'static str) {
     let icon = match kind {
         "github" | "gitea" | "workflow-runner" => "branch",
         "github-stars" | "media-favorites" => "star",
-        "llama-swap" | "hermes-office" | "quotas" | "codexbar" | "quotaring" | "sessions"
+        "llama-swap" | "hermes-office" | "quotas" | "codexbar" | "codex-quota" | "claude-quota" | "quotaring" | "sessions"
         | "code" => "code",
         "dictate" | "microphone" | "push-to-talk" | "ha-voice" | "audio-inputs" => "mic",
         "mics-camera-off" => "mic-off",
@@ -211,6 +211,8 @@ fn face(kind: &str) -> (String, &'static str) {
         "hackernews" => "Hacker News".into(),
         "photos" => "Photo frame".into(),
         "octoprint" => "OctoPrint".into(),
+        "codex-quota" => "Codex".into(),
+        "claude-quota" => "Claude".into(),
         "quotaring" | "codexbar" | "quotas" => "AI limits".into(),
         "sessions" => "AI sessions".into(),
         _ => {

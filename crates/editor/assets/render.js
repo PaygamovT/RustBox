@@ -44,9 +44,16 @@ export function renderPage(root, cfg, page, env) {
   const t = cfg.theme;
   root.style.setProperty('--pv-bg', t.bg);
   root.style.setProperty('--pv-fg', t.fg);
-  root.style.setProperty('--pv-accent', t.accent);
-  root.style.setProperty('--pv-tint', t.tint || '#8b5cf6');
-  root.classList.toggle('pv-glass', t.glass !== false);
+  root.style.setProperty('--pv-accent', page?.accent || t.accent);
+  root.style.setProperty('--pv-tint', page?.tint || t.tint || '#8b5cf6');
+  root.dataset.card = t.card_style || (t.glass === false ? 'flat' : 'glass');
+  root.dataset.font = t.font || '';
+  root.classList.toggle('pv-glass', root.dataset.card === 'glass');
+  const dim = 'rgba(0,0,0,' + ((t.wallpaper_dim ?? 45) / 100) + ')';
+  root.style.backgroundImage = t.wallpaper
+    ? `linear-gradient(${dim},${dim}),url("/api/wallpaper?rev=${encodeURIComponent(t.wallpaper)}")`
+    : root.dataset.card === 'classic'
+      ? 'radial-gradient(60% 80% at 78% 30%,color-mix(in srgb,var(--pv-tint) 16%,transparent),transparent 70%), radial-gradient(50% 60% at 10% 100%,color-mix(in srgb,var(--pv-tint) 6%,transparent),transparent 70%)' : '';
   root.style.setProperty('--pv-radius', `${t.radius}px`);
   root.style.setProperty('--pv-gap', `${t.gap}px`);
   root.style.setProperty('--cols', cols);

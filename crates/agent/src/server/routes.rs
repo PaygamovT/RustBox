@@ -401,7 +401,7 @@ async fn post_action(AxState(h): AxState<Arc<Hub>>, headers: HeaderMap, body: By
         return action_error(StatusCode::BAD_REQUEST, "args must be an object or null");
     }
     let config = h.config();
-    let Some(page) = config.pages.iter().find(|p| p.id == req.page) else {
+    let Some(page) = config.pages.iter().find(|p| p.enabled && p.id == req.page) else {
         return action_error(
             StatusCode::BAD_REQUEST,
             format!("unknown page '{}'", req.page),

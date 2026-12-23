@@ -3,19 +3,21 @@
   "id": "ai",
   "title": "AI quotas",
   "icon": "🤖",
-  "desc": "Usage limits of your AI providers, rotating.",
+  "desc": "Separate compact Claude and Codex limit tiles.",
   "widgets": [
    {
-    "type": "quotas",
+    "type": "claude-quota",
     "x": 0,
     "y": 0,
-    "w": 12,
-    "h": 6,
-    "options": {
-     "rotate": true,
-     "pageSize": 2,
-     "rotateInterval": 8
-    }
+    "w": 4,
+    "h": 4
+   },
+   {
+    "type": "codex-quota",
+    "x": 4,
+    "y": 0,
+    "w": 4,
+    "h": 4
    }
   ]
  },

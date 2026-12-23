@@ -123,31 +123,38 @@ impl WidgetImpl for Stat {
         }
 
         let (pts, _) = metrics::series(m, &s, w.opt_f64("netMinKBps", 0.0).max(0.0) * 1000.0);
+        if crate::core::i18n::lang() == "ru" {
+            if m == Metric::Net { label = "Сеть".into(); sub = sub.replace("Up ", "Отдача ").replace(" ms", " мс"); }
+            if m == Metric::Gpu { sub = sub.replace(" memory", ""); }
+        }
         let ts = small(r);
         if r.h < 56.0 {
             // one-row tile: label on the left, value on the right
             text_mid(cx, &label, r.x, r.y + r.h / 2.0, ts, r.w * 0.45, 0.0, Weight::Regular, cx.muted());
             let size = (r.h * 0.8).clamp(12.0, 40.0);
-            let vw = value_unit(cx, &rd.text, &rd.unit, r.right() - 1.0, r.y + r.h / 2.0 + size * 0.35, size, r.w * 0.55, col);
-            let _ = vw;
+            cx.fonts.draw_fit(&format!("{} {}", rd.text, rd.unit), r.right(), r.y + r.h / 2.0 + size * 0.32,
+                size, r.w * 0.51, 1.0, Weight::Bold, col);
             return;
         }
-        // sparkline across the whole card, lower part, behind the text
-        let plot = Rect::new(rect.x + 1.0, rect.y + rect.h * 0.55, rect.w - 2.0, rect.h * 0.45 - 2.0);
-        sparkline(plot, &pts, crate::core::history::HISTORY_LEN, 2.0, with_alpha(metric_rgb(cx, m), 0.6));
-        crate::ui::style::section_label(cx.fonts, &cx.pal, &label, r.x, r.y + ts, ts, r.w, 0.0);
+        // Reserve the same baseline and a separate plot band for neighbouring metric tiles.
         let lines = if sub2.is_empty() { 1.0 } else { 2.0 };
-        let big = ((r.h - ts - 6.0 - lines * (ts + 3.0)) * 0.92).clamp(14.0, 64.0);
-        let base = r.y + ts + 6.0 + big * 0.82;
-        let width = value_unit(cx, &rd.text, &rd.unit, r.x, base, big, r.w, col);
-        let _ = width;
-        let mut y = base + ts + 4.0;
-        if !sub.is_empty() {
-            cx.fonts.draw_fit(&sub, r.x, y, ts, r.w, 0.0, Weight::Regular, cx.muted());
-            y += ts + 3.0;
+        let big = ((r.h * 0.69 - ts * (1.0 + lines) - 6.0) / 0.8).clamp(13.0, 50.0);
+        let base = r.y + ts + 4.0 + big * 0.81;
+        let last = base + (ts + 3.0) * lines;
+        let bottom = rect.bottom() - 5.0;
+        let inset = (cx.radius * 0.55).clamp(4.0, 12.0);
+        if last + 6.0 < bottom && rect.w > inset * 2.0 {
+            let plot = Rect::new(rect.x + inset, last + 4.0, rect.w - inset * 2.0, bottom - last - 4.0);
+            sparkline(plot, &pts, crate::core::history::HISTORY_LEN, 1.55, with_alpha(metric_rgb(cx, m), 0.96));
         }
-        if !sub2.is_empty() {
-            cx.fonts.draw_fit(&sub2, r.x, y, ts, r.w, 0.0, Weight::Regular, cx.muted());
+        crate::ui::style::section_label(cx.fonts, &cx.pal, &label, r.x, r.y + ts, ts, r.w, 0.0);
+        value_unit(cx, &rd.text, &rd.unit, r.x, base, big, r.w, col);
+        for (i, line) in [sub, sub2].iter().enumerate().filter(|(_, s)| !s.is_empty()) {
+            let y = base + (i + 1) as f32 * (ts + 3.0);
+            if y < r.bottom() {
+                let size = cx.fonts.fit_size(line, ts, r.w, Weight::Regular).max(9.0);
+                cx.fonts.draw_aligned(line, r.x, y, r.w, size, Align::Left, Weight::Regular, cx.muted());
+            }
         }
     }
 }
@@ -232,10 +239,15 @@ impl WidgetImpl for Chart {
         let ts = small(r);
         let single = ms.len() == 1;
         let all_net = ms.iter().all(|m| matches!(m, Metric::Down | Metric::Up | Metric::Net));
-        let title = if single {
+        let ru = crate::core::i18n::lang() == "ru";
+        let title = if single && ru && ms[0] == Metric::Cpu {
+            "Процессор".to_string()
+        } else if single && ru && ms[0] == Metric::Gpu {
+            "Графика".to_string()
+        } else if single {
             ms[0].name().to_string()
         } else if all_net {
-            "Network".to_string()
+            if ru { "Сеть" } else { "Network" }.to_string()
         } else {
             ms.iter().map(|m| m.name()).collect::<Vec<_>>().join(" · ")
         };
@@ -254,7 +266,7 @@ impl WidgetImpl for Chart {
         } else if all_net {
             s.state
                 .and_then(|st| st.ping.ms)
-                .map(|ms| format!("Ping {ms:.0} ms"))
+                .map(|ms| if ru { format!("Пинг {ms:.0} мс") } else { format!("Ping {ms:.0} ms") })
                 .unwrap_or_default()
         } else {
             String::new()
@@ -272,7 +284,8 @@ impl WidgetImpl for Chart {
                 let col = leveled(cx.fg(), metrics::level(ms[0], &rd));
                 let used = value_unit(cx, &rd.text, &rd.unit, r.x, base, big, r.w * 0.6, col);
                 if !rd.sub.is_empty() && rd.sub != chip {
-                    cx.fonts.draw_fit(&rd.sub, r.x + used + 12.0, base, ts, (r.w - used - 12.0).max(10.0), 0.0, Weight::Regular, cx.muted());
+                    let sub = if ru { rd.sub.trim_end_matches(" memory") } else { &rd.sub };
+                    cx.fonts.draw_fit(sub, r.x + used + 12.0, base, ts, (r.w - used - 12.0).max(10.0), 0.0, Weight::Regular, cx.muted());
                 }
                 top = base + 8.0;
             } else {
@@ -283,8 +296,8 @@ impl WidgetImpl for Chart {
                     .map(|m| {
                         let rd = metrics::reading(*m, &s, false);
                         let prefix = match m {
-                            Metric::Down => "Down ".to_string(),
-                            Metric::Up => "Up ".to_string(),
+                            Metric::Down => if ru { "Приём " } else { "Down " }.to_string(),
+                            Metric::Up => if ru { "Отдача " } else { "Up " }.to_string(),
                             _ => format!("{} ", m.label()),
                         };
                         format!("{prefix}{} {}", rd.text, rd.unit).trim_end().to_string()
@@ -396,10 +409,15 @@ impl WidgetImpl for Meters {
         }
         let s = src(w);
         let ts = small(r);
-        crate::ui::style::section_label(cx.fonts, &cx.pal, "Memory", r.x, r.y + ts, ts, r.w * 0.4, 0.0);
+        crate::ui::style::section_label(cx.fonts, &cx.pal, if crate::core::i18n::lang() == "ru" {"Память"} else {"Memory"}, r.x, r.y + ts, ts, r.w * 0.4, 0.0);
         let mut head_right = String::new();
         if let Some(st) = w.state {
-            head_right = format!("Up {}", format_uptime(st.uptime_s));
+            let up = format_uptime(st.uptime_s);
+            head_right = if crate::core::i18n::lang() == "ru" {
+                format!("В работе {}", up.replace('d', " д").replace('h', " ч").replace('m', " мин").replace('s', " с"))
+            } else {
+                format!("Up {up}")
+            };
         }
         if s.gpu_count() > 1 {
             let g = s.gpu(self.gpu % s.gpu_count()).and_then(|g| g["name"].as_str()).unwrap_or("");
@@ -413,8 +431,8 @@ impl WidgetImpl for Meters {
             return;
         }
         let row_h = (avail / rows.len() as f32).clamp(14.0, 40.0);
-        let shown = ((avail / row_h).floor() as usize).max(1).min(rows.len());
-        let size = (row_h * 0.38).clamp(9.0, 15.0);
+        let shown = ((avail / row_h + 0.001).floor() as usize).max(1).min(rows.len());
+        let size = (row_h * 0.49).clamp(9.0, 15.0);
         for (i, row) in rows.iter().take(shown).enumerate() {
             let y = top + i as f32 * row_h;
             let vw = cx.fonts.width(&row.text, size, Weight::Bold).min(r.w * 0.5);
@@ -423,6 +441,8 @@ impl WidgetImpl for Meters {
             let bar = Rect::new(r.x, y + row_h * 0.3 + size * 0.7, r.w, (row_h * 0.16).clamp(3.0, 6.0));
             rounded_rect(bar, bar.h / 2.0, cx.track());
             let col = match row.color {
+                Some(_) if row.label == "RAM" => color(crate::ui::style::PURPLE),
+                Some(_) if row.label.starts_with("GPU") || row.label == "VRAM" => color(crate::ui::style::GREEN),
                 Some(i) => series_color(cx, i),
                 None => color([0x94, 0xa3, 0xb8]),
             };
@@ -568,6 +588,8 @@ impl WidgetImpl for GpuCard {
             rounded_rect(bar, 2.5, cx.track());
             let f = (row.pct / 100.0).clamp(0.0, 1.0) as f32;
             let c: Color = match row.color {
+                Some(_) if row.label == "RAM" => color(crate::ui::style::PURPLE),
+                Some(_) if row.label.starts_with("GPU") || row.label == "VRAM" => color(crate::ui::style::GREEN),
                 Some(i) => series_color(cx, i),
                 None => color([0x64, 0x74, 0x8b]),
             };

@@ -54,23 +54,39 @@ pub fn begin_frame() {
     });
 }
 
-/// Android's density bucket (dpi / 160).
+/// Read a system property once during Android startup.
 #[cfg(target_os = "android")]
-pub fn device_density() -> f32 {
+fn property(name: &std::ffi::CStr) -> String {
     use std::os::raw::{c_char, c_int};
     extern "C" {
         fn __system_property_get(name: *const c_char, value: *mut c_char) -> c_int;
     }
     let mut buf = [0u8; 92]; // PROP_VALUE_MAX
-                             // SAFETY: the name is NUL-terminated and the buffer has the size bionic requires.
-    let n = unsafe {
-        __system_property_get(
-            c"ro.sf.lcd_density".as_ptr(),
-            buf.as_mut_ptr() as *mut c_char,
-        )
-    };
-    let text = std::str::from_utf8(&buf[..n.clamp(0, 91) as usize]).unwrap_or("");
-    density_from(text)
+                             // SAFETY: CStr includes the terminator. The output buffer holds PROP_VALUE_MAX bytes.
+    let n = unsafe { __system_property_get(name.as_ptr(), buf.as_mut_ptr().cast()) };
+    String::from_utf8_lossy(&buf[..n.clamp(0, 91) as usize]).into_owned()
+}
+
+#[cfg(target_os = "android")]
+pub fn device_density() -> f32 {
+    density_from(&property(c"ro.sf.lcd_density"))
+}
+
+pub fn language(tag: &str) -> &'static str {
+    #[cfg(target_os = "android")]
+    if tag == "auto" || tag.is_empty() {
+        static LANG: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+        let device = LANG.get_or_init(|| {
+            let locale = property(c"persist.sys.locale");
+            if locale.is_empty() {
+                property(c"ro.product.locale")
+            } else {
+                locale
+            }
+        });
+        return rustbox_protocol::locale::normalize(device);
+    }
+    rustbox_protocol::locale::normalize(tag)
 }
 
 /// Dpi text to scale; a missing or odd value falls back to a common phone density.

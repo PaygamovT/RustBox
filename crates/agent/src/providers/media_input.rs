@@ -355,6 +355,7 @@ impl ActionHandler for Actions {
             "volume.step",
             "shortcut.run",
             "input.mouse",
+            "numpad.key",
             "clipboard.copy",
             "console.key",
         ]
@@ -411,6 +412,20 @@ impl ActionHandler for Actions {
                 Ok(Value::Null)
             }
             "input.mouse" => mouse(w, args),
+            "numpad.key" => {
+                if w.kind != "numpad" || !opt_bool(w, "control") {
+                    bail!("keypad control is switched off for this widget");
+                }
+                let key = args.get("key").and_then(Value::as_str).unwrap_or("");
+                if keys::numpad_code(key).is_none() {
+                    bail!("unknown keypad key");
+                }
+                if !keys::KEY_LIMIT.allow() {
+                    bail!("too many key presses, slow down");
+                }
+                keys::press_numpad(key)?;
+                Ok(Value::Null)
+            }
             "clipboard.copy" => {
                 if w.kind != "clipboard" || !opt_bool(w, "record") {
                     bail!("clipboard history is switched off for this widget");

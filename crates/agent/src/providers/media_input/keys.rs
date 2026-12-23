@@ -168,6 +168,22 @@ pub static KEY_LIMIT: Limiter = Limiter::new(12, Duration::from_secs(1));
 /// Mouse events: at most 60 per second across the agent.
 pub static MOUSE_LIMIT: Limiter = Limiter::new(60, Duration::from_secs(1));
 
+/// Windows virtual key and extended flag for a physical numeric keypad key.
+pub fn numpad_code(id: &str) -> Option<(u16, bool)> {
+    let vk = match id {
+        "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" => 0x60 + u16::from(id.as_bytes()[0] - b'0'),
+        "numlock" => 0x90,
+        "divide" => 0x6F,
+        "multiply" => 0x6A,
+        "subtract" => 0x6D,
+        "add" => 0x6B,
+        "enter" => 0x0D,
+        "decimal" => 0x6E,
+        _ => return None,
+    };
+    Some((vk, matches!(id, "enter" | "numlock" | "divide")))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
     Left,
@@ -206,11 +222,15 @@ mod imp {
     }
 
     fn key_input(vk: u16, up: bool) -> INPUT {
+        key_input_with_flag(vk, up, is_extended(vk))
+    }
+
+    fn key_input_with_flag(vk: u16, up: bool, extended: bool) -> INPUT {
         let mut flags = KEYBD_EVENT_FLAGS(0);
         if up {
             flags |= KEYEVENTF_KEYUP;
         }
-        if is_extended(vk) {
+        if extended {
             flags |= KEYEVENTF_EXTENDEDKEY;
         }
         INPUT {
@@ -231,6 +251,11 @@ mod imp {
         let mut v: Vec<INPUT> = c.0.iter().map(|k| key_input(*k, false)).collect();
         v.extend(c.0.iter().rev().map(|k| key_input(*k, true)));
         send(&v)
+    }
+
+    pub fn press_numpad(id: &str) -> Result<()> {
+        let (vk, ext) = super::numpad_code(id).ok_or_else(|| anyhow::anyhow!("unknown keypad key"))?;
+        send(&[key_input_with_flag(vk, false, ext), key_input_with_flag(vk, true, ext)])
     }
 
     fn mouse_input(dx: i32, dy: i32, data: u32, flags: MOUSE_EVENT_FLAGS) -> INPUT {
@@ -290,6 +315,9 @@ mod imp {
     pub fn press(_: &Combo) -> Result<()> {
         bail!(NO)
     }
+    pub fn press_numpad(_: &str) -> Result<()> {
+        bail!(NO)
+    }
     pub fn move_rel(_: i32, _: i32) -> Result<()> {
         bail!(NO)
     }
@@ -301,7 +329,7 @@ mod imp {
     }
 }
 
-pub use imp::{button, move_rel, press, wheel};
+pub use imp::{button, move_rel, press, press_numpad, wheel};
 
 #[cfg(test)]
 mod tests {
@@ -316,6 +344,14 @@ mod tests {
         assert_eq!(Combo::parse("ctrl++").unwrap().0, [0x11, 0xBB]);
         assert_eq!(Combo::parse("[").unwrap().0, [0xDB]);
         assert_eq!(Combo::parse("playpause").unwrap().0, [0xB3]);
+    }
+
+    #[test]
+    fn keypad_has_distinct_virtual_keys() {
+        assert_eq!(numpad_code("7"), Some((0x67, false)));
+        assert_eq!(numpad_code("enter"), Some((0x0D, true)));
+        assert_eq!(numpad_code("divide"), Some((0x6F, true)));
+        assert_eq!(numpad_code("ctrl+a"), None);
     }
 
     #[test]

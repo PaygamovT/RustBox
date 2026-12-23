@@ -486,6 +486,7 @@ pub enum CardStyle {
     Glass,
     Flat,
     Outline,
+    Classic,
 }
 
 impl Palette {
@@ -501,10 +502,11 @@ impl Palette {
             fg: pick(&t.fg, &d.fg),
             accent: pick(&t.accent, &d.accent),
             tint: pick(&t.tint, &d.tint),
-            glass: t.card_style() == "glass",
+            glass: matches!(t.card_style(), "glass" | "classic"),
             card_style: match t.card_style() {
                 "glass" => CardStyle::Glass,
                 "outline" => CardStyle::Outline,
+                "classic" => CardStyle::Classic,
                 _ => CardStyle::Flat,
             },
             wallpaper: false,
@@ -525,12 +527,13 @@ impl Palette {
 
     /// Card background: the page background lifted slightly toward the foreground.
     pub fn card(&self) -> Rgb {
-        mix(self.bg, self.fg, 0.08)
+        let amount = if self.card_style == CardStyle::Classic { 0.045 } else { 0.08 };
+        mix(self.bg, self.fg, amount)
     }
 
     /// Muted text / track colour.
     pub fn muted(&self) -> Rgb {
-        mix(self.bg, self.fg, 0.55)
+        mix(self.bg, self.fg, 0.69)
     }
 
     /// Chart series colour: the accent first, then fixed companions.

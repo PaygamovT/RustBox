@@ -266,7 +266,7 @@ impl WidgetImpl for Timer {
         let now = now_ms();
         let accent = opt_color(w, "color", [0x38, 0xbd, 0xf8]);
         let acc = color(accent);
-        let label = w.opt_str("label").filter(|s| !s.is_empty()).unwrap_or("Timer");
+        let label = w.opt_str("label").filter(|s| !s.is_empty()).unwrap_or(if crate::core::i18n::lang() == "ru" { "Таймер" } else { "Timer" });
         if st.ringing(now) {
             self.hits.add(rect, 0);
             alert_overlay(cx, rect, w, "Time is up", &format!("{label} · tap to dismiss"), accent);
@@ -276,7 +276,7 @@ impl WidgetImpl for Timer {
         let body = Rect::new(r.x, ty + 6.0, r.w, r.bottom() - ty - 6.0);
         if st.idle() {
             let presets = parse_presets(&w.options().get("presets").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>()).unwrap_or_default());
-            let cols = if body.w > body.h * 1.6 { 4 } else { 3 }.min(presets.len().max(1));
+            let cols = if body.w > body.h * 1.6 && presets.len() != 6 { 4 } else { 3 }.min(presets.len().max(1));
             let rows = presets.len().div_ceil(cols);
             let (gx, gy) = (6.0, 6.0);
             let cw = (body.w - gx * (cols as f32 - 1.0)) / cols as f32;
@@ -287,6 +287,9 @@ impl WidgetImpl for Timer {
                 let rc = Rect::new(body.x + cxi as f32 * (cw + gx), top + cyi as f32 * (ch + gy), cw, ch);
                 let m = ms / 60_000;
                 let text = if ms % 60_000 != 0 { format!("{}s", ms / 1000) } else if m >= 60 && m % 60 == 0 { format!("{}h", m / 60) } else { format!("{m}m") };
+                let text = if crate::core::i18n::lang() == "ru" {
+                    text.replace('s', " с").replace('h', " ч").replace('m', " мин")
+                } else { text };
                 chip(cx, &mut self.hits, T_PRESET + i, rc, &text, ts * 1.3, cx.track(), cx.fg());
             }
             return;
@@ -339,7 +342,7 @@ impl WidgetImpl for StopwatchW {
         let r = cx.inner(rect);
         let sw = Stopwatch::load(doc(w));
         let now = now_ms();
-        let (ty, ts) = title(cx, r, "Stopwatch");
+        let (ty, ts) = title(cx, r, if crate::core::i18n::lang() == "ru" { "Секундомер" } else { "Stopwatch" });
         let running = sw.start.is_some();
         let big = (r.h * 0.3).clamp(18.0, 64.0);
         let text = fmt_stopwatch(sw.elapsed(now));

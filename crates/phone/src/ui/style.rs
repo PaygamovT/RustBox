@@ -143,6 +143,10 @@ pub fn card(r: Rect, radius: f32, pal: &Palette) {
     // with a wallpaper behind, cards let a little of it through
     let alpha = if pal.wallpaper { 0.82 } else { 1.0 };
     match pal.card_style {
+        CardStyle::Classic => {
+            rounded_rect(r, radius, with_alpha(pal.fg, 0.045 * alpha));
+            border(r, radius, 1.0, with_alpha(pal.fg, 0.08));
+        }
         CardStyle::Flat => {
             let mut c = color(pal.card());
             c.a = alpha;
@@ -167,8 +171,8 @@ pub fn card(r: Rect, radius: f32, pal: &Palette) {
 /// Top and bottom colour of a glass card.
 pub fn card_gradient(pal: &Palette) -> (Rgb, Rgb) {
     (
-        mix(mix(pal.bg, pal.fg, 0.06), pal.tint, 0.11),
-        mix(mix(pal.bg, pal.fg, 0.025), pal.tint, 0.075),
+        mix(mix(pal.bg, pal.fg, 0.055), pal.tint, 0.061),
+        mix(mix(pal.bg, pal.fg, 0.029), pal.tint, 0.029),
     )
 }
 
@@ -177,8 +181,15 @@ pub fn backdrop(w: f32, h: f32, pal: &Palette) {
     if !pal.glass || pal.wallpaper {
         return;
     }
-    let tl = rgba(mix(pal.bg, pal.tint, 0.11), 1.0);
-    let br = rgba(mix(pal.bg, pal.tint, 0.08), 1.0);
+    if pal.card_style == CardStyle::Classic {
+        // Two soft, elliptical ambient glows, as in PhoneBox's classic display.
+        // A small mesh keeps the effect cheap on low-end Android GPUs.
+        ambient_glow(w * 0.78, h * 0.30, w * 0.60, h * 0.80, pal.tint, 0.16);
+        ambient_glow(w * 0.10, h, w * 0.50, h * 0.60, pal.tint, 0.06);
+        return;
+    }
+    let tl = rgba(mix(pal.bg, pal.tint, 0.065), 1.0);
+    let br = rgba(mix(pal.bg, pal.tint, 0.055), 1.0);
     let bg = rgba(pal.bg, 1.0);
     let v = [
         vert(0.0, 0.0, tl),
@@ -189,6 +200,27 @@ pub fn backdrop(w: f32, h: f32, pal: &Palette) {
     submit(&v, &[0, 1, 2, 0, 2, 3]);
 }
 
+fn ambient_glow(cx: f32, cy: f32, rx: f32, ry: f32, colour: Rgb, opacity: f32) {
+    const SEGS: usize = 32;
+    let mut vertices = Vec::with_capacity(1 + SEGS * 2);
+    let mut indices = Vec::with_capacity(SEGS * 9);
+    vertices.push(vert(cx, cy, rgba(colour, opacity)));
+    for (radius, alpha) in [(0.35, opacity * 0.5), (0.7, 0.0)] {
+        for i in 0..SEGS {
+            let a = std::f32::consts::TAU * i as f32 / SEGS as f32;
+            vertices.push(vert(cx + a.cos() * rx * radius, cy + a.sin() * ry * radius, rgba(colour, alpha)));
+        }
+    }
+    for i in 0..SEGS {
+        let j = (i + 1) % SEGS;
+        let a = (1 + i) as u16;
+        let b = (1 + j) as u16;
+        let c = (1 + SEGS + i) as u16;
+        let d = (1 + SEGS + j) as u16;
+        indices.extend([0, a, b, a, c, b, b, c, d]);
+    }
+    submit(&vertices, &indices);
+}
 /// Pill with text centred at `(cx, cy)`; returns its rect.
 #[allow(clippy::too_many_arguments)]
 pub fn pill(
@@ -237,9 +269,9 @@ pub fn pager_dots(dots: &[Dot], pal: &Palette) {
     let dim = with_alpha(mix(pal.bg, pal.fg, 0.38), 1.0);
     for d in dots {
         if d.active {
-            let r = d.radius * 0.78;
+            let r = d.radius * 0.72;
             let rect = Rect::new(d.cx - r * 2.7, d.cy - r, r * 5.4, r * 2.0);
-            rounded_rect(rect, r, color(pal.fg));
+            rounded_rect(rect, r, color(pal.accent));
         } else {
             super::shapes::circle(d.cx, d.cy, d.radius * 0.62, dim);
         }
@@ -248,6 +280,13 @@ pub fn pager_dots(dots: &[Dot], pal: &Palette) {
 
 /// Accent colour of a section label from its first word (`None` = unknown label).
 pub fn label_rgb(text: &str) -> Option<Rgb> {
+    match text {
+        "Сеть" => return Some(ORANGE),
+        "Память" => return Some(PURPLE),
+        "Процессор" => return Some(TEAL),
+        "Графика" => return Some(GREEN),
+        _ => {}
+    }
     let word = text
         .split(|c: char| !c.is_ascii_alphanumeric())
         .find(|w| !w.is_empty())?;
@@ -305,7 +344,7 @@ pub fn section_label(
     max_w: f32,
     anchor: f32,
 ) -> f32 {
-    let col = label_rgb(text).unwrap_or_else(|| mix(mix(pal.bg, pal.fg, 0.55), pal.accent, 0.55));
+    let col = label_rgb(text).unwrap_or_else(|| mix(mix(pal.bg, pal.fg, 0.80), pal.accent, 0.55));
     with_upper(text, |t| {
         let s = fonts.fit_size(t, size * 0.92, max_w, Weight::Bold);
         let w = fonts.width(t, s, Weight::Bold);

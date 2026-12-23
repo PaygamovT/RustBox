@@ -131,6 +131,9 @@ pub struct Fonts {
     bundled: Option<Font>,
     /// System font for the language's script (CJK / Arabic).
     script: Option<Font>,
+    // Device names and track titles can contain CJK regardless of the UI language.
+    cjk: std::cell::OnceCell<Option<Font>>,
+    script_is_cjk: bool,
 }
 
 /// Horizontal alignment inside a box.
@@ -176,10 +179,21 @@ impl Fonts {
             fake_bold,
             bundled,
             script,
+            cjk: std::cell::OnceCell::new(),
+            script_is_cjk: matches!(lang, "zh" | "ja" | "ko"),
         }
     }
 
     fn font(&self, w: Weight, text: &str) -> Option<&Font> {
+        if !self.script_is_cjk
+            && text
+                .chars()
+                .any(|c| matches!(c as u32, 0x3040..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff))
+        {
+            if let Some(font) = self.cjk.get_or_init(|| load_first(script_candidates("ko"))) {
+                return Some(font);
+            }
+        }
         if self.script.is_some() && needs_script(text) {
             return self.script.as_ref();
         }
@@ -221,7 +235,7 @@ impl Fonts {
                 _ => false,
             };
         // a second pass, shifted by a fraction of the stem, stands in for the bold face
-        let shift = (size * k / 26.0).max(0.6) / k;
+        let shift = (size * k / 32.0).clamp(0.6, 1.4) / k;
         let passes = if thick { 2 } else { 1 };
         for i in 0..passes {
             draw_text_ex(
@@ -295,6 +309,9 @@ impl Fonts {
     pub fn ellipsize(&self, text: &str, size: f32, max_w: f32, w: Weight) -> String {
         if self.width(text, size, w) <= max_w {
             return text.to_string();
+        }
+        if self.width("...", size, w) > max_w {
+            return String::new();
         }
         let chars: Vec<char> = text.chars().collect();
         let (mut lo, mut hi) = (0usize, chars.len());

@@ -60,8 +60,18 @@ function render() {
 }
 
 // ---------------------------------------------------------------- appearance
-const CARD_STYLES = ['glass', 'flat', 'outline'];
+const CARD_STYLES = ['glass', 'flat', 'outline', 'classic'];
 const FONTS = ['system', 'jetbrains', 'sharetech', 'vt323'];
+
+// PhoneBox's MIT-licensed display palette, applied through RustBox's theme model.
+const PRESETS = [
+  { name: 'PhoneBox', bg: '#06080b', fg: '#eef2f6', accent: '#2dd4bf', tint: '#8b5cf6', card_style: 'classic' },
+  { name: 'AMOLED', bg: '#000000', fg: '#eef2f6', accent: '#2dd4bf', tint: '#000000', card_style: 'classic' },
+  { name: 'Midnight', bg: '#060a17', fg: '#eef2f6', accent: '#8da8ff', tint: '#7896ff', card_style: 'classic' },
+  { name: 'Warm', bg: '#0e0907', fg: '#f6ede5', accent: '#ffc496', tint: '#ffc496', card_style: 'classic' },
+  { name: 'Graphite', bg: '#16181c', fg: '#eef2f6', accent: '#2dd4bf', tint: '#5b6472', card_style: 'classic' },
+  { name: 'White', bg: '#ffffff', fg: '#14171c', accent: '#0f9d8a', tint: '#d7dce4', card_style: 'classic' },
+];
 
 function look(body) {
   const { S, h, changed } = ctx;
@@ -76,6 +86,17 @@ function look(body) {
   languages().map((l) => h('option', { value: l.code, text: l.name, selected: th.lang === l.code })));
   body.append(section(t('e.look.language'), field(t('e.look.language'), sel),
     h('p', { class: 'hint', text: t('e.look.language_hint') })));
+
+  body.append(section(currentLang() === 'ru' ? 'Темы PhoneBox' : 'PhoneBox themes',
+    h('div', { class: 'theme-preset-grid' }, PRESETS.map(preset =>
+      h('button', { class: 'btn theme-preset', type: 'button', dataset: { preset: preset.name },
+        onclick: () => {
+          const { name: _name, ...colors } = preset;
+          Object.assign(th, colors, { radius: 20, gap: 8, glass: true });
+          changed(); render();
+        } },
+        h('span', { class: 'theme-swatches', style: `background:${preset.bg};color:${preset.fg};border-color:${preset.accent}` },
+          h('i', { style: `background:${preset.accent}` }), 'Aa'), preset.name)))));
 
   const colors = [];
   for (const [key, label] of [['bg', 'e.look.bg'], ['fg', 'e.look.fg'], ['accent', 'e.look.accent'], ['tint', 'e.look.tint']]) {
@@ -97,8 +118,8 @@ function look(body) {
   const cur = () => (CARD_STYLES.includes(th.card_style) ? th.card_style : th.glass === false ? 'flat' : 'glass');
   const drawSeg = () => style.replaceChildren(...CARD_STYLES.map((s) => h('button', {
     class: `btn${cur() === s ? ' primary' : ''}`, type: 'button', role: 'radio', dataset: { cardStyle: s },
-    'aria-checked': cur() === s ? 'true' : 'false', text: t(`e.look.card.${s}`),
-    onclick: () => { th.card_style = s; th.glass = s === 'glass'; changed(); drawSeg(); paintPreview(); },
+    'aria-checked': cur() === s ? 'true' : 'false', text: s === 'classic' ? 'PhoneBox' : t(`e.look.card.${s}`),
+    onclick: () => { th.card_style = s; th.glass = s === 'glass' || s === 'classic'; changed(); drawSeg(); paintPreview(); },
   })));
   drawSeg();
   const font = h('select', { id: 'font-select', 'aria-label': t('e.look.font'), onchange: (e) => { th.font = e.target.value; changed(); paintPreview(); } },
@@ -374,6 +395,27 @@ function data(body) {
 // ---------------------------------------------------------------- general
 function general(body) {
   const { S, h, changed } = ctx;
+  const ru = currentLang() === 'ru';
+  const display = () => (S.draft.display ??= { idle_return_sec: 90, ring_pages: false, home_page: '' });
+  const idle = h('input', { type: 'number', min: 0, max: 3600, step: 1,
+    id: 'idle-return-sec', value: S.draft.display?.idle_return_sec ?? 90,
+    'aria-label': ru ? 'Возврат на домашнюю страницу' : 'Return home after',
+    onchange: e => {
+      const n = e.target.valueAsNumber;
+      if (!Number.isInteger(n) || n < 0 || n > 3600) {
+        e.target.value = S.draft.display?.idle_return_sec ?? 90;
+        return;
+      }
+      display().idle_return_sec = n;
+      changed();
+    } });
+  const ring = h('label', { class: 'check' }, h('input', { type: 'checkbox',
+    id: 'ring-pages', checked: S.draft.display?.ring_pages === true,
+    onchange: e => { display().ring_pages = e.target.checked; changed(); } }),
+    ru ? 'Циклическое перелистывание страниц' : 'Wrap pages');
+  body.append(h('h4', { text: ru ? 'Навигация на телефоне' : 'Phone navigation' }),
+    field(ru ? 'Возврат домой, с' : 'Return home, s', idle), ring,
+    h('p', { class: 'hint', text: ru ? '0 отключает автоматический возврат. На странице можно задать своё время.' : '0 disables idle return. Individual pages can override this.' }));
   const input = h('input', {
     type: 'text', id: 'ping-host', value: S.draft.ping_host, placeholder: '1.1.1.1',
     oninput: (e) => { S.draft.ping_host = e.target.value; changed(); },

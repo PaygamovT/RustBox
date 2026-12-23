@@ -10,6 +10,8 @@ mod home;
 mod lists;
 #[path = "web_accounts/media.rs"]
 mod media;
+#[path = "web_accounts/nas.rs"]
+mod nas;
 #[path = "web_accounts/printers.rs"]
 mod printers;
 #[path = "web_accounts/util.rs"]
@@ -22,4 +24,5 @@ pub fn register(reg: &mut WidgetRegistry) {
     home::register(reg);
     media::register(reg);
     printers::register(reg);
+    nas::register(reg);
 }

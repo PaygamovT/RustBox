@@ -21,6 +21,8 @@ pub enum Tls {
     Verify,
     /// Accept any certificate (printers on the LAN use self-signed ones).
     AnyCert,
+    /// Exact SHA-256 fingerprint of the server certificate, for a self-signed NAS.
+    Pinned([u8; 32]),
 }
 
 pub enum Stream {
@@ -65,17 +67,24 @@ impl Write for Stream {
 }
 
 #[derive(Debug)]
-struct AcceptAny(Arc<rustls::crypto::CryptoProvider>);
+struct AcceptAny(Arc<rustls::crypto::CryptoProvider>, Option<[u8; 32]>);
 
 impl ServerCertVerifier for AcceptAny {
     fn verify_server_cert(
         &self,
-        _: &CertificateDer<'_>,
+        cert: &CertificateDer<'_>,
         _: &[CertificateDer<'_>],
         _: &ServerName<'_>,
         _: &[u8],
         _: UnixTime,
     ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        if let Some(pin) = self.1 {
+            use sha2::{Digest, Sha256};
+            let actual: [u8; 32] = Sha256::digest(cert.as_ref()).into();
+            if actual != pin {
+                return Err(rustls::Error::General("server certificate fingerprint changed".into()));
+            }
+        }
         Ok(rustls::client::danger::ServerCertVerified::assertion())
     }
     fn verify_tls12_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
@@ -95,10 +104,11 @@ fn config(mode: Tls) -> Result<Arc<ClientConfig>> {
     let builder = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .map_err(|_| anyhow!("TLS setup failed"))?;
-    let cfg = if mode == Tls::AnyCert {
+    let cfg = if matches!(mode, Tls::AnyCert | Tls::Pinned(_)) {
+        let pin = match mode { Tls::Pinned(pin) => Some(pin), _ => None };
         builder
             .dangerous()
-            .with_custom_certificate_verifier(Arc::new(AcceptAny(provider)))
+            .with_custom_certificate_verifier(Arc::new(AcceptAny(provider, pin)))
             .with_no_client_auth()
     } else {
         let roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
@@ -110,6 +120,11 @@ fn config(mode: Tls) -> Result<Arc<ClientConfig>> {
 /// Connect (guarded: no metadata/link-local targets) and optionally wrap in TLS.
 pub fn connect(host: &str, port: u16, mode: Tls, timeout: Duration) -> Result<Stream> {
     let addr = net::resolve_checked(host, port)?;
+    connect_addr(host, addr, mode, timeout)
+}
+
+pub fn connect_addr(host: &str, addr: std::net::SocketAddr, mode: Tls, timeout: Duration) -> Result<Stream> {
+    let port = addr.port();
     let tcp = TcpStream::connect_timeout(&addr, timeout).map_err(|_| anyhow!("cannot connect to {host}:{port}"))?;
     let _ = tcp.set_read_timeout(Some(timeout));
     let _ = tcp.set_write_timeout(Some(timeout));

@@ -8,6 +8,7 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
+use crate::providers::web_accounts::tls::Stream;
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -93,7 +94,7 @@ pub fn parse_url(url: &str) -> Result<(String, u16, String)> {
 }
 
 pub struct WsClient {
-    stream: TcpStream,
+    stream: Stream,
     buf: Vec<u8>,
 }
 
@@ -106,17 +107,20 @@ impl WsClient {
             .context("cannot resolve the address")?
             .next()
             .ok_or_else(|| anyhow!("cannot resolve the address"))?;
-        let mut stream = TcpStream::connect_timeout(&addr, timeout).context("cannot connect")?;
+        let stream = TcpStream::connect_timeout(&addr, timeout).context("cannot connect")?;
         stream.set_nodelay(true).ok();
         stream.set_write_timeout(Some(timeout)).ok();
         stream.set_read_timeout(Some(timeout)).ok();
+        Self::handshake(Stream::Plain(stream), &format!("{host}:{port}"), &path, protocol)
+    }
+
+    /// Upgrade an already connected (and optionally authenticated TLS) stream.
+    pub fn handshake(mut stream: Stream, authority: &str, path: &str, protocol: &str) -> Result<WsClient> {
         let mut raw = [0u8; 16];
         rand::fill(&mut raw[..]);
         let key = base64(&raw);
-        let req = format!(
-            "GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
-             Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: {protocol}\r\n\r\n"
-        );
+        let protocol_header = if protocol.is_empty() { String::new() } else { format!("Sec-WebSocket-Protocol: {protocol}\r\n") };
+        let req = format!("GET {path} HTTP/1.1\r\nHost: {authority}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n{protocol_header}\r\n");
         stream.write_all(req.as_bytes())?;
         // Read the response head byte-wise up to the blank line so no frame bytes are lost.
         let mut head = Vec::new();
@@ -171,7 +175,7 @@ impl WsClient {
 
     pub fn close(&mut self) {
         let _ = self.send_frame(0x8, &[]);
-        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+        let _ = self.stream.tcp().shutdown(std::net::Shutdown::Both);
     }
 
     fn fill(&mut self, need: usize, deadline: Instant) -> Result<()> {
@@ -180,7 +184,7 @@ impl WsClient {
             if left.is_zero() {
                 bail!("timed out");
             }
-            self.stream.set_read_timeout(Some(left.max(Duration::from_millis(1)))).ok();
+            self.stream.set_read_timeout(Some(left.max(Duration::from_millis(1))));
             let mut tmp = [0u8; 4096];
             match self.stream.read(&mut tmp) {
                 Ok(0) => bail!("the server closed the connection"),

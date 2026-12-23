@@ -54,7 +54,7 @@ pub struct Theme {
 /// Fonts the panel can draw with.
 pub const FONTS: [&str; 4] = ["system", "jetbrains", "sharetech", "vt323"];
 /// Card looks.
-pub const CARD_STYLES: [&str; 3] = ["glass", "flat", "outline"];
+pub const CARD_STYLES: [&str; 4] = ["glass", "flat", "outline", "classic"];
 
 /// `#rrggbb`?
 pub fn is_hex_color(s: &str) -> bool {
@@ -91,7 +91,7 @@ impl Theme {
     /// Effective card style (`glass`, `flat` or `outline`).
     pub fn card_style(&self) -> &str {
         match self.card_style.as_str() {
-            "glass" | "flat" | "outline" => &self.card_style,
+            "glass" | "flat" | "outline" | "classic" => &self.card_style,
             _ if self.glass => "glass",
             _ => "flat",
         }
@@ -150,7 +150,7 @@ impl Default for Widget {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Page {
     pub id: String,
@@ -160,6 +160,50 @@ pub struct Page {
     pub accent: String,
     /// Ambient tint for this page only (`#rrggbb`), empty = the theme's.
     pub tint: String,
+    /// Hidden pages stay in the editor but do not participate in the phone panel.
+    pub enabled: bool,
+    /// A page reachable from a shortcut or page-button widget only.
+    #[serde(alias = "subPage")]
+    pub sub_page: bool,
+    /// Override the global home-return timer. Zero keeps this page open.
+    #[serde(alias = "idleSec")]
+    pub idle_sec: Option<u32>,
+    pub icon: String,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            title: String::new(),
+            widgets: Vec::new(),
+            accent: String::new(),
+            tint: String::new(),
+            enabled: true,
+            sub_page: false,
+            idle_sec: None,
+            icon: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DisplayConfig {
+    /// Zero disables automatic home return.
+    #[serde(alias = "idleReturnSec")]
+    pub idle_return_sec: u32,
+    /// Empty selects the first ordinary page.
+    #[serde(alias = "homePage")]
+    pub home_page: String,
+    #[serde(alias = "ringPages")]
+    pub ring_pages: bool,
+}
+
+impl Default for DisplayConfig {
+    fn default() -> Self {
+        Self { idle_return_sec: 90, home_page: String::new(), ring_pages: false }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -168,6 +212,7 @@ pub struct Config {
     pub config_rev: u64,
     pub grid: Grid,
     pub theme: Theme,
+    pub display: DisplayConfig,
     pub ping_host: String,
     pub lan: LanConfig,
     pub pages: Vec<Page>,
@@ -184,6 +229,7 @@ impl Default for Config {
             config_rev: 1,
             grid: Grid::default(),
             theme: Theme::default(),
+            display: DisplayConfig::default(),
             ping_host: "1.1.1.1".into(),
             lan: LanConfig::default(),
             pages: vec![home.to_page("home")],
@@ -192,6 +238,28 @@ impl Default for Config {
 }
 
 impl Config {
+    /// The phone renders ordinary pages first, followed by enabled subpages.
+    /// The stored configuration and the editor retain the original order.
+    pub fn panel_config(&self) -> Self {
+        let mut result = self.clone();
+        result.pages.retain(|p| p.enabled);
+        result.pages.sort_by_key(|p| p.sub_page);
+        result
+    }
+
+    /// Number of pages that take part in swipes, dots and the overview.
+    pub fn main_page_count(&self) -> usize {
+        let n = self.pages.iter().filter(|p| p.enabled && !p.sub_page).count();
+        if n == 0 { self.pages.iter().filter(|p| p.enabled).count() } else { n }
+    }
+
+    /// Resolve the ordinary home page in a panel configuration.
+    pub fn home_index(&self) -> usize {
+        self.pages.iter().take(self.main_page_count())
+            .position(|p| p.id == self.display.home_page && p.enabled)
+            .unwrap_or(0)
+    }
+
     /// Validate grid bounds, widget placement, unique ids and widget types.
     /// Returns every problem found.
     pub fn validate(&self) -> Result<(), Vec<String>> {
@@ -204,8 +272,17 @@ impl Config {
             errs.push(format!("grid.rows must be 1..={MAX_GRID_ROWS}, got {rows}"));
         }
         self.theme.validate(&mut errs);
+        if self.display.idle_return_sec > 3600 {
+            errs.push("display.idle_return_sec must be 0..=3600".into());
+        }
         let mut page_ids = HashSet::new();
         for page in &self.pages {
+            if page.idle_sec.is_some_and(|s| s > 3600) {
+                errs.push(format!("page '{}' idle_sec must be 0..=3600", page.id));
+            }
+            if page.icon.chars().count() > 16 {
+                errs.push(format!("page '{}' icon must be at most 16 characters", page.id));
+            }
             for (what, v) in [("accent", &page.accent), ("tint", &page.tint)] {
                 if !v.is_empty() && !is_hex_color(v) {
                     errs.push(format!("page '{}' {what} must be #rrggbb", page.id));
@@ -263,6 +340,37 @@ impl Config {
         } else {
             Err(errs)
         }
+    }
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+
+    #[test]
+    fn original_layout_import_keeps_all_old_pages_enabled() {
+        let page: Page = serde_json::from_str(r#"{"id":"old","title":"Old"}"#).unwrap();
+        assert!(page.enabled);
+        assert!(!page.sub_page);
+        assert_eq!(page.idle_sec, None);
+    }
+
+    #[test]
+    fn panel_orders_subpages_and_excludes_hidden_pages() {
+        let mut cfg = Config::default();
+        cfg.pages = vec![
+            Page { id: "sub".into(), sub_page: true, ..Page::default() },
+            Page { id: "hidden".into(), enabled: false, ..Page::default() },
+            Page { id: "first".into(), ..Page::default() },
+            Page { id: "home".into(), idle_sec: Some(0), ..Page::default() },
+        ];
+        cfg.display.home_page = "home".into();
+        let panel = cfg.panel_config();
+        assert_eq!(panel.pages.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["first", "home", "sub"]);
+        assert_eq!(panel.main_page_count(), 2);
+        assert_eq!(panel.home_index(), 1);
+        assert_eq!(panel.pages[1].idle_sec, Some(0));
+        assert_eq!(cfg.pages.len(), 4);
     }
 }
 

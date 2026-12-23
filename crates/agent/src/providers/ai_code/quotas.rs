@@ -73,6 +73,22 @@ const UNSUPPORTED: [(&str, &str); 10] = [
 const HEALTHY_MS: i64 = 180_000;
 const LOCAL_MS: i64 = 30_000;
 const FAILED_MS: i64 = 300_000;
+const CLAUDE_CACHE_MAX_AGE_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// Reuse the most recent reading across agent restarts. The file contains only
+/// the displayed quota card and the credentials file's modification timestamp.
+fn cached_claude(ctx: &ProviderCtx, signed_in: Option<i64>, now: i64) -> Option<Value> {
+    let signed_in = signed_in?;
+    let data = std::fs::read(ctx.data_dir.join("claude-quota-cache.json")).ok()?;
+    let cached: Value = serde_json::from_slice(&data).ok()?;
+    let card = &cached["card"];
+    let age = now.checked_sub(card["updated_at"].as_i64()?)?;
+    if cached["signed_in"] != signed_in || !(0..=CLAUDE_CACHE_MAX_AGE_MS).contains(&age)
+        || card["id"] != "claude" || !card["limits"].as_array().is_some_and(|l| !l.is_empty()) {
+        return None;
+    }
+    Some(card.clone())
+}
 
 fn limit(
     label: &str,
@@ -508,11 +524,12 @@ impl Quotas {
         let (prev, due) = {
             let slots = self.slots.lock().unwrap();
             let s = slots.get(id);
-            (s.and_then(|s| s.card.clone()), s.is_none_or(|s| s.next_at <= now || s.signed_in != signed_in))
+            (s.filter(|s| s.signed_in == signed_in).and_then(|s| s.card.clone()), s.is_none_or(|s| s.next_at <= now || s.signed_in != signed_in))
         };
         if !due {
             return prev.unwrap_or_else(|| error_card(id, &display_name(id), "waiting"));
         }
+        let prev = prev.or_else(|| (id == "claude").then(|| cached_claude(ctx, signed_in, now)).flatten());
         let result = match id {
             "claude" => fetch_claude(ctx, &self.paths, &self.ep, now),
             "codex" => read_codex(&self.paths, now).map(|(c, s)| {
@@ -533,10 +550,15 @@ impl Quotas {
                 (c, if local { LOCAL_MS } else { FAILED_MS })
             }
         };
-        self.slots
-            .lock()
-            .unwrap()
-            .insert(id.to_string(), Slot { card: Some(card.clone()), next_at: now + delay, signed_in });
+        let mut slots = self.slots.lock().unwrap();
+        if id == "claude" && card["error"].is_null() && signed_in.is_some()
+            && card["limits"].as_array().is_some_and(|l| !l.is_empty()) {
+            let data = json!({"signed_in":signed_in,"card":card});
+            if let Ok(bytes) = serde_json::to_vec(&data) {
+                let _ = crate::store::write_atomic(&ctx.data_dir.join("claude-quota-cache.json"), &bytes);
+            }
+        }
+        slots.insert(id.to_string(), Slot { card: Some(card.clone()), next_at: now + delay, signed_in });
         card
     }
 }
@@ -716,6 +738,11 @@ pub(crate) mod tests {
         // backed off for five minutes
         q.sample(&ctx(dir.path(), secrets, 300_000), Some("claude|true")).unwrap();
         assert_eq!(hits.load(Ordering::SeqCst), 2);
+        // Starting a new agent instance during a throttling period retains the reading.
+        let restarted = quotas(&home, Endpoints { claude: format!("{url}/u"), ..Endpoints::default() });
+        let d = restarted.sample(&ctx(dir.path(), Arc::new(MemSecretStore::new()), 300_000), Some("claude|true")).unwrap();
+        assert_eq!(d["providers"][0]["limits"][0]["percent"],42.5);
+        assert!(d["providers"][0]["error"].as_str().unwrap().contains("Claude quota"));
     }
 
     #[test]

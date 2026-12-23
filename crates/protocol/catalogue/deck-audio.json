@@ -677,7 +677,7 @@
       },
       {
         "key": "device",
-        "label": "Monitor (name, blank = first)",
+        "label": "Monitor (name or ID, blank = all)",
         "kind": "string",
         "default": ""
       }

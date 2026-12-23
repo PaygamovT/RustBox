@@ -2,7 +2,7 @@
 // produces a layout the agent would reject.
 
 export const CATEGORIES = [
-  'Web & data', 'Time', 'Personal', 'Weather & sky', 'Computer', 'AI & code', 'Layout', 'Control Deck',
+  'Computer', 'AI & code', 'Control Deck', 'Time', 'Personal', 'Weather & sky', 'Web & data', 'Layout',
 ];
 export const MAX_GRID = 24;
 
@@ -57,18 +57,20 @@ export function groupDefs(defs, { dev = false, q = '' } = {}) {
 
 /** First free slot (row-major) for a w*h rect, shrinking towards (minW, minH) if necessary. Null if full. */
 export function findFreeSlot(page, grid, w, h, minW = 1, minH = 1) {
-  w = Math.min(w, grid.cols);
-  h = Math.min(h, grid.rows);
-  minW = Math.min(minW, w);
-  minH = Math.min(minH, h);
-  for (let ww = w, hh = h; ww >= minW && hh >= minH; ww = Math.max(minW, ww - 1), hh = Math.max(minH, hh - 1)) {
+  // Try every allowed aspect ratio, largest area first. A narrow gap
+  // can still accommodate a full-height widget, and vice versa.
+  const sizes = [];
+  for (let ww = Math.min(w, grid.cols); ww >= minW; ww--) {
+    for (let hh = Math.min(h, grid.rows); hh >= minH; hh--) sizes.push([ww, hh]);
+  }
+  sizes.sort(([aw, ah], [bw, bh]) => bw * bh - aw * ah);
+  for (const [ww, hh] of sizes) {
     for (let y = 0; y + hh <= grid.rows; y++) {
       for (let x = 0; x + ww <= grid.cols; x++) {
         const r = { x, y, w: ww, h: hh };
         if (canPlace(page, grid, r)) return r;
       }
     }
-    if (ww === minW && hh === minH) break;
   }
   return null;
 }
@@ -134,7 +136,12 @@ export function resolveFeedIds(def, options) {
   for (const tpl of def?.feeds ?? []) {
     let ok = true;
     const id = tpl.replace(/\{([^}]*)\}/g, (_, k) => {
-      const v = options?.[k];
+      // Match protocol::feed::fill_template for old configs and multi-selects.
+      const v = Object.hasOwn(options ?? {}, k) ? options[k] : def.options?.find(o => o.key === k)?.default;
+      if (Array.isArray(v)) {
+        const parts = v.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean);
+        if (parts.length) return parts.join(',');
+      }
       if ((typeof v === 'string' && v) || typeof v === 'number' || typeof v === 'boolean') return String(v);
       ok = false;
       return '';
@@ -151,6 +158,10 @@ export function pageFromTemplate(cfg, tpl, defs = null) {
   return {
     id: uniquePageId(cfg, tpl.title),
     title: tpl.title,
+    icon: tpl.icon || '',
+    enabled: true,
+    sub_page: false,
+    idle_sec: null,
     widgets: tpl.widgets.filter((t) => !pending.has(t.type)).map((t, i) => ({
       id: `w${i + 1}`, type: t.type, x: t.x, y: t.y, w: t.w, h: t.h, options: clone(t.options ?? {}),
     })),
@@ -165,8 +176,13 @@ export function validate(cfg, defs = []) {
   if (!Number.isInteger(rows) || rows < 1 || rows > MAX_GRID) errs.push(`grid.rows must be 1..=${MAX_GRID}, got ${rows}`);
   const hex = /^#[0-9a-fA-F]{6}$/;
   if (cfg.theme?.wallpaper_dim > 100) errs.push('theme.wallpaper_dim must be 0..=100');
+  if (cfg.display && (!Number.isInteger(cfg.display.idle_return_sec) || cfg.display.idle_return_sec < 0 || cfg.display.idle_return_sec > 3600)) {
+    errs.push('display.idle_return_sec must be 0..=3600');
+  }
   const pageIds = new Set();
   for (const p of cfg.pages) {
+    if (p.idle_sec != null && (!Number.isInteger(p.idle_sec) || p.idle_sec < 0 || p.idle_sec > 3600)) errs.push(`page '${p.id}' idle_sec must be 0..=3600`);
+    if (p.icon && [...p.icon].length > 16) errs.push(`page '${p.id}' icon must be at most 16 characters`);
     for (const k of ['accent', 'tint']) if (p[k] && !hex.test(p[k])) errs.push(`page '${p.id}' ${k} must be #rrggbb`);
     if (!p.id) errs.push('page id must not be empty');
     else if (pageIds.has(p.id)) errs.push(`duplicate page id '${p.id}'`);

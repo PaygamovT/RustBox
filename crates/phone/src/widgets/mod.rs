@@ -409,7 +409,9 @@ impl WidgetHost {
 
     /// Paint the card, then let the widget draw clipped to `rect`.
     pub fn draw(&mut self, fonts: &Fonts, toasts: &mut Vec<String>, rect: Rect, view: &WidgetView) {
-        crate::ui::style::card(rect, view.theme.radius as f32, &view.pal);
+        if !(view.pal.card_style == crate::core::model::CardStyle::Classic && view.widget.kind == "clock") {
+            crate::ui::style::card(rect, view.theme.radius as f32, &view.pal);
+        }
         let clipped = clip_begin(rect);
         if clipped {
             let mut images = std::mem::take(&mut self.images);

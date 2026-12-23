@@ -1,6 +1,7 @@
 // Previews of the "media-input" group: media, lyrics, volume, spectrum, shortcuts, button, trackpad,
 // clipboard, command, app-console. Feeds: media, media-art, volume, spectrum:N, lyrics:true, clipboard:true,
 // command:secs:cmd, fgapp (see crates/agent/src/providers/media_input.rs).
+import { t } from '/editor/i18n.js';
 import { registerPreview } from '/editor/render.js';
 
 const feedOf = (c, prefix) => {
@@ -19,7 +20,15 @@ registerPreview('media', (w, c) => {
   const m = feedOf(c, 'media');
   if (!m) return note(c, 'waiting for media...');
   if (m.supported === false) return note(c, 'media: Windows only');
-  if (!m.active) return note(c, 'Nothing is playing');
+  if (!m.active) {
+    const v = feedOf(c, 'volume');
+    const volume = w.options.showVolume !== false && v?.supported !== false && Number.isFinite(v?.level)
+      ? `<div class="pv-level"><div class="pv-bar"><i style="width:${v.level}%"></i></div>${v.level}%</div>` : '';
+    return `<div class="pv-idle">
+      <div class="pv-cover"><svg viewBox="0 0 50 50" fill="none" stroke="white" stroke-width="3" stroke-linecap="round">
+        <path d="M10 23v4M16 18v14M22 13v24M28 19v12M34 16v18M40 22v6"/></svg></div>
+      <b>${c.esc(t('p.media.idle'))}</b><span>${c.esc(t('p.media.hint'))}</span>${volume}</div>`;
+  }
   const art = feedOf(c, 'media-art');
   const img = art && art.jpeg ? `<img src="data:image/jpeg;base64,${art.jpeg}" style="height:100%;aspect-ratio:1;object-fit:${w.options.artworkFit === 'fit' ? 'contain' : 'cover'};border-radius:8px">` : '<div style="height:100%;aspect-ratio:1;background:rgba(127,127,127,.25);border-radius:8px"></div>';
   const pct = m.dur_ms ? Math.round(100 * (m.pos_ms || 0) / m.dur_ms) : 0;
@@ -67,6 +76,11 @@ registerPreview('button', (w, c) => {
 });
 
 registerPreview('trackpad', (w, c) => `<div class="pv-center pv-sub">${w.options.control ? 'Trackpad: drag, tap, hold to drag' : 'Mouse control is off'}</div>`);
+
+registerPreview('numpad', (w, c) => {
+  const keys = ['Num','/','×','−','7','8','9','+','4','5','6','1','2','3','↵','0','.'];
+  return `<div style="display:flex;flex-direction:column;height:100%;gap:4px"><div style="flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(5,1fr);gap:4px;opacity:${w.options.control ? 1 : 0.55}">${keys.map(k => `<b style="display:grid;place-items:center;border-radius:6px;background:rgba(127,127,127,.18);${k === '0' ? 'grid-column:span 2;' : ['+', '↵'].includes(k) ? 'grid-row:span 2;' : ''}">${c.esc(k)}</b>`).join('')}</div>${w.options.control ? '' : '<div class="pv-sub" style="text-align:center">Keypad control is off</div>'}</div>`;
+});
 
 registerPreview('clipboard', (w, c) => {
   const title = w.options.title ?? 'Clipboard';

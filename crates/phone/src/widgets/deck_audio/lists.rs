@@ -75,6 +75,9 @@ fn draw_choices(cx: &DrawCtx, area: Rect, items: &[Choice], layout: &str, hits: 
 #[derive(Default)]
 struct Devices {
     hits: Hits,
+    page: usize,
+    pages: usize,
+    next: Option<Rect>,
 }
 
 fn device_choices(list: &[Value], filter: &[String], labels: &[String], role: &str, kind: &str) -> Vec<Choice> {
@@ -88,9 +91,58 @@ fn device_choices(list: &[Value], filter: &[String], labels: &[String], role: &s
         .collect()
 }
 
+impl Devices {
+    fn draw_ports(&mut self, cx: &DrawCtx, r: Rect, w: &WidgetView, items: &[Choice], layout: &str, output: bool) {
+        let (icon, title) = if output { ("volume", "p.audio.out") } else { ("mic", "p.audio.in") };
+        let area = control_title(cx, r, w, icon, title);
+        if items.is_empty() {
+            let msg = match (crate::core::i18n::lang(), output) {
+                ("ru", true) => "Нет устройства",
+                ("ru", false) => "Нет микрофона",
+                (_, true) => "No output device",
+                (_, false) => "No microphone",
+            };
+            return note(cx, area, msg);
+        }
+        if !matches!(layout, "vertical" | "list") {
+            return draw_choices(cx, area, items, layout, &mut self.hits);
+        }
+        let per = ((area.h + 4.0) / 32.0).floor().max(1.0) as usize;
+        self.pages = items.len().div_ceil(per);
+        self.page = self.page.min(self.pages - 1);
+        if self.pages > 1 && area.y > r.y {
+            self.next = Some(Rect::new(r.x, r.y, r.w, area.y - r.y));
+            text_right(cx, &format!("{}/{}", self.page + 1, self.pages), r.x, r.y + 7.0, 10.0, r.w, Weight::Regular, cx.muted());
+        }
+        let visible = &items[self.page * per..items.len().min((self.page + 1) * per)];
+        let step = ((area.h + 4.0) / visible.len() as f32).min(56.0);
+        let y = area.y + (area.h - step * visible.len() as f32 + 4.0) * 0.5;
+        for (i, it) in visible.iter().enumerate() {
+            let cell = Rect::new(area.x, y + i as f32 * step, area.w, step - 4.0);
+            let fill = if it.active { crate::ui::icons::tile_fill(cx.track(), cx.accent(), 0.24) } else { cx.track() };
+            rounded_rect(cell, 8.0, fill);
+            let mid = cell.y + cell.h * 0.5;
+            if it.active {
+                crate::ui::icons::draw("check", cell.x + 11.0, mid, 15.0, cx.accent());
+            } else {
+                circle(cell.x + 11.0, mid, 2.5, cx.muted());
+            }
+            let weight = if it.active { Weight::Bold } else { Weight::Regular };
+            let width = (cell.w - 26.0).max(1.0);
+            let name = it.label.split_once(" (").map_or(it.label.as_str(), |(short, _)| short);
+            let name = if cx.fonts.width(&it.label, 11.0, weight) <= width { &it.label } else { name };
+            let size = cx.fonts.fit_size(name, 13.0, width, weight).max(10.0);
+            text_left(cx, name, cell.x + 21.0, mid, size, width, weight, cx.fg());
+            self.hits.add(cell, it.action.clone());
+        }
+    }
+}
+
 impl WidgetImpl for Devices {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
-        let r = with_title(cx, cx.inner(rect), w);
+        let r = cx.inner(rect);
+        self.next = None;
+        self.pages = 1;
         self.hits.clear();
         let Some(d) = data_or_note(cx, r, w, "audio-devices", "devices") else { return };
         let layout = w.opt_str("layout").unwrap_or("vertical");
@@ -100,19 +152,14 @@ impl WidgetImpl for Devices {
         match w.widget.kind.as_str() {
             "audio-outputs" => {
                 let c = device_choices(&outs, &lines(w, "devices"), &labels, role, "out");
-                draw_choices(cx, r, &c, layout, &mut self.hits);
-                if c.is_empty() {
-                    note(cx, r, "No output device");
-                }
+                self.draw_ports(cx, r, w, &c, layout, true);
             }
             "audio-inputs" => {
                 let c = device_choices(&ins, &lines(w, "devices"), &labels, role, "in");
-                draw_choices(cx, r, &c, layout, &mut self.hits);
-                if c.is_empty() {
-                    note(cx, r, "No microphone");
-                }
+                self.draw_ports(cx, r, w, &c, layout, false);
             }
             _ => {
+                let r = with_title(cx, r, w);
                 let o = device_choices(&outs, &lines(w, "outputDevices"), &labels, role, "out");
                 let i = device_choices(&ins, &lines(w, "inputDevices"), &labels, role, "in");
                 let head = 20.0;
@@ -137,7 +184,19 @@ impl WidgetImpl for Devices {
     }
 
     fn on_tap(&mut self, _cx: &mut TapCtx, _rect: Rect, pos: Vec2) -> Option<Action> {
+        if self.next.is_some_and(|r| r.contains(pos.x, pos.y)) {
+            self.page = (self.page + 1) % self.pages;
+            return None;
+        }
         self.hits.at(pos.x, pos.y)
+    }
+
+    fn on_swipe(&mut self, _cx: &mut TapCtx, _rect: Rect, _pos: Vec2, dir: crate::widgets::SwipeDir) -> Option<Action> {
+        if self.pages > 1 {
+            let step = if dir == crate::widgets::SwipeDir::Up { 1 } else { self.pages - 1 };
+            self.page = (self.page + step) % self.pages;
+        }
+        None
     }
 }
 

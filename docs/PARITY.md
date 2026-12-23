@@ -1,10 +1,11 @@
 # Parity with PhoneBox
 
 Source of truth for "everything in the original". Status values: `todo`, `wip`, `done`, `done (basic)` (exists but options/behaviour are a subset).
-Update this file in the same commit that changes a status. Original: 165 widgets, 34 templates, ~290 agent modules, 24 README translations.
+Update this file in the same commit that changes a status. Original checked at `eeaffbce4cec1e5434988eeb20da86428805c5fa` (2026-12-22): 167 widgets, 36 templates. Catalogue coverage does not imply complete option or behaviour parity.
 
 ## Status log
 
+- 2026-12-22: enabled/sub pages, home page, idle return, wrap-around navigation, grid editor mode, classic card appearance and theme presets implemented. Added Numpad and NAS, Weather and TrueNAS templates. The catalogue and templates now cover all upstream types and template IDs (with the existing renamed home and system templates). NAS is a basic read-only implementation with per-widget server settings, system trust or an explicit certificate fingerprint. Global server settings, certificate discovery, live CPU/network/temperature graphs, full pool detail, and end-to-end testing against NAS hardware remain pending.
 - Wave 0 (platform) **done and verified**: protocol v2, agent platform (providers/feeds/actions/widget-data/secrets), phone widget registry + drawing toolkit, editor schema-driven options + secrets. Verified end to end on a real phone (Flip 3): tap on `demo-counter` -> `demo.bump` action -> agent feed -> SSE -> counter shows 3. 271 tests green.
 - Group `system` (Computer): stat/gauge/chart/meters full options, gpu, topprocs, processes (guarded kill), docker, computer-time, apps, batteries, chargecare implemented; see "System group notes" below for what is verified and what is not.
 - Wave 1 in preparation: groups `time`, `weather-personal`, `system`, `media-input`, then `layout` (stack, pagebuttons) + templates.
@@ -20,7 +21,39 @@ Update this file in the same commit that changes a status. Original: 165 widgets
 | 4 | Control Deck (65 widgets): audio mixer/routing, media, OBS, hotkeys/macros, power, window layouts, soundboard, MIDI/OSC | 0, 1 |
 | 5 | Platform: Linux/macOS agent, tray/menu bar, installers (setup.ps1/sh, winget/scoop), updates, 13+ UI languages, plugins, browser panel, appearance (fonts/wallpaper/presets), multi-phone, rules engine, notifications, pairing extras, iOS companion (optional) | 0 |
 
-Templates (34) are added with the widgets they need; each wave lists the templates it unlocks.
+Templates (36) are added with the widgets they need; each wave lists the templates it unlocks.
+
+### Latest catalogue option audit (2026-12-22)
+
+The upstream catalogue has an option key absent from the RustBox catalogue for each of the following 33 widget types. Some capabilities have different RustBox settings or a partial implementation, so this is a checklist for reviewing behaviour, beyond the existing widget status rows.
+
+| Type | Upstream option keys absent from RustBox |
+|---|---|
+| `stat`, `gauge`, `chart` | `drive`, `cpuCore` |
+| `processes` | `groupByApp` |
+| `media` | `source`, `volume`, `listen`, `keepPlaying`, `lyrics`, `silenceSpeakers`, `localFileArt` |
+| `lyrics` | `style`, `giveTo` |
+| `games` | `covers`, `totals`, `period`, `picker` |
+| `spectrum` | `source` |
+| `shortcuts`, `app-dock`, `hotkeys`, `macro-pad`, `project-launcher`, `snippets`, `script-pad` | `ids` |
+| `button` | `id`, `cover` |
+| `trackpad` | `inertialScroll`, `haptics`, `scrollHaptics` |
+| `steam-library` | `games`, `storeCovers`, `allowLaunchOthers` |
+| `command` | `commandUnix` |
+| `html` | `swipe`, `spectrum` |
+| `quotas`, `codexbar` | `showRemaining` |
+| `quotaring` | `layout`, `limit2`, `limit3`, `showRemaining` |
+| `sessions` | `workBuddyHistory`, `workBuddyApprovals`, `vibeApprovals` |
+| `github` | `countToReview`, `countMyPrs`, `countNeedsMe`, `countCiFailed`, `countMentions`, `layout` |
+| `pet` | `look`, `screenColor`, `faceColor`, `tap`, `diskHigh` |
+| `phoneapps` | `badges` |
+| `ha-voice` | `offline`, `tts` |
+| `bambu` | `camera` |
+| `feeds` | `category` |
+| `exchange` | `bcra`, `banrep` |
+| `camera` | `camera`, `control` |
+| `audio-mixer` | `routeOutput` |
+| `pc-listen` | `keepPlaying` |
 
 ## Widgets
 | Wave | Category | Type | Name | Status |
@@ -42,6 +75,7 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 1 | Computer | `spectrum` | Spectrum bars | done (basic): WASAPI loopback FFT, frames streamed in 1 s batches (about 1 s latency); source is always everything, album style uses the accent; not verified live |
 | 1 | Computer | `topprocs` | Top processes | done |
 | 1 | Computer | `trackpad` | Trackpad | done (basic): move/tap/hold-drag/two-finger right-click and scroll, edge scroll bar, batched at 10/s; no inertia, haptics or double-tap drag; not verified live |
+| 1 | Computer | `numpad` | Numpad | done (basic): 17 physical keypad virtual keys, control per widget, extended Enter and rate limiting; Windows only; live input not verified |
 | 1 | Computer | `volume` | Volume | done: master volume slider (drag), mute; not verified live |
 | 1 | Layout | `pagebuttons` | Page buttons | done (basic): `ids`, `labels`, `title`; auto grid of buttons, current page highlighted, tap opens the page; editor has a page picker |
 | 1 | Layout | `stack` | Smart Stack | done (basic): vertical swipe / dots / `interval` rotation with slide animation, `showDots`; children get taps, long-press, actions (`<stack>.<n>`) and data (inside the stack's document); no nested stacks; the editor edits children as type + JSON options |
@@ -100,6 +134,7 @@ Templates (34) are added with the widgets they need; each wave lists the templat
 | 2 | Web & data | `feeds` | News feeds | done (basic): RSS 1.0/2.0 and Atom, merged newest first, `Name=url` naming, feed filter, lines/source/time options, swipe pages, tap opens the article on the PC (`open`, only links of the last snapshot); no feed categories (the original keeps feeds in global settings); verified live (BBC, hnrss) |
 | 2 | Web & data | `guba` | Stock forum | done (basic): East Money list page with JSON API fallback, count option; the bundled phone font has no CJK glyphs (Chinese titles show as boxes); verified live |
 | 2 | Web & data | `ha` | Home Assistant | done: entity tiles, tap toggles lights/switches/fans/automations/locks/covers, runs scenes/scripts/buttons; entities and token secret are widget options; `control` re-checked by the agent; not verified against a real Home Assistant |
+| 2 | Web & data | `truenas` | NAS | done (basic): read-only TrueNAS JSON-RPC and Unraid GraphQL, overview/pools/alerts/disks plus Unraid Docker, verified TLS or explicit certificate pin; per-widget settings, partial metrics, hardware not verified |
 | 2 | Web & data | `ha-voice` | Home Assistant voice | done (basic): typed text or quick phrases to the conversation API, reply shown; no speech recognition or TTS on the phone (macroquad has none), no offline option; not verified against a real Home Assistant |
 | 2 | Web & data | `hackernews` | Hacker News | done: front page via HN Algolia (one request; the original walks the Firebase API), rank/points/comments/domain/age, swipe pages; verified live |
 | 2 | Web & data | `hadash` | Home Assistant dashboard | done (basic): status card only (online/unreachable, address, dashboard path); the panel cannot embed web pages, kiosk/transparent options are kept but do nothing |
@@ -232,7 +267,7 @@ Known gaps (honest list):
 - Remaining in wave 1: media-input group (media, volume, spectrum, lyrics, shortcuts, button, trackpad, clipboard, command, app-console), then layout (stack, pagebuttons) + templates.
 
 ### Status log: layout + templates
-- Templates are catalogue data: `crates/protocol/templates/*.json` (auto-collected), `Template.pending_types` is computed from the catalogue; applying a template skips pending widgets (phone config stays valid). All 34 original templates exist (ids `home` and `system` became `home-media` / `system-charts` because the core templates keep those ids; 38 listed in total). `cargo test -p rustbox-protocol pending_templates_are_listed -- --nocapture` lists which still wait for widgets (AI quotas/sessions/github, push/inbox/rules, markets, decks, media/spectrum/lyrics/shortcuts/volume, mail, ...).
+- Templates are catalogue data: `crates/protocol/templates/*.json` (auto-collected), `Template.pending_types` is computed from the catalogue; applying a template skips pending widgets (phone config stays valid). All 36 original templates exist (ids `home` and `system` became `home-media` / `system-charts` because the core templates keep those ids; 40 listed in total). `cargo test -p rustbox-protocol pending_templates_are_listed -- --nocapture` lists which still wait for widgets (AI quotas/sessions/github, push/inbox/rules, markets, decks, media/spectrum/lyrics/shortcuts/volume, mail, ...).
 - Verified: unit tests, landscape + portrait screenshots on desktop, editor in a browser (template dialog with pending badges, stack and pagebuttons options, no console errors). Not verified: on the real phone, swipe feel and auto-rotate over time, note/checklist saving inside a stack (the save is routed into the stack's document but only unit-checked).
 - Group `media-input` implemented (see rows; needs a live check on a phone); remaining in wave 1: layout (stack, pagebuttons) + templates.
 

@@ -177,6 +177,9 @@ struct App {
     hist: Histories,
     pager: Pager,
     page_pos: f32,
+    /// Previous pages while a shortcut-only subpage is open.
+    subpage_back: Vec<String>,
+    last_activity: f64,
     gesture: Gesture,
     gcfg: GestureConfig,
     form: PairForm,
@@ -190,9 +193,6 @@ struct App {
     demo_n: i64,
     /// "All pages" overview is open.
     overview: bool,
-    /// Page shown last frame and when its name pill hides (`get_time()` seconds).
-    last_page: usize,
-    name_until: f64,
     /// Permission prompts, notification toasts and the text panel.
     attn: attention::Attn,
     /// Font choice and language the fonts were loaded for.
@@ -247,7 +247,9 @@ impl App {
         if let Some(c) = &opts.card_style {
             config.theme.card_style = c.clone();
         }
-        let pager = Pager::new(config.pages.len());
+        let config = config.panel_config();
+        let mut pager = Pager::new(config.pages.len());
+        pager.goto(config.home_index());
         let mut hist = Histories::default();
         if opts.demo {
             for i in (1..60).rev() {
@@ -280,7 +282,9 @@ impl App {
             config,
             hist,
             pager,
-            page_pos: 0.0,
+            page_pos: pager.current() as f32,
+            subpage_back: Vec::new(),
+            last_activity: get_time(),
             gesture: Gesture::default(),
             gcfg: GestureConfig::default(),
             form: PairForm::default(),
@@ -292,8 +296,6 @@ impl App {
             toasts: Toasts::default(),
             demo_n: 0,
             overview: opts.overview,
-            last_page: usize::MAX,
-            name_until: 0.0,
             attn: attention::Attn::default(),
             font_key: ("system".into(), "en".into()),
             wallpaper: None,
@@ -306,7 +308,8 @@ impl App {
 
     /// Apply `theme.lang` / `theme.font`: switch the language and reload fonts when they change.
     fn sync_look(&mut self) {
-        let lang = rustbox_protocol::locale::normalize(&self.config.theme.lang).to_string();
+        let lang = screen::language(self.opts.lang.as_deref().unwrap_or(&self.config.theme.lang))
+            .to_string();
         crate::core::i18n::set_lang(&lang);
         let key = (self.config.theme.font.clone(), lang);
         if key != self.font_key {
@@ -386,9 +389,20 @@ impl App {
             self.hist.push_state(st);
         }
         if let Some(cfg) = &snap.config {
-            if *cfg != self.config {
-                self.config = cfg.clone();
+            let panel = cfg.panel_config();
+            if panel != self.config {
+                let previous = self.config.pages.get(self.pager.current()).map(|p| p.id.clone());
+                let home = panel.home_index();
+                let target = if self.snap.config.is_some() {
+                    previous.and_then(|id| panel.pages.iter().position(|p| p.id == id)).unwrap_or(home)
+                } else { home };
+                self.config = panel;
                 self.pager.set_count(self.config.pages.len());
+                self.pager.goto(target);
+                self.page_pos = self.pager.current() as f32;
+                self.subpage_back.retain(|id| self.config.pages.iter().any(|p| &p.id == id));
+                if !self.is_subpage() { self.subpage_back.clear(); }
+                self.last_activity = get_time();
                 self.host.retain(&self.config);
                 // initial load of every widget's data document (later changes arrive by SSE)
                 for page in &self.config.pages {
@@ -401,7 +415,7 @@ impl App {
         if let Some(req) = &snap.page_request {
             if req.seq != self.seen_page_seq {
                 self.seen_page_seq = req.seq;
-                self.pager.goto_id(&self.config.pages, &req.page);
+                self.goto_page_id(&req.page);
             }
         }
         if let (PairProgress::Done { pc, check }, PairProgress::Working) =
@@ -423,12 +437,68 @@ impl App {
         !self.opts.demo && (!self.snap.paired || self.force_pair)
     }
 
+    fn is_subpage(&self) -> bool {
+        self.pager.current() >= self.config.main_page_count() && self.pager.count() > 0
+    }
+
+    fn goto_page_id(&mut self, id: &str) {
+        if let Some(index) = self.config.pages.iter().position(|p| p.id == id) {
+            self.goto_page(index);
+        }
+    }
+
+    fn goto_page(&mut self, index: usize) {
+        let previous = self.pager.current();
+        let main = self.config.main_page_count();
+        if index >= self.pager.count() || index == previous { return; }
+        if index >= main {
+            if let Some(page) = self.config.pages.get(previous) {
+                self.subpage_back.push(page.id.clone());
+            }
+        } else {
+            self.subpage_back.clear();
+        }
+        self.pager.goto(index);
+        if index >= main || previous >= main {
+            self.page_pos = index as f32;
+        }
+        self.overview = false;
+        self.last_activity = get_time();
+    }
+
+    fn back_from_subpage(&mut self) {
+        let mut target = None;
+        while let Some(id) = self.subpage_back.pop() {
+            if let Some(index) = self.config.pages.iter().position(|p| p.id == id) {
+                target = Some(index);
+                break;
+            }
+        }
+        let target = target.unwrap_or_else(|| self.config.home_index());
+        self.pager.goto(target);
+        self.page_pos = self.pager.current() as f32;
+        self.last_activity = get_time();
+    }
+
+    fn step_page(&mut self, delta: i32) {
+        if self.is_subpage() { return; }
+        let count = self.config.main_page_count();
+        if count < 2 { return; }
+        let next = self.pager.current() as i64 + i64::from(delta);
+        if next >= 0 && next < count as i64 {
+            self.goto_page(next as usize);
+        } else if self.config.display.ring_pages {
+            self.goto_page(next.rem_euclid(count as i64) as usize);
+            self.page_pos = self.pager.current() as f32;
+        }
+    }
+
     fn frame(&mut self) {
         self.sync();
         self.sync_voice();
-        if self.last_page != usize::MAX {
+        if self.opts.demo || self.snap.config.is_some() {
             if let Some(p) = self.opts.start_page.take() {
-                self.pager.goto(p);
+                self.goto_page(p);
             }
             if let Some(t) = self.opts.demo_toast.take() {
                 self.toasts.push(t, get_time());
@@ -456,7 +526,7 @@ impl App {
     fn panel_frame(&mut self, w: f32, h: f32, pal: Palette, theme: Theme) {
         let orientation = Orientation::from_size(w, h);
         let insets = insets_for(self.opts.android, orientation);
-        let dots_h = 24.0;
+        let dots_h = if h > w { 42.0 } else { 32.0 };
         let gap = theme.gap as f32;
         let page_count = self.config.pages.len();
         self.pager.set_count(page_count);
@@ -491,6 +561,9 @@ impl App {
             dots_h,
         )
         .dots;
+        if modal || is_mouse_button_down(MouseButton::Left) || is_mouse_button_pressed(MouseButton::Left) {
+            self.last_activity = get_time();
+        }
         if modal {
         } else if is_mouse_button_pressed(MouseButton::Left) {
             self.gesture.on_down(mx, my, now_ms);
@@ -499,7 +572,11 @@ impl App {
             if let Some((x, y)) = self.gesture.poll_long_press(now_ms, &self.gcfg) {
                 if self.overview || strip.contains(x, y) {
                     // long press on the pager (or anywhere in the overview) toggles "All pages"
-                    self.overview = !self.overview && self.pager.count() > 1;
+                    if self.is_subpage() {
+                        self.back_from_subpage();
+                    } else {
+                        self.overview = !self.overview && self.config.main_page_count() > 1;
+                    }
                 } else {
                     self.press_widget(Press::Long, x, y, &geom);
                 }
@@ -521,7 +598,10 @@ impl App {
             } else {
                 match ev {
                     Some(GestureEvent::Swipe(s)) => {
-                        self.pager.apply_swipe(s);
+                        self.step_page(match s {
+                            crate::core::paging::Swipe::Left => 1,
+                            crate::core::paging::Swipe::Right => -1,
+                        });
                     }
                     Some(GestureEvent::Tap { x, y }) => self.on_tap(x, y, strip, &geom),
                     Some(GestureEvent::VSwipe { x, y, up }) => {
@@ -532,22 +612,36 @@ impl App {
                 }
             }
         }
-        if is_key_pressed(KeyCode::Escape) {
-            self.overview = false;
+        if !modal && is_key_pressed(KeyCode::Escape) {
+            if self.is_subpage() {
+                self.back_from_subpage();
+            } else {
+                self.overview = false;
+            }
         }
-        if modal || self.overview {
-        } else if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::PageDown) {
-            self.pager.step(1);
+        if !modal && !self.overview {
+            if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::PageDown) {
+                self.step_page(1);
+            } else if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::PageUp) {
+                self.step_page(-1);
+            } else if is_key_pressed(KeyCode::Tab) && !self.is_subpage() {
+                self.overview = true;
+                self.last_activity = get_time();
+            }
         }
-        if !modal
-            && !self.overview
-            && (is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::PageUp))
+        let idle_limit = self.config.pages.get(self.pager.current())
+            .and_then(|p| p.idle_sec)
+            .unwrap_or(self.config.display.idle_return_sec);
+        let home = self.config.home_index();
+        if !modal && idle_limit > 0 && get_time() - self.last_activity >= f64::from(idle_limit)
+            && (self.pager.current() != home || self.overview)
         {
-            self.pager.step(-1);
+            self.goto_page(home);
+            self.overview = false;
         }
 
         // --- animate page position toward target (with live drag)
-        let drag = if self.overview {
+        let drag = if self.overview || self.is_subpage() {
             0.0
         } else {
             self.gesture.drag_offset(&self.gcfg)
@@ -566,7 +660,7 @@ impl App {
         let mut frame_toasts = Vec::new();
         for (i, page) in self.config.pages.iter().enumerate() {
             let off = (i as f32 - self.page_pos) * w;
-            if off.abs() >= w {
+            if self.overview || off.abs() >= w {
                 continue;
             }
             let layout = layout_page(page, self.config.grid, gap, (w, h), insets, dots_h);
@@ -619,7 +713,6 @@ impl App {
             self.draw_overview(w, h, insets, gap, dots_h, pal);
         } else {
             self.footer(strip, pal);
-            self.draw_page_name(w, insets, pal);
         }
         self.draw_banner(w, pal);
         self.draw_toasts(w, h, pal);
@@ -698,7 +791,7 @@ impl App {
     fn dispatch(&mut self, out: TapOutcome) {
         let now = get_time();
         if let Some(id) = &out.goto_page {
-            self.pager.goto_id(&self.config.pages, id);
+            self.goto_page_id(id);
         }
         for t in out.toasts {
             self.toasts.push(t, now);
@@ -747,45 +840,9 @@ impl App {
         }
     }
 
-    /// Page-name pill at the top centre for a moment after the page changed.
-    fn draw_page_name(&mut self, w: f32, insets: Insets, pal: Palette) {
-        let cur = self.pager.current();
-        let now = get_time();
-        if self.last_page != cur {
-            if self.last_page != usize::MAX {
-                self.name_until = now + 1.6;
-            }
-            self.last_page = cur;
-        }
-        let left = self.name_until - now;
-        if left <= 0.0 || self.config.pages.len() < 2 {
-            return;
-        }
-        let Some(page) = self.config.pages.get(cur) else {
-            return;
-        };
-        let name = if page.title.is_empty() {
-            &page.id
-        } else {
-            &page.title
-        };
-        let a = style::fade(1.6 - left, 1.6);
-        style::pill(
-            &self.fonts,
-            &pal,
-            name,
-            w / 2.0,
-            insets.top + 20.0,
-            w * 0.7,
-            14.0,
-            pal.fg,
-            a,
-        );
-    }
-
     /// Grid cells of the overview: `(cell rect, scale)` per page, thumbnails keep the screen aspect.
     fn overview_cells(&self, w: f32, h: f32, insets: Insets) -> (Vec<Rect>, f32) {
-        let n = self.pager.count().max(1);
+        let n = self.config.main_page_count().max(1);
         let area = Rect::new(
             insets.left + 8.0,
             insets.top + 40.0,
@@ -835,8 +892,10 @@ impl App {
     ) {
         let (cells, _) = self.overview_cells(size.0, size.1, insets);
         if let Some(i) = cells.iter().position(|c| c.contains(x, y)) {
-            self.pager.goto(i);
+            self.goto_page(i);
             self.page_pos = i as f32;
+            self.overview = false;
+        } else if y <= insets.top + 40.0 {
             self.overview = false;
         }
     }
@@ -860,19 +919,26 @@ impl App {
             tx,
             hy,
             12.0,
-            (w - tx - insets.right - 8.0).max(20.0),
+            (w - tx - insets.right - 44.0).max(20.0),
             0.0,
             Weight::Regular,
             color(pal.muted()),
         );
+        icons::draw(
+            "cross",
+            w - insets.right - 20.0,
+            hy - 6.0,
+            21.0,
+            color(pal.fg),
+        );
         let (cells, sc) = self.overview_cells(w, h, insets);
-        let (r_card, _) = (4.0, 0);
+        let r_card = 4.0;
         for (i, (c, page)) in cells.iter().zip(&self.config.pages).enumerate() {
             let thumb = Rect::new(c.x, c.y, c.w, c.h - 14.0);
             let active = i == self.pager.current();
             style::card(thumb, 5.0, &pal);
             let layout = layout_page(page, self.config.grid, gap, (w, h), insets, dots_h);
-            let tint = shapes::with_alpha(pal.fg, 0.07);
+            let tint = shapes::with_alpha(pal.fg, 0.08);
             for pw in &layout.widgets {
                 let r = Rect::new(
                     thumb.x + pw.rect.x * sc,
@@ -881,6 +947,20 @@ impl App {
                     pw.rect.h * sc,
                 );
                 rounded_rect(r, r_card * sc.max(0.3), tint);
+                let kind = &page.widgets[pw.index].kind;
+                let icon = rustbox_protocol::widget_def(kind)
+                    .and_then(|d| icons::from_glyph(&d.icon))
+                    .unwrap_or("layout");
+                let size = (r.w.min(r.h) * 0.7).min(22.0);
+                if size >= 7.0 {
+                    icons::draw(
+                        icon,
+                        r.x + r.w / 2.0,
+                        r.y + r.h / 2.0,
+                        size,
+                        icons::tint(icon).unwrap_or(color(pal.accent)),
+                    );
+                }
             }
             if active {
                 style::border(thumb, 5.0, 2.0, color(pal.accent));
@@ -904,9 +984,18 @@ impl App {
     }
 
     fn on_tap(&mut self, x: f32, y: f32, strip: Rect, g: &FrameGeom) {
-        let dots = page_dots(self.pager.count(), self.pager.current(), strip);
+        if self.is_subpage() && strip.contains(x, y) && x >= strip.x + strip.w * 0.7 {
+            self.back_from_subpage();
+            return;
+        }
+        let count = if self.is_subpage() { 0 } else { self.config.main_page_count() };
+        let dots = page_dots(count, self.pager.current(), strip);
         if let Some(i) = dot_hit(&dots, strip, x, y) {
-            self.pager.goto(i);
+            self.goto_page(i);
+            return;
+        }
+        if strip.contains(x, y) && x >= strip.x + strip.w * 0.7 && count > 1 {
+            self.overview = true;
             return;
         }
         // tapping the status chip opens the pairing screen
@@ -937,7 +1026,8 @@ impl App {
     }
 
     fn footer(&self, strip: Rect, pal: Palette) {
-        let dots = page_dots(self.pager.count(), self.pager.current(), strip);
+        let count = if self.is_subpage() { 0 } else { self.config.main_page_count() };
+        let dots = page_dots(count, self.pager.current(), strip);
         style::pager_dots(&dots, &pal);
         let (label, col) = match (self.snap.conn, self.snap.streaming) {
             (ConnState::Usb, true) => (t("p.conn.usb"), [0x4c, 0xd9, 0x7a]),
@@ -948,36 +1038,51 @@ impl App {
             (ConnState::Offline, _) => (t("p.conn.offline"), [0xff, 0x5c, 0x5c]),
         };
         let cy = strip.y + strip.h / 2.0;
-        shapes::circle(strip.x + 12.0, cy, 4.0, color(col));
-        self.fonts.draw_fit(
-            label,
-            strip.x + 22.0,
-            cy + 4.5,
+        let side = strip.w * 0.3;
+        let mic = crate::core::voice::voice().has(rustbox_protocol::voice::flag::MIC);
+        let (status, col) = if mic {
+            (format!("MIC ON · {label}"), [0xff, 0x65, 0x71])
+        } else if strip.w > 560.0 && !self.snap.pc.is_empty() {
+            (format!("{label}   ·   {}", self.snap.pc), col)
+        } else {
+            (label.to_owned(), col)
+        };
+        shapes::circle(strip.x + 11.0, cy, 3.5, color(col));
+        self.fonts.draw_aligned(
+            &status,
+            strip.x + 21.0,
+            cy + 4.0,
+            side - 24.0,
             12.0,
-            strip.w * 0.28,
-            0.0,
+            text::Align::Left,
             Weight::Regular,
-            color(pal.muted()),
+            color(if mic { col } else { pal.muted() }),
         );
-        // on every page: the phone is listening
-        if crate::core::voice::voice().has(rustbox_protocol::voice::flag::MIC) {
-            let x = strip.x + 36.0 + self.fonts.width(label, 12.0, Weight::Regular);
-            let red = [0xff, 0x5c, 0x5c];
-            shapes::circle(x, cy, 5.0, color(red));
-            self.fonts
-                .draw("MIC ON", x + 10.0, cy + 4.5, 12.0, Weight::Bold, color(red));
-        }
-        if !self.snap.pc.is_empty() {
-            self.fonts.draw_fit(
-                &self.snap.pc,
-                strip.right() - 8.0,
-                cy + 4.5,
+        if let Some(page) = self.config.pages.get(self.pager.current()) {
+            let name = if page.title.is_empty() {
+                &page.id
+            } else {
+                &page.title
+            };
+            let menu = self.is_subpage() || count > 1;
+            let end = strip.right() - if menu { 32.0 } else { 8.0 };
+            self.fonts.draw_aligned(
+                name,
+                strip.right() - side + 4.0,
+                cy + 4.0,
+                side - (strip.right() - end) - 4.0,
                 12.0,
-                strip.w * 0.28,
-                1.0,
-                Weight::Regular,
-                color(pal.muted()),
+                text::Align::Right,
+                Weight::Bold,
+                color(pal.fg),
             );
+            if menu {
+                if self.is_subpage() {
+                    self.fonts.draw_fit("‹", strip.right() - 16.0, cy + 7.0, 24.0, 20.0, 0.5, Weight::Bold, color(pal.accent));
+                } else {
+                    icons::draw("app", strip.right() - 16.0, cy, 18.0, color(pal.accent));
+                }
+            }
         }
     }
 

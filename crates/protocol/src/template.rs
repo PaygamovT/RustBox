@@ -124,6 +124,7 @@ impl Template {
         Page {
             id: page_id.into(),
             title: self.title.clone(),
+            icon: self.icon.clone(),
             widgets: self
                 .widgets
                 .iter()
@@ -628,7 +629,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(n, 34, "the original ships 34 templates");
+        assert_eq!(n, 36, "the original ships 36 templates");
     }
 
     #[test]

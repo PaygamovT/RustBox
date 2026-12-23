@@ -7,6 +7,7 @@ use rustbox_protocol::Config;
 
 use super::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 use crate::core::layout::Rect;
+use crate::core::i18n::{lang, t};
 use crate::core::voice::{voice, Voice};
 use crate::ui::icons;
 use crate::ui::shapes::rounded_rect;
@@ -43,28 +44,31 @@ struct PhoneAudio {
 
 /// One line about the state of the call: text and whether it is a problem.
 fn status(v: &Voice) -> (String, bool) {
+    let ru = lang() == "ru";
     let remote = v.remote();
     let error = Some(v.error()).filter(|e| !e.is_empty()).or(remote.error);
     if let Some(e) = error {
         return (e, true);
     }
     if !v.wanted() {
-        return ("Tap to use this phone as the PC's speaker or microphone".into(), false);
+        return (if ru {"Выберите, как использовать телефон для звука на ПК"} else {"Tap to use this phone as the PC's speaker or microphone"}.into(), false);
     }
     if !v.is_connected() {
-        return ("Connecting to the PC...".into(), false);
+        return (if ru {"Подключение к ПК…"} else {"Connecting to the PC..."}.into(), false);
     }
     if let Some(name) = remote.recording {
-        return (format!("Recording to {name}"), false);
+        return (if ru {format!("Запись в {name}")} else {format!("Recording to {name}")}, false);
     }
-    let delay = if v.has(flag::SPEAKER) { format!("Delay about {} ms", v.delay_ms()) } else { "Connected".into() };
+    let delay = if v.has(flag::SPEAKER) {
+        if ru {format!("Задержка около {} мс", v.delay_ms())} else {format!("Delay about {} ms", v.delay_ms())}
+    } else if ru {"Подключено".into()} else {"Connected".into()};
     if v.has(flag::MIC) {
         let to = if remote.cable {
-            "apps on the PC hear you as CABLE Output"
+            if lang() == "ru" {"Микрофон на ПК — CABLE Output"} else {"apps on the PC hear you as CABLE Output"}
         } else if v.has(flag::MONITOR) {
-            "you are heard on the PC's speakers"
+            if lang() == "ru" {"Голос слышен в динамиках ПК"} else {"you are heard on the PC's speakers"}
         } else {
-            "the PC receives your voice"
+            if lang() == "ru" {"Голос передаётся на ПК"} else {"the PC receives your voice"}
         };
         return (format!("{delay} · {to}"), false);
     }
@@ -75,17 +79,22 @@ impl PhoneAudio {
     #[allow(clippy::too_many_arguments)]
     fn big(&mut self, cx: &DrawCtx, r: Rect, icon: &str, label: &str, bit: u8, on_col: Color, level: f32) {
         let on = voice().has(bit);
-        let fill = if on { icons::tile_fill(cx.track(), on_col, 0.75) } else { cx.track() };
+        let fill = icons::tile_fill(crate::ui::shapes::color(cx.pal.card()), on_col, if on { 0.58 } else { 0.075 });
         rounded_rect(r, (r.h * 0.16).min(16.0), fill);
         let white = Color::new(1.0, 1.0, 1.0, 1.0);
-        let col = if on { white } else { cx.muted() };
+        let col = if on { white } else { on_col };
+        if r.w > 110.0 && r.h > 95.0 {
+            let rail = Rect::new(r.right() - 47.0, r.y + 13.0, 34.0, 19.0);
+            rounded_rect(rail, 9.5, if on {white} else {cx.track()});
+            crate::ui::shapes::circle(rail.x + if on {24.5} else {9.5}, rail.y + 9.5, 6.7, if on {on_col} else {cx.muted()});
+        }
         let side = r.h >= 54.0;
         let size = (r.h * 0.4).clamp(16.0, 52.0);
         let mid = r.x + r.w / 2.0;
-        icons::draw(icon, mid, r.y + r.h * if side { 0.34 } else { 0.5 }, size, col);
+        icons::draw(icon, mid, r.y + r.h * if side { 0.41 } else { 0.5 }, size, col);
         if side {
             let ts = cx.fonts.fit_size(label, (r.h * 0.15).clamp(12.0, 17.0), r.w - 10.0, Weight::Bold);
-            cx.fonts.draw_aligned(label, r.x + 5.0, r.y + r.h * 0.74, r.w - 10.0, ts, Align::Center, Weight::Bold, if on { white } else { cx.fg() });
+            cx.fonts.draw_aligned(label, r.x + 5.0, r.y + r.h * 0.70, r.w - 10.0, ts, Align::Center, Weight::Bold, if on { white } else { cx.fg() });
         }
         if on {
             let bar = Rect::new(r.x + 12.0, r.bottom() - 10.0, r.w - 24.0, 4.0);
@@ -141,9 +150,9 @@ impl WidgetImpl for PhoneAudio {
             r.h -= 20.0;
         }
         let extras: Vec<(&str, &str, u8)> = [
-            ("screen", "Mute PC", flag::QUIET_PC, flag::SPEAKER),
-            ("headphones", "Hear on PC", flag::MONITOR, flag::MIC),
-            ("record", "Record", flag::RECORD, flag::MIC),
+            ("screen", if lang() == "ru" {"Заглушить ПК"} else {"Mute PC"}, flag::QUIET_PC, flag::SPEAKER),
+            ("headphones", if lang() == "ru" {"Слушать на ПК"} else {"Hear on PC"}, flag::MONITOR, flag::MIC),
+            ("record", if lang() == "ru" {"Запись"} else {"Record"}, flag::RECORD, flag::MIC),
         ]
         .into_iter()
         .filter(|e| v.has(e.3) && (both || e.3 == flag::SPEAKER))
@@ -160,12 +169,12 @@ impl WidgetImpl for PhoneAudio {
         let half = if both { (r.w - GAP) / 2.0 } else { r.w };
         let teal = icons::tint("volume").unwrap_or(cx.accent());
         let [speaker, mic] = self.levels;
-        self.big(cx, Rect::new(r.x, r.y, half, r.h), "volume", "Speaker", flag::SPEAKER, teal, speaker);
+        self.big(cx, Rect::new(r.x, r.y, half, r.h), "volume", t("p.speaker"), flag::SPEAKER, teal, speaker);
         if !both {
             return;
         }
         let icon = if v.has(flag::MIC) { "mic" } else { "mic-off" };
-        self.big(cx, Rect::new(r.x + half + GAP, r.y, half, r.h), icon, "Microphone", flag::MIC, RED, mic);
+        self.big(cx, Rect::new(r.x + half + GAP, r.y, half, r.h), icon, t("p.mic"), flag::MIC, RED, mic);
     }
 
     fn on_tap(&mut self, _cx: &mut TapCtx, _rect: Rect, pos: Vec2) -> Option<Action> {

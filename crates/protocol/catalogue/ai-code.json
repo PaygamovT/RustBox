@@ -7,9 +7,10 @@
   "desc": "AI service usage limits with burn-rate forecast.",
   "w": 12,
   "h": 6,
-  "min_w": 4,
-  "min_h": 3,
+  "min_w": 2,
+  "min_h": 2,
   "options": [
+   {"key":"gaugeStyle","label":"Quota gauges","kind":"enum","default":"paired","values":["paired","rings"]},
    {
     "key": "providers",
     "label": "Providers",
@@ -90,9 +91,10 @@
   "desc": "Live AI quotas with rotation, card count and custom intervals.",
   "w": 12,
   "h": 6,
-  "min_w": 4,
-  "min_h": 3,
+  "min_w": 2,
+  "min_h": 2,
   "options": [
+   {"key":"gaugeStyle","label":"Quota gauges","kind":"enum","default":"paired","values":["paired","rings"]},
    {
     "key": "providers",
     "label": "Providers",
@@ -169,6 +171,43 @@
   "feeds": [
    "quotas:{providers}|true"
   ],
+  "actions": []
+ },
+ {
+  "type": "codex-quota",
+  "name": "Codex limits",
+  "category": "AI & code",
+  "icon": "⌁",
+  "desc": "Codex's remaining 5-hour and weekly quotas in a compact tile.",
+  "w": 4,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {"key":"gaugeStyle","label":"Quota gauges","kind":"enum","default":"paired","values":["paired","rings"]},
+   {"key": "showReset", "label": "Show reset times", "kind": "bool", "default": true},
+   {"key": "sessionDetails", "label": "Show Codex's latest local session", "kind": "bool", "default": false},
+   {"key": "showExtra", "label": "Show additional limits", "kind": "bool", "default": false}
+  ],
+  "feeds": ["quotas:codex|true"],
+  "actions": []
+ },
+ {
+  "type": "claude-quota",
+  "name": "Claude limits",
+  "category": "AI & code",
+  "icon": "✳",
+  "desc": "Claude's remaining 5-hour and weekly quotas in a compact tile.",
+  "w": 4,
+  "h": 4,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [
+   {"key":"gaugeStyle","label":"Quota gauges","kind":"enum","default":"paired","values":["paired","rings"]},
+   {"key": "showReset", "label": "Show reset times", "kind": "bool", "default": true},
+   {"key": "showExtra", "label": "Show additional limits", "kind": "bool", "default": false}
+  ],
+  "feeds": ["quotas:claude|true"],
   "actions": []
  },
  {

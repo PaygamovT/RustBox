@@ -9,11 +9,11 @@
 </head>
 <body>
   <header id="topbar">
-    <div class="brand"><span class="logo">R</span> RustBox <small data-i18n="e.brand.sub">editor</small></div>
+    <div class="brand"><img class="logo" alt="" width="32" height="32"> RustBox <small data-i18n="e.brand.sub">editor</small></div>
     <div id="chips" class="chips" aria-label="Status"></div>
     <div class="spacer"></div>
     <span id="dirty" class="dirty" hidden>&#9679; <span data-i18n="e.unsaved">Unsaved changes</span></span>
-    <a class="btn" href="/plugins" title="Plugins and notification sources">Plugins</a>
+    <a class="btn" href="/plugins" data-i18n="e.plugins">Plugins</a>
     <button id="btn-settings" class="btn" data-i18n="e.settings">Settings</button>
     <button id="btn-revert" class="btn" disabled data-i18n="e.revert">Revert</button>
     <button id="btn-save" class="btn primary" disabled data-i18n="e.save">Save</button>
@@ -33,15 +33,28 @@
       </section>
     </aside>
     <section id="center">
-      <section class="panel">
-        <h2><span data-i18n="e.layout">Layout</span> <span id="page-title" class="muted"></span></h2>
-        <div id="canvas-wrap"><div id="canvas" class="canvas" tabindex="0" aria-label="Layout grid"></div></div>
-        <p class="hint" data-i18n="e.layout.hint">Drag to move, drag the corner to resize, arrow keys nudge (Shift resizes), Delete removes.</p>
-      </section>
-      <section class="panel">
-        <h2><span data-i18n="e.preview">Live preview</span> <span id="live-state" class="muted"></span></h2>
-        <div id="preview-wrap"><div id="preview" class="pv-grid"></div></div>
-      </section>
+      <div class="tools">
+        <h1 id="page-title"></h1><span id="grid-size" class="muted"></span>
+        <div class="spacer"></div>
+        <button class="btn history" id="undo" data-i18n-title="e.undo" data-i18n-aria="e.undo" disabled>
+          <svg viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M4 11h10q7 0 7 8"/></svg>
+        </button>
+        <button class="btn history" id="redo" data-i18n-title="e.redo" data-i18n-aria="e.redo" disabled>
+          <svg viewBox="0 0 24 24"><path d="m15 5 6 6-6 6M20 11H10q-7 0-7 8"/></svg>
+        </button>
+        <button id="btn-grid" class="btn" aria-pressed="false" data-i18n="e.layout"></button>
+        <button id="btn-preview" class="btn" aria-pressed="false" data-i18n-title="e.preview" data-i18n-aria="e.preview">
+          <svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span data-i18n="e.preview"></span>
+        </button>
+      </div>
+      <div id="workspace">
+        <div id="canvas-wrap">
+          <div id="preview" class="pv-grid"></div>
+          <div id="canvas" class="canvas" tabindex="0" data-i18n-aria="e.layout"></div>
+        </div>
+      </div>
+      <div class="stage-foot"><p class="hint" data-i18n="e.layout.hint"></p><span id="live-state" class="muted"></span></div>
     </section>
     <aside id="right">
       <section class="panel" id="widget-panel"></section>

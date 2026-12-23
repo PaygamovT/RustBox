@@ -13,7 +13,7 @@ include!(concat!(env!("OUT_DIR"), "/locale_files.rs"));
 
 /// Language used when nothing else matches.
 pub const DEFAULT_LANG: &str = "en";
-/// `theme.lang` value that means "pick for me" (editor: the browser language, phone: English).
+/// `theme.lang` value that means "pick for me" (editor: the browser language, phone: device locale, default English).
 pub const AUTO_LANG: &str = "auto";
 
 type Table = HashMap<String, String>;

@@ -62,6 +62,17 @@ pub fn with_title(cx: &DrawCtx, r: Rect, w: &WidgetView) -> Rect {
     Rect::new(r.x, r.y + 22.0, r.w, (r.h - 22.0).max(0.0))
 }
 
+/// Small controls need a purpose even when the device has an unhelpful driver name.
+pub fn control_title(cx: &DrawCtx, r: Rect, w: &WidgetView, icon: &str, key: &str) -> Rect {
+    if r.h < 78.0 || r.w < 80.0 || w.opt_str("title").is_some_and(|s| !s.is_empty()) {
+        return with_title(cx, r, w);
+    }
+    let tint = crate::ui::icons::tint(icon).unwrap_or(cx.accent());
+    crate::ui::icons::draw(icon, r.x + 7.0, r.y + 7.0, 16.0, tint);
+    cx.fonts.draw_fit(crate::core::i18n::t(key), r.x + 19.0, r.y + 11.0, 11.0, r.w - 19.0, 0.0, Weight::Bold, tint);
+    Rect::new(r.x, r.y + 20.0, r.w, r.h - 20.0)
+}
+
 /// Pointer is pressed inside `r` and the widget `outer` is fully on screen (not mid page swipe).
 pub fn pressed_in(r: Rect, outer: Rect) -> bool {
     let (mx, my) = mouse_position();
@@ -220,7 +231,9 @@ impl Bank {
                         track_value(mx, c.track.x, c.track.w, false)
                     };
                     let up = !pointer_down();
-                    if up || w.time - d.sent > 0.12 {
+                    // Windows brightness uses hardware/WMI calls, which may take
+                    // seconds. Send the final value on release to avoid a backlog.
+                    if up || (it.action != "brightness.set" && w.time - d.sent > 0.12) {
                         d.sent = w.time;
                         let mut args = it.args.clone();
                         args[it.level_key] = json!(it.scale.send(d.value));
@@ -252,7 +265,7 @@ impl Bank {
     fn draw_one(&mut self, cx: &DrawCtx, w: &WidgetView, it: &Fader, c: &super::model::Cell, shown: f32, vertical: bool, meter_vertical: bool, dt: f32) {
         let fill = if it.muted { cx.muted() } else { cx.accent() };
         if it.mute.is_some() {
-            let m = round_button(c.mute.x + c.mute.w / 2.0, c.mute.y + c.mute.h / 2.0, c.mute.w / 2.0, cx.track());
+            let m = round_button(c.mute.x + c.mute.w / 2.0, c.mute.y + c.mute.h / 2.0, c.mute.w / 2.0, if it.muted { crate::ui::icons::tile_fill(cx.track(), color([255,100,110]), 0.35) } else { cx.track() });
             let (mx, my) = (m.x + m.w / 2.0, m.y + m.h / 2.0);
             if it.icon_mic {
                 mic_icon(mx, my, m.w * 0.62, it.muted, cx.fg());
@@ -290,9 +303,19 @@ impl Bank {
             text_center(cx, &it.label, c.label.x + c.label.w / 2.0, c.label.y + c.label.h / 2.0, 12.0, c.label.w, Weight::Bold, col);
             text_center(cx, &it.scale.text(shown), c.value.x + c.value.w / 2.0, c.value.y + c.value.h / 2.0, 12.0, c.value.w, Weight::Regular, cx.muted());
         } else {
-            text_left(cx, &it.label, c.label.x, c.label.y + c.label.h / 2.0, 14.0, c.label.w, Weight::Bold, col);
-            let txt = if it.muted { "mute".to_string() } else { it.scale.text(shown) };
-            text_right(cx, &txt, c.value.x, c.value.y + c.value.h / 2.0, 13.0, c.value.w, Weight::Regular, cx.muted());
+            let compact = c.label.h < 16.0;
+            let stacked = c.value.y > c.label.y;
+            let name = if it.action == "brightness.set" && it.label.starts_with("Generic") {
+                if crate::core::i18n::lang() == "ru" { "Внешний" } else { "External" }
+            } else { &it.label };
+            let size = cx.fonts.fit_size(name, if compact { 12.0 } else { 14.0 }, c.label.w, Weight::Bold).max(10.0);
+            text_left(cx, name, c.label.x, c.label.y + c.label.h / 2.0, size, c.label.w, Weight::Bold, col);
+            let txt = it.scale.text(shown);
+            if stacked {
+                text_left(cx, &txt, c.value.x, c.value.y + c.value.h / 2.0, 11.0, c.value.w, Weight::Regular, cx.muted());
+            } else {
+                text_right(cx, &txt, c.value.x, c.value.y + c.value.h / 2.0, if compact { 12.0 } else { 13.0 }, c.value.w, Weight::Regular, cx.muted());
+            }
         }
         let _ = w;
     }

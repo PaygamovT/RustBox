@@ -148,6 +148,7 @@ pub fn active_feed_ids(config: &Config) -> BTreeSet<String> {
     config
         .pages
         .iter()
+        .filter(|p| p.enabled)
         .flat_map(|p| &p.widgets)
         .flat_map(resolve_feed_ids)
         .collect()
@@ -287,6 +288,13 @@ mod tests {
         c.pages.push(p2);
         let set = active_feed_ids(&c);
         assert!(set.contains("demo"));
+        for p in &mut c.pages[1..] {
+            p.enabled = false;
+        }
+        assert!(!active_feed_ids(&c).contains("demo"));
+        c.pages[1].enabled = true;
+        c.pages[1].sub_page = true;
+        assert!(active_feed_ids(&c).contains("demo"));
     }
 
     #[test]

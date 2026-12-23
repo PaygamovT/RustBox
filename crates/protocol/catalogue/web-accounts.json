@@ -1,5 +1,20 @@
 [
  {
+  "type": "truenas", "name": "NAS", "category": "Web & data", "icon": "🗄️",
+  "desc": "Read-only health, pools, alerts and disks of a TrueNAS or Unraid server; Docker status on Unraid.",
+  "w": 4, "h": 3, "min_w": 2, "min_h": 2,
+  "options": [
+   {"key":"show","label":"Show","kind":"enum","default":"overview","values":["overview","pools","alerts","disks","docker"]},
+   {"key":"server","label":"Server name","kind":"string","default":""},
+   {"key":"type","label":"NAS type","kind":"enum","default":"truenas","values":["truenas","unraid"]},
+   {"key":"url","label":"HTTPS address","kind":"string","default":""},
+   {"key":"user","label":"Read-only user (TrueNAS)","kind":"string","default":"nas"},
+   {"key":"apiKey","label":"Read-only API key","kind":"secret","default":""},
+   {"key":"certificate","label":"TLS certificate SHA-256 fingerprint","kind":"string","default":"system","help":"Use system for a trusted certificate or enter the verified 64-digit SHA-256 fingerprint of the NAS certificate."}
+  ],
+  "feeds":["truenas:{type}|{url}|{user}|{apiKey}|{certificate}|{show}"], "actions":[]
+ },
+ {
   "type": "mail",
   "name": "Mail",
   "category": "Web & data",

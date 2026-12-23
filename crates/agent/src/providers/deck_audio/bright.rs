@@ -12,6 +12,15 @@ pub struct Monitor {
     pub level: u8,
 }
 
+impl Monitor {
+    pub fn matches(&self, selector: &str) -> bool {
+        let selector = selector.trim().to_lowercase();
+        selector.is_empty()
+            || self.id.eq_ignore_ascii_case(&selector)
+            || self.name.to_lowercase().contains(&selector)
+    }
+}
+
 pub fn list() -> Result<Vec<Monitor>> {
     imp::list()
 }
@@ -90,7 +99,8 @@ mod imp {
 
     fn ps(script: &str) -> Result<String> {
         let mut child = Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                &format!("$ErrorActionPreference = 'Stop'; {script}")])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .stdin(Stdio::null())
@@ -101,13 +111,17 @@ mod imp {
             if child.try_wait()?.is_some() {
                 break;
             }
-            if start.elapsed() > Duration::from_secs(7) {
+            if start.elapsed() > Duration::from_secs(20) {
                 let _ = child.kill();
+                let _ = child.wait();
                 bail!("PowerShell did not answer");
             }
             std::thread::sleep(Duration::from_millis(40));
         }
         let out = child.wait_with_output()?;
+        if !out.status.success() {
+            bail!("Windows could not query or change the panel brightness");
+        }
         Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
     }
 
@@ -128,12 +142,19 @@ mod imp {
                 });
             }
         });
-        if out.is_empty() {
-            // laptop panel through WMI
-            let v = ps("(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness -ErrorAction SilentlyContinue | Select-Object -First 1).CurrentBrightness")?;
-            if let Ok(n) = v.parse::<u32>() {
-                out.push(Monitor { id: "panel".into(), name: "Built-in display".into(), level: n.min(100) as u8 });
+        // Internal panels use WMI even when external DDC/CI monitors are connected.
+        // Put the internal one first so it is available in narrow widgets too.
+        let panel = ps("(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness -ErrorAction SilentlyContinue | Where-Object Active | Select-Object -First 1).CurrentBrightness");
+        match panel {
+            Ok(v) => {
+                if let Ok(n) = v.parse::<u8>() {
+                    if n <= 100 {
+                        out.insert(0, Monitor { id: "panel".into(), name: "Built-in display".into(), level: n });
+                    }
+                }
             }
+            Err(_) if !out.is_empty() => {} // Desktop PCs may not expose the WMI class.
+            Err(e) => return Err(e),
         }
         Ok(out)
     }
@@ -142,7 +163,10 @@ mod imp {
         if id == "panel" {
             // `level` is a validated integer: nothing user text reaches the script
             ps(&format!(
-                "(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightnessMethods | Select-Object -First 1) | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=1;Brightness={level}}} | Out-Null"
+                "$panel = Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightnessMethods | Where-Object Active | Select-Object -First 1; \
+                 if ($null -eq $panel) {{ throw 'No active internal display' }}; \
+                 $result = $panel | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=[uint32]1;Brightness=[byte]{level}}}; \
+                 if ($null -ne $result.ReturnValue -and $result.ReturnValue -ne 0) {{ throw 'Brightness change failed' }}"
             ))?;
             return Ok(());
         }
@@ -199,5 +223,25 @@ mod tests {
         assert_eq!(from_pct(50, 100, 200), 150);
         assert_eq!(from_pct(200, 0, 100), 100, "over 100 % is clamped");
         assert_eq!(from_pct(0, 16, 80), 16);
+    }
+
+    #[test]
+    fn monitor_filter_accepts_id_and_name() {
+        let panel = Monitor { id: "panel".into(), name: "Built-in display".into(), level: 19 };
+        assert!(panel.matches(" PANEL "));
+        assert!(panel.matches("built-in"));
+        assert!(panel.matches(""));
+        assert!(!panel.matches("ddc:1"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires a Windows laptop with a WMI-controllable built-in screen"]
+    fn live_internal_display() {
+        let monitors = list().expect("enumerate displays");
+        println!("{monitors:?}");
+        let panel = monitors.iter().find(|m| m.id == "panel").expect("internal panel");
+        // Exercise the real setter without changing the user's brightness.
+        set(&panel.id, panel.level).expect("set current panel brightness");
     }
 }

@@ -34,17 +34,27 @@ export function wordTime(hour, minute) {
   return { lead, main };
 }
 
-registerPreview('clock', (w) => {
+registerPreview('clock', (w, c) => {
   const o = w.options || {}, now = new Date(), h24 = o.hour24 !== false;
   const colon = o.blinkColon !== false && now.getSeconds() % 2 ? '<span style="opacity:.25">:</span>' : ':';
   const h = h24 ? pad(now.getHours()) : (now.getHours() + 11) % 12 + 1;
   const sec = o.show_seconds ? `:${pad(now.getSeconds())}` : '';
   const ap = h24 ? '' : `<span class="pv-unit">${now.getHours() < 12 ? 'AM' : 'PM'}</span>`;
-  const date = o.show_date !== false && o.date !== false ? `<div class="pv-sub">${esc(longDate(now))}</div>` : '';
-  const status = o.status !== false ? '<div class="pv-sub" style="opacity:.5">CPU \u00b7 RAM \u00b7 uptime</div>' : '';
-  const wx = o.weather !== false ? '<div class="pv-sub" style="opacity:.5">weather appears when a location is set</div>' : '';
+  const local = now.toLocaleDateString(document.documentElement.lang, { weekday: 'long', day: 'numeric', month: 'long' });
+  const date = o.show_date !== false && o.date !== false ? `<div class="pv-sub">${esc(local)}</div>` : '';
+  const st = c.state, parts = [];
+  if (st) {
+    parts.push(`CPU ${Math.round(st.cpu.total)}%`);
+    if (st.ram.total) parts.push(`RAM ${Math.round(st.ram.used / st.ram.total * 100)}%`);
+  }
+  const quotas = c.feedIds.find(id => id.startsWith('quotas:'));
+  for (const p of c.feed(quotas)?.data?.providers || []) {
+    const l = p.limits?.find(l => l.window_s === 18000) || p.limits?.[0];
+    if (Number.isFinite(l?.percent)) parts.push(`${p.name} ${Math.round(Math.max(0, 100 - l.percent))}%`);
+  }
+  const status = o.status !== false ? `<div class="pv-sub">${esc(parts.join(' · '))}</div>` : '';
   const align = o.align === 'start' ? 'text-align:left;margin:auto auto auto 0' : '';
-  return `<div class="pv-center" style="${align}">${status}<div class="pv-big">${h}${colon}${pad(now.getMinutes())}${sec}${ap}</div>${date}${wx}</div>`;
+  return `<div class="pv-center" style="${align}">${status}<div class="pv-big">${h}${colon}${pad(now.getMinutes())}${sec}${ap}</div>${date}</div>`;
 });
 
 registerPreview('analog', (w) => {

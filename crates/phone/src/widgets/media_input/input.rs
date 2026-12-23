@@ -19,6 +19,52 @@ pub fn register(reg: &mut WidgetRegistry) {
     reg.register("clipboard", || Box::new(Clipboard));
     reg.register("command", || Box::new(Command));
     reg.register("app-console", || Box::new(Console));
+    reg.register("numpad", || Box::new(Numpad));
+}
+
+struct Numpad;
+
+const KEYPAD: [(&str, &str, u8, u8, u8, u8); 17] = [
+    ("numlock", "Num", 0, 0, 1, 1), ("divide", "/", 1, 0, 1, 1),
+    ("multiply", "×", 2, 0, 1, 1), ("subtract", "−", 3, 0, 1, 1),
+    ("7", "7", 0, 1, 1, 1), ("8", "8", 1, 1, 1, 1),
+    ("9", "9", 2, 1, 1, 1), ("add", "+", 3, 1, 1, 2),
+    ("4", "4", 0, 2, 1, 1), ("5", "5", 1, 2, 1, 1), ("6", "6", 2, 2, 1, 1),
+    ("1", "1", 0, 3, 1, 1), ("2", "2", 1, 3, 1, 1), ("3", "3", 2, 3, 1, 1),
+    ("enter", "↵", 3, 3, 1, 2), ("0", "0", 0, 4, 2, 1), ("decimal", ".", 2, 4, 1, 1),
+];
+
+fn keypad_rects(rect: Rect, control: bool) -> impl Iterator<Item = (&'static str, &'static str, Rect)> {
+    let mut r = inner(rect);
+    if !control { r.h *= 0.8; }
+    let gap = (r.w.min(r.h) * 0.025).clamp(2.0, 6.0);
+    let cw = (r.w + gap) / 4.0;
+    let ch = (r.h + gap) / 5.0;
+    KEYPAD.into_iter().map(move |(id, label, x, y, w, h)| {
+        (id, label, Rect::new(r.x + cw * f32::from(x), r.y + ch * f32::from(y), cw * f32::from(w) - gap, ch * f32::from(h) - gap))
+    })
+}
+
+impl WidgetImpl for Numpad {
+    fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
+        let control = w.opt_bool("control", false);
+        for (id, label, r) in keypad_rects(rect, control) {
+            let tint = if id.len() == 1 { cx.track() } else { crate::ui::shapes::with_alpha(w.pal.accent, 0.18) };
+            rounded_rect(r, (r.h * 0.22).min(10.0), tint);
+            let size = (r.h.min(r.w) * 0.46).clamp(9.0, 26.0);
+            text_center(cx, label, r.x + r.w / 2.0, r.y + r.h / 2.0, size, r.w - 4.0, Weight::Bold, if control { cx.fg() } else { cx.muted() });
+        }
+        if !control {
+            let r = inner(rect);
+            text_center(cx, "Keypad control is off", r.x + r.w / 2.0, r.y + r.h * 0.92, 12.0, r.w, Weight::Regular, cx.muted());
+        }
+    }
+
+    fn on_tap(&mut self, cx: &mut TapCtx, rect: Rect, pos: Vec2) -> Option<Action> {
+        if !cx.view.opt_bool("control", false) { return None; }
+        let (key, _, _) = keypad_rects(rect, true).find(|(_, _, r)| r.contains(pos.x, pos.y))?;
+        Some(Action::with_args("numpad.key", json!({"key": key})))
+    }
 }
 
 fn inner(rect: Rect) -> Rect {

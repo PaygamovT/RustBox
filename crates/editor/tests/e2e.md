@@ -1,13 +1,15 @@
 # Editor manual end-to-end steps
 
-No Playwright npm package is installed on the dev machine, so there is no automated browser script;
-these steps were run by hand in a Chromium-based browser against the mock agent.
+Run the model tests with `node --test crates/editor/tests/model.test.mjs` on Node 22 or later.
+Use a Chromium-based browser against the mock agent for the following checks.
 
 Start: `cargo run -p rustbox-editor --bin editor_dev` then open <http://127.0.0.1:8765/>.
 (The same page is served by the real agent on its local listener.)
 
-1. Load: header shows "Agent live", PC name, ports, Wi-Fi off, `rev 1`; no console errors.
-   The Live preview shows the Home page with moving numbers and a chart.
+1. Check the connection indicator and PC name. Hover the name to see the ports.
+   The Home page has one editable live preview. Toggle Preview to hide editing controls and use Escape to return.
+   Check that selecting a widget in the sidebar selects the corresponding tile.
+   Move a tile on a blank page. Undo once to restore its starting position and redo once to reapply the drag.
 2. Add widget when full: click a palette item on the full Home page -> toast "No free space".
 3. Select + delete: click the Ping tile, press Delete -> it disappears from grid and preview, "Unsaved changes" appears.
 4. Move: drag a Stat tile sideways; it snaps to cells, never overlaps (it stays on the last valid cell and

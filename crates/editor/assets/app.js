@@ -4,7 +4,7 @@ import {
   defaultOptions, pageFromTemplate, minSize, groupDefs, optionVisible, checkOption, resolveFeedIds,
 } from '/editor/model.js';
 import { renderPage, optionControlFor } from '/editor/render.js';
-import { t, loadLang, applyStatic } from '/editor/i18n.js';
+import { t, loadLang, currentLang } from '/editor/i18n.js';
 import { initSettings, refreshSettings, closePair } from '/editor/settings.js';
 
 const $ = (sel) => document.querySelector(sel);
@@ -75,7 +75,11 @@ async function api(method, path, body) {
 
 function toast(msg, kind = '') {
   const t = h('div', { class: `toast ${kind}`, text: msg });
-  $('#toasts').append(t);
+  const dialog = $('dialog[open]');
+  if (dialog) {
+    t.classList.add('floating');
+    dialog.append(t);
+  } else $('#toasts').append(t);
   setTimeout(() => t.remove(), kind === 'bad' ? 6000 : 3000);
 }
 
@@ -89,8 +93,7 @@ function renderHeader() {
   chip(S.online && live.connected && !stalled ? 'ok' : S.online ? 'warn' : 'bad',
     h('b', { id: 'conn-state', text: !S.online ? t('e.chip.offline') : stalled ? t('e.chip.stalled') : live.connected ? t('e.chip.live') : t('e.chip.reconnecting') }));
   if (S.info) {
-    chip(null, h('b', { text: S.info.pc }), ` ${S.info.os} v${S.info.version}`);
-    chip(null, `${t('e.chip.usb')} `, h('b', { text: `:${S.info.usb_port}` }), ` ${t('e.chip.lan')} `, h('b', { text: `:${S.info.lan_port}` }));
+    chip(null, h('b', { text: S.info.pc, title: `${S.info.os} v${S.info.version} · USB :${S.info.usb_port} · Wi-Fi :${S.info.lan_port}` }));
     const up = S.info.update;
     if (up && up.available) chip('warn', 'Update ', h('b', { text: up.latest }), ' available', up.url ? h('a', { href: up.url, target: '_blank', rel: 'noopener noreferrer', text: ' details' }) : '');
     else if (up && up.error) chip(null, 'Update check failed');
@@ -99,6 +102,8 @@ function renderHeader() {
   chip(lan ? 'ok' : null, `${t('e.chip.lan')} `, h('b', { text: lan ? t('e.chip.on') : t('e.chip.off') }));
   if (S.server) chip(null, `${t('e.chip.rev')} `, h('b', { text: S.server.config_rev }));
   const dirty = isDirty();
+  $('#undo').disabled = !undoStack.length || S.saving;
+  $('#redo').disabled = !redoStack.length || S.saving;
   $('#dirty').hidden = !dirty;
   $('#btn-save').disabled = !dirty || S.saving;
   $('#btn-revert').disabled = !dirty || S.saving;
@@ -128,9 +133,25 @@ function renderPages() {
   ul.replaceChildren();
   const pages = S.draft.pages;
   pages.forEach((p, i) => {
-    const li = h('li', { class: p.id === S.pageId ? 'active' : '', dataset: { id: p.id } });
+    const li = h('li', {
+      class: [p.id === S.pageId ? 'active' : '', p.enabled === false ? 'page-hidden' : '', p.sub_page ? 'sub-page' : ''].join(' '),
+      dataset: { id: p.id },
+      ondragover: e => {
+        if (e.dataTransfer.types.includes('application/x-rustbox-page')) e.preventDefault();
+      },
+      ondrop: e => {
+        const id = e.dataTransfer.getData('application/x-rustbox-page');
+        const from = pages.findIndex(pg => pg.id === id);
+        if (from < 0 || from === i) return;
+        e.preventDefault();
+        pages.splice(i, 0, ...pages.splice(from, 1));
+        changed(); renderPages();
+      }
+    });
     const title = h('button', {
-      class: 'title', text: p.title || p.id, title: `${p.id} - ${t('e.page.rename_hint')}`,
+      class: 'title', text: [p.icon, p.title || p.id].filter(Boolean).join(' '),
+      title: `${p.id} - ${t('e.page.rename_hint')}`, draggable: true,
+      ondragstart: e => { e.dataTransfer.setData('application/x-rustbox-page', p.id); e.dataTransfer.effectAllowed = 'move'; },
       onclick: () => selectPage(p.id), ondblclick: () => rename(),
     });
     function rename() {
@@ -163,13 +184,19 @@ function renderPages() {
       if (S.pageId === p.id) { S.pageId = pages[Math.min(i, pages.length - 1)].id; S.selId = null; }
       changed(); renderAll();
     }, 'danger');
-    li.append(title, h('span', { class: 'acts' },
+    const root = pages.find(pg => pg.enabled !== false && !pg.sub_page && pg.id === S.draft.display?.home_page)
+      || pages.find(pg => pg.enabled !== false && !pg.sub_page);
+    li.append(...[h('span', { class: 'page-num', text: String(i + 1).padStart(2, '0') }), title,
+      root === p ? h('span', { class: 'page-marker', text: '⌂', title: currentLang() === 'ru' ? 'Домашняя страница' : 'Home page' }) : null,
+      p.enabled === false ? h('span', { class: 'page-marker', text: '◌', title: currentLang() === 'ru' ? 'Скрыта' : 'Hidden' }) : null,
+      p.sub_page ? h('span', { class: 'page-marker', text: '↳', title: currentLang() === 'ru' ? 'Подстраница' : 'Subpage' }) : null,
+      h('span', { class: 'acts' },
       btn('▲', 'Move up', () => move(i, -1)), btn('▼', 'Move down', () => move(i, 1)),
       btn('⧉', 'Duplicate page', () => {
         const c = clone(p); c.title = `${p.title} ${t('e.page.copy_suffix')}`; c.id = uniquePageId(S.draft, c.title);
         pages.splice(i + 1, 0, c); S.pageId = c.id; S.selId = null; changed(); renderAll();
       }),
-      btn('✎', 'Rename page', rename), del));
+      btn('✎', 'Rename page', rename), del)].filter(Boolean));
     ul.append(li);
   });
   function move(i, d) {
@@ -189,6 +216,7 @@ function selectPage(id) {
   S.pageId = id;
   S.selId = null;
   renderAll();
+  $('#pages .active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 /** Switch the editor (and, after Save, the panel) language to the draft's `theme.lang`. */
@@ -224,8 +252,9 @@ function openTemplateDialog() {
     h('button', {
       class: 'tpl', type: 'button', dataset: { tpl: 'blank' },
       onclick: () => add({ id: uniquePageId(S.draft, 'page'), title: t('e.page.new'), widgets: [], accent: '', tint: '' }),
-    }, h('div', { class: 'ic', text: '➕' }), h('b', { text: t('e.tpl.blank') }), h('small', { text: t('e.tpl.blank_desc') })),
+    }, h('div', { class: 'ic', text: '+' }), h('b', { text: t('e.tpl.blank') }), h('small', { text: t('e.tpl.blank_desc') })),
   );
+  list.prepend(list.lastElementChild);
   const search = $('#tpl-search');
   search.value = '';
   search.oninput = () => {
@@ -236,19 +265,81 @@ function openTemplateDialog() {
 }
 
 // ---------------------------------------------------------------- palette
+const categoryLabels = {
+  Computer: 'Компьютер', 'AI & code': 'ИИ и код', 'Control Deck': 'Управление',
+  Time: 'Время', Personal: 'Личное', 'Weather & sky': 'Погода и небо', 'Web & data': 'Интернет и данные', Layout: 'Разметка',
+};
+function widgetName(w) {
+  if (['quotas', 'codexbar'].includes(w.type) && w.options?.providers?.length === 1) {
+    const provider = w.options.providers[0];
+    if (provider === 'codex' || provider === 'claude') {
+      const name = provider === 'codex' ? 'Codex' : 'Claude';
+      return currentLang() === 'ru' ? `Лимиты ${name}` : `${name} limits`;
+    }
+  }
+  const key = { 'audio-inputs': 'p.audio.in', 'audio-outputs': 'p.audio.out', 'audio-mixer': 'p.mixer', brightness: 'p.light' }[w.type];
+  if (key) return t(key);
+  if (w.type === 'stat' && w.options?.metric) {
+    if (w.options.metric === 'net' && currentLang() === 'ru') return 'Сеть';
+    return String(w.options.metric).toUpperCase();
+  }
+  if (currentLang() === 'ru') {
+    const name = { clock: 'Часы', stat: 'Показатель', media: 'Медиаплеер', chart: 'График', gauge: 'Индикатор',
+      meters: 'Память и диски', net: 'Сеть', quotas: 'Лимиты ИИ', codexbar: 'CodexBar', quotaring: 'Кольцо лимита',
+      'codex-quota': 'Лимиты Codex', 'claude-quota': 'Лимиты Claude',
+      sessions: 'Сессии ИИ', note: 'Заметка', timer: 'Таймер', calendar: 'Календарь', worldclock: 'Мировое время',
+      stopwatch: 'Секундомер', checklist: 'Список дел', counter: 'Счётчик', progress: 'Ход времени', 'phone-audio': 'Звук телефона',
+    }[w.type];
+    if (name) return name;
+  }
+  return defOf(w.type)?.name ?? w.type;
+}
+const iconPaths = {
+  stat: 'M4 20V11M12 20V4M20 20v-6',
+  gauge: 'M3 18a10 10 0 1 1 18 0M12 14l5-6',
+  chart: 'M3 3v17h18M6 15l4-6 4 3 6-7',
+  net: 'M6 20V4L2 8m4-4 4 4m8-4v16l4-4m-4 4-4-4',
+  meters: 'M3 5h18v5H3zM3 14h18v5H3zM6 7h4m-4 9h7',
+  clock: 'M12 2a10 10 0 1 0 .01 0M12 6v6l4 2',
+  media: 'M4 4h16v16H4zM10 8l6 4-6 4z',
+  brightness: 'M12 7a5 5 0 1 0 .01 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2',
+  'audio-outputs': 'M3 9h4l6-5v16l-6-5H3zM17 8q4 4 0 8m3-11q6 7 0 14',
+  'audio-inputs': 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10a7 7 0 0 0 14 0m-7 7v5m-3 0h6',
+  'audio-mixer': 'M5 4v4m0 4v8m-2-10h4m5-6v10m0 4v2m-2-4h4m5-12v3m0 4v9m-2-11h4',
+  quotas: 'M4 10a8 8 0 0 1 16 0M2 14a10 9 0 0 0 20 0M12 7v2m0 6v2',
+};
+function widgetIcon(type) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', iconPaths[type] || (type.endsWith('-quota') ? iconPaths.quotas : 'M3 3h18v18H3zM3 10h18M10 10v11'));
+  svg.setAttribute('class', 'pic');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.append(path);
+  return svg;
+}
+const expanded = new Set(['Computer']);
 function renderPalette() {
   const pal = $('#palette');
-  const groups = groupDefs(S.defs, { dev: DEV, q: S.search });
+  const defs = S.defs.map((d) => ({ ...d, name: widgetName({ type: d.type }) }));
+  const groups = groupDefs(defs, { dev: DEV, q: S.search });
+  const featured = ['stat', 'gauge', 'chart', 'meters', 'clock', 'media', 'codex-quota', 'claude-quota', 'quotas', 'audio-mixer'];
+  const rank = d => featured.includes(d.type) ? featured.indexOf(d.type) : featured.length;
+  for (const [, items] of groups) items.sort((a, b) => rank(a) - rank(b));
   if (!groups.length) { pal.replaceChildren(h('p', { class: 'hint', text: S.search ? t('e.pal.none') : t('e.pal.empty') })); return; }
-  pal.replaceChildren(...groups.map(([cat, defs]) => h('details', { class: 'pgroup', open: true, dataset: { cat } },
-    h('summary', {}, cat, h('span', { class: 'count', text: String(defs.length) })),
+  pal.replaceChildren(...groups.map(([cat, defs]) => h('details', { class: 'pgroup', open: !!S.search || expanded.has(cat), dataset: { cat },
+    ontoggle: (e) => {
+      if (S.search || !e.target.isConnected) return;
+      if (e.target.open) expanded.add(cat); else expanded.delete(cat);
+    } },
+    h('summary', {}, currentLang() === 'ru' ? categoryLabels[cat] || cat : cat, h('span', { class: 'count', text: String(defs.length) })),
     h('div', { class: 'pitems' }, defs.map((d) => h('button', {
       class: 'pal', draggable: true, type: 'button', dataset: { type: d.type }, title: `${t('e.pal.add', { name: d.name })}${d.desc ? ` - ${d.desc}` : ''}`,
       onclick: () => addWidget(d),
       ondragstart: (e) => { e.dataTransfer.setData('text/x-rustbox-widget', d.type); e.dataTransfer.effectAllowed = 'copy'; },
-    }, h('span', { class: 'pic', text: d.icon || '\u25a1' }),
-    h('span', { class: 'ptxt' }, h('b', { text: d.name }), h('small', { text: d.desc || d.type }),
-      h('small', { class: 'psize', text: `${d.w}x${d.h}` })))))
+    }, widgetIcon(d.type),
+    h('span', { class: 'ptxt' }, h('b', { text: d.name })),
+    h('small', { class: 'psize', text: `${d.w} × ${d.h}` }))))
   )));
 }
 
@@ -256,15 +347,16 @@ function addWidget(def, at) {
   const p = page();
   if (!p) return;
   const grid = S.draft.grid;
+  const ms = minSize(def);
   let r;
   if (at) {
     const c = clampRect({ x: at.x, y: at.y, w: Math.max(1, def.w), h: Math.max(1, def.h) }, grid);
-    if (canPlace(p, grid, c)) r = c;
+    if (c.w >= ms.w && c.h >= ms.h && canPlace(p, grid, c)) r = c;
   }
-  const ms = minSize(def);
   r = r ?? findFreeSlot(p, grid, Math.max(1, def.w), Math.max(1, def.h), ms.w, ms.h);
   if (!r) return toast(t('e.no_space'), 'bad');
   const w = { id: nextId('w', p.widgets.map((x) => x.id)), type: def.type, ...r, options: defaultOptions(def) };
+  setPreview(false);
   p.widgets.push(w);
   S.selId = w.id;
   changed(); renderCanvas(); renderWidgetPanel();
@@ -275,6 +367,17 @@ function deleteSelected() {
   if (!p || !S.selId) return;
   p.widgets = p.widgets.filter((w) => w.id !== S.selId);
   S.selId = null;
+  changed(); renderCanvas(); renderWidgetPanel();
+}
+
+function duplicateSelected() {
+  const p = page(), w = sel();
+  if (!p || !w) return;
+  const slot = findFreeSlot(p, S.draft.grid, w.w, w.h, w.w, w.h);
+  if (!slot) return toast(t('e.no_space'), 'bad');
+  const copy = { ...clone(w), ...slot, id: nextId('w', p.widgets.map(item => item.id)) };
+  p.widgets.push(copy);
+  S.selId = copy.id;
   changed(); renderCanvas(); renderWidgetPanel();
 }
 
@@ -290,15 +393,15 @@ function renderCanvas() {
   const cv = $('#canvas');
   const grid = S.draft.grid;
   const p = page();
-  $('#page-title').textContent = p ? `- ${p.title}` : '';
+  $('#page-title').textContent = p?.title || p?.id || '';
+  $('#grid-size').textContent = `${grid.cols} × ${grid.rows}`;
   cv.style.setProperty('--cols', grid.cols);
   cv.style.setProperty('--rows', grid.rows);
   cv.style.aspectRatio = `${grid.cols} / ${grid.rows}`;
   cv.replaceChildren();
   for (const w of p?.widgets ?? []) {
-    const d = defOf(w.type);
-    const el = h('div', { class: `cw ${w.id === S.selId ? 'sel' : ''}`, dataset: { id: w.id, type: w.type } },
-      h('div', { class: 'box' }, h('b', { text: d?.name ?? w.type }), h('small', { text: `${w.w}x${w.h} @ ${w.x},${w.y}` }),
+    const el = h('button', { type: 'button', 'aria-label': widgetName(w), class: `cw ${w.id === S.selId ? 'sel' : ''}`, dataset: { id: w.id, type: w.type } },
+      h('span', { class: 'box' }, h('span', { class: 'grid-icon', 'aria-hidden': 'true', text: defOf(w.type)?.icon || '▫' }), h('b', { text: widgetName(w) }), h('small', { text: `${w.w}x${w.h} @ ${w.x},${w.y}` }),
         h('span', { class: 'handle', dataset: { handle: '1' } })));
     placeStyle(el, w, grid);
     cv.append(el);
@@ -319,8 +422,31 @@ function cellAt(cv, ev) {
   };
 }
 
+function setPreview(on) {
+  if (on) setGrid(false);
+  $('#center').classList.toggle('viewing', on);
+  $('#btn-preview').setAttribute('aria-pressed', String(on));
+  $('#canvas').hidden = on;
+}
+
+function setGrid(on) {
+  $('#center').classList.toggle('schematic', on);
+  $('#btn-grid').setAttribute('aria-pressed', String(on));
+  if (on) setPreview(false);
+}
+function inspect(id) {
+  setPreview(false);
+  S.selId = id;
+  renderCanvas();
+  renderWidgetPanel();
+  $('#canvas').focus({ preventScroll: true });
+}
 function setupCanvas() {
   const cv = $('#canvas');
+  cv.addEventListener('click', (e) => {
+    const tile = e.target.closest('.cw');
+    if (tile && e.detail === 0) inspect(tile.dataset.id);
+  });
   cv.addEventListener('pointerdown', (ev) => {
     const el = ev.target.closest('.cw');
     if (!el || ev.button !== 0) {
@@ -360,7 +486,7 @@ function setupCanvas() {
         placeStyle(el, w, grid);
         el.querySelector('small').textContent = `${w.w}x${w.h} @ ${w.x},${w.y}`;
         moved = true;
-        changed();
+        refreshDraft();
       } else {
         el.classList.add('blocked'); // rejected: stays at the last valid cell
       }
@@ -390,8 +516,9 @@ function setupCanvas() {
   });
 
   cv.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { inspect(null); return; }
     const w = sel();
-    if (!w) return;
+    if (!w || (e.target !== cv && e.target.dataset.id !== w.id)) return;
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); return; }
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (!d) return;
@@ -522,12 +649,40 @@ function secretControl(cur, set, od, redraw) {
   return wrap;
 }
 
+const optionNames = {
+  providers: 'Сервисы', layout: 'Вид', sessionDetails: 'Сведения о сессии', rotate: 'Чередовать', pageSize: 'Карточек на экране',
+  rotateInterval: 'Интервал, с', metric: 'Показатель', details: 'Подробности', netMinKBps: 'Шкала, КБ/с',
+  show_date: 'Дата', show_seconds: 'Секунды', hour24: '24 часа', status: 'Строка состояния', weather: 'Погода',
+  blinkColon: 'Мигание двоеточия', align: 'Выравнивание', location: 'Место', showVolume: 'Громкость', skipButtons: 'Перемотка',
+  artworkFit: 'Обложка', application: 'Приложение', devices: 'Устройства', device: 'Устройство', title: 'Заголовок',
+};
+Object.assign(optionNames, { showReset: 'Время сброса', showExtra: 'Другие лимиты', gaugeStyle: 'Индикаторы' });
+
+function updateMonitorChoices() {
+  const list = $('#brightness-monitors');
+  if (!list) return;
+  const ru = currentLang() === 'ru';
+  const monitors = S.live.feeds['audio-brightness']?.data?.monitors || [];
+  list.replaceChildren(h('option', { value: '', label: ru ? 'Все экраны' : 'All displays' }),
+    ...monitors.map(m => h('option', {
+      value: m.id, label: m.id === 'panel' && ru ? 'Встроенный экран' : m.name
+    })));
+}
 function optionControl(w, def, od, cur, set, redraw) {
   const k = od.key;
+  if (w.type === 'brightness' && k === 'device') {
+    const input = h('input', { type: 'text', value: cur || '',
+      placeholder: currentLang() === 'ru' ? 'Все экраны' : 'All displays',
+      'aria-label': od.label, oninput: e => set(e.target.value) });
+    input.setAttribute('list', 'brightness-monitors');
+    const datalist = h('datalist', { id: 'brightness-monitors' });
+    queueMicrotask(updateMonitorChoices);
+    return h('div', {}, input, datalist);
+  }
   switch (od.kind) {
     case 'enum':
       return h('select', { dataset: { opt: k }, onchange: (e) => set(e.target.value) },
-        od.values.map((v) => h('option', { value: v, text: v, selected: v === cur })));
+        od.values.map((v) => h('option', { value: v, text: currentLang() === 'ru' ? ({ cards: 'Карточки', list: 'Список', paired: 'Две полудуги', rings: 'Кольца PhoneBox' }[v] || v) : v === 'rings' ? 'PhoneBox rings' : v, selected: v === cur })));
     case 'bool':
       return h('input', { type: 'checkbox', checked: !!cur, dataset: { opt: k }, onchange: (e) => set(e.target.checked) });
     case 'multi': {
@@ -569,16 +724,54 @@ function optionControl(w, def, od, cur, set, redraw) {
   }
 }
 
+function splitQuotaWidget(w) {
+  const p = page();
+  const providers = w.options?.providers ?? ['claude', 'codex'];
+  if (providers.length !== 2 || !providers.includes('claude') || !providers.includes('codex')) return;
+  const size = [4, 2].find(n => (w.w >= 2 * n && w.h >= n) || (w.h >= 2 * n && w.w >= n));
+  if (!size) return toast(t('e.no_space'), 'bad');
+  const horizontal = w.w >= 2 * size;
+  const ids = p.widgets.map(item => item.id);
+  const widgets = providers.map((provider, i) => {
+    const type = provider + '-quota';
+    const options = defaultOptions(defOf(type));
+    if (provider === 'codex') options.sessionDetails = w.options.sessionDetails ?? true;
+    return {
+      id: i === 0 ? w.id : nextId('w', ids), type,
+      x: w.x + (horizontal ? size * i : 0), y: w.y + (horizontal ? 0 : size * i),
+      w: size, h: size, options,
+    };
+  });
+  const index = p.widgets.indexOf(w);
+  p.widgets.splice(index, 1, ...widgets);
+  S.selId = widgets[0].id;
+  changed(); renderAll();
+}
+
 function renderWidgetPanel() {
   const panel = $('#widget-panel');
   const w = sel();
-  panel.replaceChildren(h('h2', {}, t('e.widget'),
-    w ? h('button', { class: 'btn small danger', id: 'btn-del-widget', text: t('e.delete'), onclick: deleteSelected }) : null));
+  panel.replaceChildren(h('h2', {}, w ? t('e.inspect') : t('e.pal.title'),
+    w ? h('button', { class: 'btn icon', text: '×', title: t('e.close'), onclick: () => inspect(null) }) : null));
   S.wdata = null;
-  if (!w) { panel.append(h('p', { class: 'hint', text: t('e.widget.select') })); return; }
+  if (!w) {
+    panel.append(h('p', { class: 'hint', text: t('e.widget.select') }));
+    const items = [...(page()?.widgets || [])].sort((a, b) => a.y - b.y || a.x - b.x);
+    for (const item of items) panel.append(h('button', { class: 'layer', dataset: { type: item.type }, onclick: () => inspect(item.id) },
+      widgetIcon(item.type), h('span', { text: widgetName(item) }),
+      h('small', { text: `${item.w} × ${item.h}` })));
+    return;
+  }
+  panel.append(h('div', { class: 'widget-title' }, h('b', { text: widgetName(w), title: w.id }),
+    h('button', { class: 'btn small', id: 'btn-dup-widget', text: currentLang() === 'ru' ? 'Копия' : 'Duplicate', onclick: duplicateSelected }),
+    h('button', { class: 'btn small danger', id: 'btn-del-widget', text: t('e.delete'), onclick: deleteSelected })));
   const def = defOf(w.type);
-  panel.append(h('p', { class: 'muted', text: `${def?.name ?? w.type} (${w.id})` }));
-  if (def?.desc) panel.append(h('p', { class: 'hint', text: def.desc }));
+  const ru = currentLang() === 'ru';
+  const singleQuota = ['codex-quota', 'claude-quota'].includes(w.type);
+  const quotaWidget = singleQuota || ['quotas', 'codexbar'].includes(w.type);
+  const desc = ru && (singleQuota || ['quotas', 'codexbar'].includes(w.type)) ? 'Дуги показывают остаток на 5 часов и неделю. Белая метка показывает, сколько времени осталось до сброса.'
+    : ru && w.type === 'stat' ? 'Текущее значение и график за последнюю минуту.' : def?.desc;
+  if (desc) panel.append(h('p', { class: 'hint', text: desc }));
   const ms = minSize(def);
   const rect = h('div', { class: 'rect' });
   for (const k of ['x', 'y', 'w', 'h']) {
@@ -592,6 +785,29 @@ function renderWidgetPanel() {
     rect.append(h('div', {}, h('label', { text: k.toUpperCase() }), input));
   }
   panel.append(rect);
+  if (quotaWidget) {
+    const resize = size => {
+      const candidate = { ...w, w: size, h: size };
+      if (!canPlace(page(), S.draft.grid, candidate, w.id)) return toast(t('e.no_space'), 'bad');
+      Object.assign(w, candidate); changed(); renderAll();
+    };
+    panel.append(h('div', { class: 'row wrap' },
+      h('button', { class: 'btn small', text: '2 × 2', disabled: w.w === 2 && w.h === 2, onclick: () => resize(2) }),
+      h('button', { class: 'btn small', text: '4 × 4', disabled: w.w === 4 && w.h === 4, onclick: () => resize(4) })));
+    if (!singleQuota && w.w <= 2 && w.h <= 2 && (w.options?.providers?.length ?? 2) > 1) {
+      panel.append(h('p', { class: 'hint', text: ru
+        ? 'В размере 2×2 показывается один сервис за раз. Включите чередование или выберите один сервис.'
+        : 'A 2×2 tile shows one provider at a time. Enable rotation or choose one provider.' }));
+    }
+  }
+  if (['quotas', 'codexbar'].includes(w.type) && defOf('codex-quota') && defOf('claude-quota')) {
+    const providers = w.options?.providers ?? ['claude', 'codex'];
+    if (providers.length === 2 && providers.includes('claude') && providers.includes('codex')) {
+      panel.append(h('button', { class: 'btn small', id: 'split-quotas',
+        text: ru ? 'Разделить Codex и Claude' : 'Separate Codex and Claude',
+        onclick: () => splitQuotaWidget(w) }));
+    }
+  }
   if (!def) { panel.append(h('p', { class: 'hint', text: t('e.widget.no_def') })); return; }
   if (!def.options.length) panel.append(h('p', { class: 'hint', text: t('e.widget.no_options') }));
 
@@ -611,9 +827,16 @@ function renderWidgetPanel() {
       return true;
     };
     const ctl = optionControl(w, def, od, cur, set, renderWidgetPanel);
+    const label = (ru && optionNames[od.key]) || od.label || humanize(od.key);
+    const control = ctl.matches('input,select,textarea') ? ctl : null;
+    if (control) control.id = `opt-${od.key}`;
+    let help = od.help;
+    if (ru && od.key === 'details' && w.type === 'stat') help = 'Для процессора и видеокарты.';
+    if (ru && od.key === 'providers' && ['quotas','codexbar'].includes(w.type)) help = 'Поддерживаются Claude, Codex, Ollama и Z.ai.';
+    if (ru && od.key === 'device' && w.type === 'brightness') help = 'Выберите ID экрана из списка или введите часть имени. Пустое поле показывает все экраны.';
     const row = h('div', { class: 'field opt', dataset: { optrow: od.key } },
-      h('label', { text: od.label || humanize(od.key) }),
-      h('div', { class: 'ctl' }, ctl, od.help ? h('small', { class: 'help', text: od.help }) : null, err));
+      h('label', { text: label, htmlFor: control?.id }),
+      h('div', { class: 'ctl' }, ctl, help ? h('small', { class: 'help', text: help }) : null, err));
     showErr(w.options && od.key in w.options ? checkOption(od, w.options[od.key]) : null);
     rows.push({ od, el: row });
     panel.append(row);
@@ -684,17 +907,52 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 function renderPageLookPanel() {
   const panel = $('#page-look-panel');
   const p = page();
-  panel.replaceChildren(h('h2', { text: t('e.page.look') }));
+  const ru = currentLang() === 'ru';
+  panel.replaceChildren(h('h2', { text: ru ? 'Страница' : 'Page' }));
   if (!p) return;
+  const updatePage = () => { changed(); renderPages(); };
+  const toggle = (key, text, checked) => h('label', { class: 'check' },
+    h('input', { type: 'checkbox', checked, dataset: { pageOption: key },
+      onchange: e => { p[key] = e.target.checked; updatePage(); renderPageLookPanel(); } }), text);
+  const idle = h('input', { type: 'number', min: 0, max: 3600, step: 1, value: p.idle_sec ?? '',
+    placeholder: String(S.draft.display?.idle_return_sec ?? 90), dataset: { pageOption: 'idle_sec' },
+    'aria-label': ru ? 'Возврат домой, секунд' : 'Return home, seconds',
+    onchange: e => {
+      const n = e.target.value === '' ? null : e.target.valueAsNumber;
+      if (n !== null && (!Number.isInteger(n) || n < 0 || n > 3600)) {
+        e.target.value = p.idle_sec ?? '';
+        return;
+      }
+      p.idle_sec = n;
+      changed();
+    } });
+  panel.append(field(ru ? 'Значок' : 'Icon', h('input', { type: 'text', value: p.icon || '', maxLength: 32,
+    dataset: { pageOption: 'icon' }, 'aria-label': ru ? 'Значок страницы' : 'Page icon',
+    onchange: e => { p.icon = [...e.target.value].slice(0, 16).join(''); updatePage(); } })),
+    toggle('enabled', ru ? 'Показывать на телефоне' : 'Shown on the phone', p.enabled !== false),
+    toggle('sub_page', ru ? 'Подстраница (открывается по кнопке)' : 'Subpage (opens from a key)', p.sub_page === true),
+    field(ru ? 'Возврат домой, с' : 'Return home, s', idle),
+    h('p', { class: 'hint', text: ru ? '0 — оставаться здесь. Пусто — общая настройка.' : '0 stays on this page. Blank uses the global setting.' }),
+    h('button', { class: 'btn small', id: 'page-home', text: ru ? 'Сделать домашней' : 'Make home page',
+      disabled: p.enabled === false || p.sub_page === true || S.draft.display?.home_page === p.id,
+      onclick: () => {
+        S.draft.display ??= { idle_return_sec: 90, ring_pages: false, home_page: '' };
+        S.draft.display.home_page = p.id; updatePage(); renderPageLookPanel();
+      } }),
+    h('h2', { text: t('e.page.look'), style: 'margin-top:18px' }));
   panel.append(h('p', { class: 'hint', text: t('e.page.look_hint') }));
+  const update = () => {
+    $('#page-look-reset').disabled = !p.accent && !p.tint;
+    changed();
+  };
   for (const [key, label] of [['accent', 'e.page.accent'], ['tint', 'e.page.tint']]) {
     const base = S.draft.theme[key];
     const color = h('input', { type: 'color', value: HEX.test(p[key]) ? p[key] : HEX.test(base) ? base : '#000000', dataset: { pageLook: key } });
     const text = h('input', { type: 'text', value: p[key] ?? '', maxLength: 7, placeholder: base, 'aria-label': t(label) });
-    color.addEventListener('input', () => { p[key] = color.value; text.value = color.value; changed(); });
+    color.addEventListener('input', () => { p[key] = color.value; text.value = color.value; update(); });
     text.addEventListener('input', () => {
-      if (HEX.test(text.value)) { p[key] = text.value; color.value = text.value; changed(); }
-      else if (text.value === '') { p[key] = ''; changed(); }
+      if (HEX.test(text.value)) { p[key] = text.value; color.value = text.value; update(); }
+      else if (text.value === '') { p[key] = ''; color.value = base; update(); }
     });
     panel.append(field(t(label), color, text));
   }
@@ -705,14 +963,49 @@ function renderPageLookPanel() {
 // ---------------------------------------------------------------- preview + change tracking
 function renderPreview() {
   if (!S.draft) return;
+  $('#canvas-wrap').style.setProperty('--gap', `${S.draft.theme.gap}px`);
+  $('#canvas-wrap').style.setProperty('--radius', `${S.draft.theme.radius}px`);
   renderPage($('#preview'), S.draft, page(), {
     state: S.live.state, history: S.live.history, feeds: S.live.feeds, defOf, resolveFeedIds,
   });
 }
 
+// Keep one checkpoint per completed drag. Text inputs keep their native undo.
+const undoStack = [], redoStack = [];
+let lastDraft = null;
+let lastInput = null;
+function changed() {
+  if (!sameConfig(lastDraft, S.draft)) {
+    const input = document.activeElement?.matches('textarea, input:is([type=text],[type=number],[type=color],[type=range])') ? document.activeElement : null;
+    if (!input || input !== lastInput || !undoStack.length) {
+      undoStack.push({ draft: lastDraft, pageId: S.pageId, selId: S.selId });
+      if (undoStack.length > 50) undoStack.shift();
+    }
+    lastInput = input;
+    redoStack.length = 0;
+    lastDraft = clone(S.draft);
+  }
+  refreshDraft();
+}
+function restore(from, to) {
+  if (!from.length || S.saving) return;
+  to.push({ draft: lastDraft, pageId: S.pageId, selId: S.selId });
+  const { draft, pageId, selId } = from.pop();
+  lastInput = null;
+  lastDraft = draft;
+  const languageChanged = S.draft.theme.lang !== draft.theme.lang;
+  S.draft = clone(draft);
+  S.draft.config_rev = S.server.config_rev;
+  S.pageId = pageId;
+  S.selId = selId;
+  if (!sel()) S.selId = null;
+  S.serverErrors = [];
+  if (languageChanged) applyLang();
+  renderAll();
+}
 let rafPending = false;
 /** Draft changed: refresh header (dirty flag) and preview, coalesced per frame. */
-function changed() {
+function refreshDraft() {
   if (rafPending) return;
   rafPending = true;
   requestAnimationFrame(() => {
@@ -732,6 +1025,9 @@ function renderAll() {
 function adopt(cfg) {
   S.server = clone(cfg);
   S.draft = clone(cfg);
+  lastDraft = clone(cfg);
+  undoStack.length = redoStack.length = 0;
+  lastInput = null;
   S.externalCfg = null;
   if (!page()) S.pageId = S.draft.pages[0]?.id ?? null;
   if (!sel()) S.selId = null;
@@ -740,6 +1036,8 @@ function adopt(cfg) {
 }
 
 async function save() {
+  if (!S.draft || S.saving || !isDirty()) return;
+  const sent = clone(S.draft);
   S.serverErrors = [];
   const local = validate(S.draft, S.defs);
   if (local.length) { S.serverErrors = local; renderBanner(); return; }
@@ -747,7 +1045,15 @@ async function save() {
   try {
     let cfg = await api('PUT', '/api/config', S.draft);
     if (!cfg || !Array.isArray(cfg.pages)) cfg = await api('GET', '/api/config');
-    adopt(cfg);
+    if (sameConfig(sent, S.draft)) {
+      adopt(cfg);
+    } else {
+      // Keep edits made while the request was in flight.
+      S.server = clone(cfg);
+      S.draft.config_rev = cfg.config_rev;
+      if (S.externalCfg?.config_rev <= cfg.config_rev) S.externalCfg = null;
+      renderBanner();
+    }
     toast(t('e.saved'), 'ok');
   } catch (e) {
     S.serverErrors = e.errors?.length ? e.errors : [e.message];
@@ -779,18 +1085,24 @@ function connectStream() {
     const old = L.feeds[f.id];
     if (old && f.rev < old.rev) return;
     L.feeds[f.id] = f; L.lastEvent = Date.now();
+    if (f.id === 'audio-brightness') updateMonitorChoices();
     renderPreview(); renderFeedStatus();
   });
   es.addEventListener('widget_data', (e) => onWidgetData(JSON.parse(e.data)));
   es.addEventListener('config', (e) => {
     const cfg = JSON.parse(e.data);
     if (!S.server || cfg.config_rev <= S.server.config_rev) return;
-    if (isDirty()) { S.externalCfg = cfg; renderBanner(); } else { adopt(cfg); toast(t('e.toast.external')); }
+    if (S.saving || isDirty()) { S.externalCfg = cfg; renderBanner(); } else { adopt(cfg); toast(t('e.toast.external')); }
   });
 }
 
 async function boot() {
+  $('.logo').src = $('link[rel=icon]').href;
   await loadLang('auto');
+  $('#btn-preview').onclick = () => setPreview(!$('#canvas').hidden);
+  $('#btn-grid').onclick = () => setGrid(!$('#center').classList.contains('schematic'));
+  $('#undo').onclick = () => restore(undoStack, redoStack);
+  $('#redo').onclick = () => restore(redoStack, undoStack);
   $('#btn-save').addEventListener('click', save);
   $('#btn-revert').addEventListener('click', revert);
   $('#btn-add-page').addEventListener('click', openTemplateDialog);
@@ -800,8 +1112,18 @@ async function boot() {
   setupCanvas();
   window.addEventListener('beforeunload', (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); if (isDirty()) save(); }
+    if ($('dialog[open]')) return;
+    if (e.key === 'Escape' && $('#canvas').hidden) setPreview(false);
+    if (!(e.ctrlKey || e.metaKey)) return;
+    if (e.code === 'KeyS') { e.preventDefault(); save(); }
+    if (e.target.matches('input, textarea, select, [contenteditable]')) return;
+    if (e.code === 'KeyZ' || e.code === 'KeyY') {
+      e.preventDefault();
+      if (e.shiftKey || e.code === 'KeyY') restore(redoStack, undoStack);
+      else restore(undoStack, redoStack);
+    }
   });
+  document.addEventListener('focusout', e => { if (lastInput === e.target) lastInput = null; });
   $('#pal-search').addEventListener('input', (e) => { S.search = e.target.value; renderPalette(); });
   setInterval(pollFeeds, 3000);
   setInterval(() => { renderHeader(); if (!S.live.state || Date.now() - S.live.lastEvent > 1500) renderPreview(); }, 1000);

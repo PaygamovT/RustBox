@@ -22,6 +22,12 @@ const row = (left, right, sub, color) => `<div style="padding:.35em 0;border-bot
 const age = (s) => (s < 60 ? 'now' : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`);
 const BAD = '#ef4444', WARN = '#f59e0b', GOOD = '#22c55e';
 
+registerPreview('truenas', (w, ctx) => {
+  const {data:d,html} = feedData(w,ctx,'Set the NAS HTTPS address and API key in the widget settings');
+  if (!d) return html;
+  return list(w.options.server || d.host || 'NAS', w.options.show || 'overview', (d.rows || []).map(r => row(ctx.esc(r.name),ctx.esc(r.value),ctx.esc(r.detail),['Healthy','ONLINE','running'].includes(r.value) ? GOOD : null)),ctx);
+});
+
 registerPreview('mail', (w, ctx) => {
   const { data: d, html } = feedData(w, ctx, 'Add your IMAP accounts in the options'); if (!d) return html;
   const total = d.accounts.reduce((n, a) => n + (a.unseen || 0), 0);

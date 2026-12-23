@@ -115,8 +115,9 @@ pub fn quota_line(data: &Value) -> Option<String> {
         .as_array()?
         .iter()
         .filter_map(|p| {
-            let l = p["limits"].as_array()?.first()?;
-            Some(format!("{} {:.0}%", p["name"].as_str()?, l["percent"].as_f64()?))
+            let limits = p["limits"].as_array()?;
+            let l = limits.iter().find(|l| l["window_s"] == 18_000).or_else(|| limits.first())?;
+            Some(format!("{} {:.0}%", p["name"].as_str()?, (100.0 - l["percent"].as_f64()?).clamp(0.0, 100.0)))
         })
         .collect();
     (!parts.is_empty()).then(|| parts.join("  ·  "))
@@ -164,7 +165,7 @@ mod tests {
             {"name": "Claude", "limits": [{"percent": 42.4}, {"percent": 80.0}]},
             {"name": "Grok", "limits": [], "error": "Not supported"},
             {"name": "Codex", "limits": [{"percent": 12.0}]}]});
-        assert_eq!(quota_line(&d).unwrap(), "Claude 42%  ·  Codex 12%");
+        assert_eq!(quota_line(&d).unwrap(), "Claude 58%  ·  Codex 88%");
         assert!(quota_line(&json!({"providers": []})).is_none());
         assert!(quota_line(&Value::Null).is_none());
     }

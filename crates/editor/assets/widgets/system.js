@@ -153,8 +153,14 @@ registerPreview('stat', (w, c) => {
     line = [num(g.temp) != null ? `${g.temp.toFixed(0)}\u00b0C` : null, num(g.power) != null ? `${g.power.toFixed(0)} W` : null, fan(g)].filter(Boolean).join(' \u00b7 ') || line;
   }
   const { vals } = series(k, c, x, (Number(o.netMinKBps) || 0) * 1000);
-  return wrap(`<div style="position:absolute;left:0;right:0;bottom:0;height:50%;opacity:.55">${spark(vals, COLORS[m.c])}</div>` +
-    `${label(lab)}<div class="pv-big" style="color:${tint(k, r)}">${esc(r.text)}<span class="pv-unit">${esc(r.unit)}</span></div>${sub(line)}`, 'position:relative');
+  const color = { cpu: '#2dd4bf', gpu: '#83e760', ram: '#af93ff', net: '#ffb142' }[k] || COLORS[m.c];
+  if (document.documentElement.lang === 'ru' && k === 'net') {
+    lab = 'СЕТЬ';
+    line = line.replace('Up ', 'Отдача ').replace(' ms', ' мс');
+  }
+  return wrap(`<strong style="color:${color};font-size:min(11cqh,7cqw)">${esc(lab)}</strong>
+    <div class="pv-big" style="color:${level(k, r) ? tint(k, r) : 'inherit'};font-size:min(35cqh,18cqw);font-weight:550">${esc(r.text)}<span class="pv-unit">${esc(r.unit)}</span></div>
+    ${sub(line)}<div style="flex:1;min-height:0;margin-top:3cqh">${spark(vals, color, 200, 60, true)}</div>`);
 });
 
 registerPreview('gauge', (w, c) => {

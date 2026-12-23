@@ -48,6 +48,9 @@ impl WidgetImpl for Note {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let data = w.data.map_or(Value::Null, |d| d.data.clone());
         let text = note_text(&Self::option(w), &data);
+        let text = if crate::core::i18n::lang() == "ru" && text == NOTE_DEFAULT && !data["text"].is_string() {
+            "Нажмите, чтобы написать заметку".to_owned()
+        } else { text };
         let bg = hex_or(w.opt_str("color"), [0xfb, 0xbf, 0x24]);
         rounded_rect(rect, cx.radius, bg);
         let fg = on_color(bg);
@@ -79,8 +82,10 @@ impl WidgetImpl for Note {
         textinput::open(textinput::Request {
             page: w.page.to_string(),
             widget: w.widget.id.clone(),
-            title: "Note".into(),
-            text: note_text(&option, &data),
+            title: if crate::core::i18n::lang() == "ru" {"Заметка"} else {"Note"}.into(),
+            text: if option == NOTE_DEFAULT && !data["text"].is_string() {
+                String::new()
+            } else { note_text(&option, &data) },
             multiline: true,
             max_len: NOTE_MAX,
             finish: Box::new(move |t| json!({ "text": t, "base": option })),
@@ -192,7 +197,7 @@ impl WidgetImpl for Checklist {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let r = cx.inner(rect);
         let (items, done, _) = self.state(w);
-        let title = w.opt_str("title").filter(|t| !t.is_empty()).unwrap_or("Today");
+        let title = w.opt_str("title").filter(|t| !t.is_empty()).unwrap_or(if crate::core::i18n::lang() == "ru" {"Сегодня"} else {"Today"});
         let ticked = done.len();
         let g = cl_geom(r, items.len(), self.offset);
         let all = ticked == items.len() && !items.is_empty();
@@ -222,7 +227,7 @@ impl WidgetImpl for Checklist {
             cx.fonts.draw_aligned(&text, m.x, m.y + m.h / 2.0 + 4.0, m.w, 12.0, Align::Center, Weight::Regular, cx.accent());
         }
         if items.is_empty() {
-            cx.fonts.draw_aligned("Tap the pencil to add items", r.x, r.y + r.h / 2.0 + 20.0, r.w, 13.0, Align::Center, Weight::Regular, cx.muted());
+            cx.fonts.draw_aligned(if crate::core::i18n::lang() == "ru" {"Нажмите на карандаш, чтобы добавить задачи"} else {"Tap the pencil to add items"}, r.x, r.y + r.h / 2.0 + 20.0, r.w, 13.0, Align::Center, Weight::Regular, cx.muted());
         }
     }
 
@@ -316,10 +321,10 @@ impl WidgetImpl for Counter {
         let data = self.doc.current(w);
         let n = counter_value(&data, &day_key(w.now), w.opt_bool("daily", true));
         let tint = hex_or(w.opt_str("color"), [0xa7, 0x8b, 0xfa]);
-        let label = w.opt_str("label").filter(|l| !l.is_empty()).unwrap_or("Counter");
+        let label = w.opt_str("label").filter(|l| !l.is_empty()).unwrap_or(if crate::core::i18n::lang() == "ru" {"Счётчик"} else {"Counter"});
         let (reset, minus, plus) = counter_layout(r);
         cx.fonts.draw_aligned(label, r.x, r.y + 12.0, r.w - 56.0, 13.0, Align::Left, Weight::Bold, cx.muted());
-        cx.fonts.draw_aligned("Reset", reset.x, r.y + 12.0, reset.w, 11.0, Align::Right, Weight::Regular, cx.muted());
+        cx.fonts.draw_aligned(if crate::core::i18n::lang() == "ru" {"Сброс"} else {"Reset"}, reset.x, r.y + 12.0, reset.w, 11.0, Align::Right, Weight::Regular, cx.muted());
         let text = n.to_string();
         let area_h = (minus.y - r.y - 20.0).max(20.0);
         let size = cx.fonts.fit_size(&text, (area_h * 0.85).clamp(18.0, 70.0), r.w, Weight::Bold);

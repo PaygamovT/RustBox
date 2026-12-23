@@ -46,7 +46,7 @@ struct Mixer {
 
 impl WidgetImpl for Mixer {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
-        let r = with_title(cx, cx.inner(rect), w);
+        let r = control_title(cx, cx.inner(rect), w, "sliders", "p.mixer");
         self.bank.hits.clear();
         let Some(d) = data_or_note(cx, r, w, "audio-sessions", "mixer") else { return };
         let pinned = w.opt_str("application").unwrap_or("").trim().to_string();
@@ -57,7 +57,11 @@ impl WidgetImpl for Mixer {
                 let app = s["app"].as_str().unwrap_or("?").to_string();
                 Fader {
                     key: app.clone(),
-                    label: app.clone(),
+                    label: if crate::core::i18n::lang() == "ru" && app == "System sounds" {
+                        "Система".into()
+                    } else {
+                        app.clone()
+                    },
                     value: Scale::Percent.position(s["volume"].as_f64().unwrap_or(0.0)),
                     muted: s["muted"].as_bool().unwrap_or(false),
                     peak: Some(s["peak"].as_f64().unwrap_or(0.0) as f32 / 100.0),
@@ -287,16 +291,22 @@ struct Brightness {
 
 impl WidgetImpl for Brightness {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
-        let r = with_title(cx, cx.inner(rect), w);
+        let r = control_title(cx, cx.inner(rect), w, "sun", "p.light");
         self.bank.hits.clear();
         let Some(d) = data_or_note(cx, r, w, "audio-brightness", "brightness") else { return };
         let sel = w.opt_str("device").unwrap_or("").trim().to_lowercase();
         let items: Vec<Fader> = arr(d, "monitors")
             .iter()
-            .filter(|m| sel.is_empty() || m["name"].as_str().unwrap_or("").to_lowercase().contains(&sel))
+            .filter(|m| sel.is_empty()
+                || m["id"].as_str().unwrap_or("").eq_ignore_ascii_case(&sel)
+                || m["name"].as_str().unwrap_or("").to_lowercase().contains(&sel))
             .map(|m| Fader {
                 key: m["id"].as_str().unwrap_or("").into(),
-                label: m["name"].as_str().unwrap_or("Monitor").into(),
+                label: if m["id"] == "panel" {
+                    if crate::core::i18n::lang() == "ru" { "Ноутбук".into() } else { "Built-in".into() }
+                } else {
+                    m["name"].as_str().unwrap_or("Monitor").into()
+                },
                 value: Scale::Percent.position(m["level"].as_f64().unwrap_or(0.0)),
                 muted: false,
                 peak: None,

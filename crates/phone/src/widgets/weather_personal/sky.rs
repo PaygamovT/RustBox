@@ -127,6 +127,7 @@ impl WidgetImpl for Forecast {
             Ok(d) => d,
             Err(m) => return message(cx, r, &m),
         };
+        let ru = crate::core::i18n::lang() == "ru";
         let daily = w.opt_str("mode") == Some("daily");
         let f = fahrenheit(w);
         let vertical = rect.h > rect.w * 0.9;
@@ -169,7 +170,7 @@ impl WidgetImpl for Forecast {
                 let i = k * step;
                 let Some(t) = h["temperature_2m"][i].as_f64() else { break };
                 cells.push(Cell {
-                    label: if k == 0 { "Now".into() } else { times[i].as_str().unwrap_or("").get(11..13).unwrap_or("").to_string() },
+                    label: if k == 0 { if ru {"Сейчас"} else {"Now"}.into() } else { times[i].as_str().unwrap_or("").get(11..13).unwrap_or("").to_string() },
                     code: h["weather_code"][i].as_i64().unwrap_or(-1),
                     day: h["is_day"][i].as_i64() != Some(0),
                     t: format!("{}°", deg(t, f)),
@@ -178,7 +179,7 @@ impl WidgetImpl for Forecast {
                 });
             }
         }
-        let title = if !daily { "Next hours" } else if cells.len() >= 7 { "7-day forecast" } else { "Forecast" };
+        let title = if ru { if daily {"Прогноз"} else {"По часам"} } else if !daily { "Next hours" } else if cells.len() >= 7 { "7-day forecast" } else { "Forecast" };
         title_row(cx, r, title, d["city"].as_str().unwrap_or(""));
         if cells.is_empty() {
             return message(cx, body, "No forecast");
@@ -201,7 +202,8 @@ impl WidgetImpl for Forecast {
                 }
             } else {
                 let cw = body.w / cells.len() as f32;
-                let cell_r = Rect::new(body.x + i as f32 * cw, body.y, cw, body.h);
+                let used = body.h.min(if daily { 132.0 } else { 108.0 });
+                let cell_r = Rect::new(body.x + i as f32 * cw, body.y + (body.h - used) * 0.5, cw, used);
                 let mid = cell_r.x + cw / 2.0;
                 let unit = (cell_r.h / 4.2).clamp(11.0, 20.0);
                 cx.fonts.draw_fit(&c.label, mid, cell_r.y + unit, unit - 1.0, cw - 2.0, 0.5, Weight::Regular, cx.muted());

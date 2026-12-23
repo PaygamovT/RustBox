@@ -135,6 +135,45 @@ pub fn bank_layout(area: Rect, n: usize, vertical: bool, with_mute: bool) -> Vec
     if n == 0 || area.w < 20.0 || area.h < 20.0 {
         return Vec::new();
     }
+    // Two displays fit into the standard 2×2 brightness tile. Each slider has
+    // its own label and touch area, even when there is no room for 44px rows.
+    if !vertical && !with_mute && n > 1 && area.h >= 56.0 && area.h < 44.0 * n as f32 {
+        let visible = n.min((area.h / 28.0).floor() as usize);
+        let rh = area.h / visible as f32;
+        return (0..visible)
+            .map(|i| {
+                let y = area.y + rh * i as f32;
+                let vw = (area.w * 0.31).min(38.0);
+                Cell {
+                    mute: Rect::new(area.x, y, 0.0, 0.0),
+                    label: Rect::new(area.x, y, area.w - vw - 3.0, 13.0),
+                    value: Rect::new(area.right() - vw, y, vw, 13.0),
+                    track: Rect::new(area.x + 4.0, y + 19.0, area.w - 8.0, 6.0),
+                    hit: Rect::new(area.x, y + 13.0, area.w, rh - 13.0),
+                    meter: Rect::new(area.x, y + rh, 0.0, 0.0),
+                }
+            })
+            .collect();
+    }
+    // A single compact mixer/brightness control needs the full width for the name.
+    // Put the slider below the mute target, never inside it.
+    if !vertical && n == 1 && area.w < 185.0 && area.w >= 78.0 && area.h >= 57.0 {
+        let mid = area.y + area.h * 0.5;
+        let mute_size = if with_mute { 29.0 } else { 0.0 };
+        let start = area.x + if with_mute { 35.0 } else { 0.0 };
+        let vw = 39.0;
+        let name = if with_mute { area.right() - start } else { area.w - vw - 3.0 };
+        let track = Rect::new(area.x + 4.0, mid + 8.0, area.w - 8.0, 7.0);
+        return vec![Cell {
+            mute: Rect::new(area.x, mid - 27.0, mute_size, mute_size),
+            label: Rect::new(start, mid - if with_mute { 26.0 } else { 20.0 }, name, 14.0),
+            value: Rect::new(if with_mute { start } else { area.right() - vw },
+                mid - if with_mute { 12.0 } else { 20.0 }, if with_mute { name } else { vw }, 14.0),
+            track,
+            hit: Rect::new(area.x, mid + 2.0, area.w, area.h * 0.5 - 2.0),
+            meter: Rect::new(area.x + 4.0, mid + 23.0, area.w - 8.0, 3.0),
+        }];
+    }
     if vertical {
         let minw = 52.0_f32.min(area.w / n as f32).max(30.0);
         let fit = ((area.w / minw).floor() as usize).max(1);
@@ -329,6 +368,28 @@ mod tests {
             }
         }
         assert!(bank_layout(Rect::new(0.0, 0.0, 10.0, 10.0), 2, false, true).is_empty());
+    }
+
+    #[test]
+    fn compact_bank_separates_action_and_drag() {
+        let r = Rect::new(12.0, 20.0, 105.0, 66.0);
+        let c = &bank_layout(r, 1, false, true)[0];
+        assert!(c.mute.bottom() <= c.hit.y);
+        assert!(c.label.bottom() <= c.value.y && c.value.bottom() <= c.track.y);
+        assert!(c.meter.bottom() <= r.bottom() && c.track.w > r.w * 0.9);
+    }
+
+    #[test]
+    fn two_monitor_sliders_fit_in_compact_tile() {
+        let area = Rect::new(0.0, 0.0, 110.0, 60.0);
+        let rows = bank_layout(area, 2, false, false);
+        assert_eq!(rows.len(), 2);
+        for row in &rows {
+            assert!(inside(area, row.label));
+            assert!(inside(area, row.track));
+            assert!(inside(area, row.hit));
+        }
+        assert!(rows[0].hit.bottom() <= rows[1].label.y);
     }
 
     #[test]

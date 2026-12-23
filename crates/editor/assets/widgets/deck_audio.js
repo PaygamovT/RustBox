@@ -3,6 +3,7 @@
 // audio-outputs, audio-devices, push-to-talk, audio-profiles, audio-ducking, brightness, pc-listen,
 // audio-routing, external-mixer. Feeds: audio-devices, audio-sessions, audio-meter, audio-duck:N,
 // audio-brightness, audio-eq, audio-ext (see crates/agent/src/providers/deck_audio.rs).
+import { t, currentLang } from '/editor/i18n.js';
 import { registerPreview } from '/editor/render.js';
 
 const feedOf = (c, prefix) => {
@@ -34,7 +35,11 @@ const label = (w, name) => {
   }
   return name;
 };
-const wrap = (c, w, body) => `<div style="height:100%;overflow:hidden">${title(c, w)}${body}</div>`;
+const wrap = (c, w, body) => {
+  const key = { 'audio-inputs': 'p.audio.in', 'audio-outputs': 'p.audio.out', 'audio-mixer': 'p.mixer', brightness: 'p.light' }[w.type];
+  const head = title(c, w) || (key ? `<b>${c.esc(t(key))}</b>` : '');
+  return `<div class="pv-audio">${head}<div>${body || (currentLang() === 'ru' ? 'Нет устройств' : 'No devices')}</div></div>`;
+};
 
 for (const kind of ['audio-mixer', 'app-volume']) {
   registerPreview(kind, (w, c) => {
@@ -44,7 +49,7 @@ for (const kind of ['audio-mixer', 'app-volume']) {
     const pin = (w.options.application || '').trim().toLowerCase().replace(/\.exe$/, '');
     const rows = d.sessions.filter((s) => !pin || s.app.toLowerCase() === pin);
     if (!rows.length) return note(c, 'No application is playing sound');
-    return wrap(c, w, rows.map((s) => row(c, s.app, s.volume, s.muted, s.peak)).join(''));
+    return wrap(c, w, rows.map((s) => row(c, currentLang() === 'ru' && s.app === 'System sounds' ? 'Система' : s.app, s.volume, s.muted, s.peak)).join(''));
   });
 }
 
@@ -108,7 +113,7 @@ const choices = (c, w, list, filterKey, kind) => {
   const on = (x) => (role === 'media' ? x.media : role === 'communications' ? x.comms : role === 'console' ? x.console : x.console || x.media || x.comms);
   return list
     .filter((x) => !f.length || f.some((s) => x.name.toLowerCase().includes(s)))
-    .map((x) => `<div style="padding:6px 8px;margin:3px 0;border-radius:8px;background:${on(x) ? 'color-mix(in srgb,var(--pv-accent) 28%,transparent)' : 'rgba(127,127,127,.2)'}">${on(x) ? '● ' : '○ '}${c.esc(label(w, x.name))}</div>`)
+    .map((x) => `<div style="padding:5cqmin;margin:3cqmin 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:8px;background:${on(x) ? 'color-mix(in srgb,var(--pv-accent) 28%,transparent)' : 'rgba(127,127,127,.2)'}">${on(x) ? '● ' : '○ '}${c.esc(label(w, x.name))}</div>`)
     .join('');
 };
 registerPreview('audio-outputs', (w, c) => {
@@ -142,9 +147,15 @@ registerPreview('brightness', (w, c) => {
   const d = feedOf(c, 'audio-brightness');
   if (!d) return note(c, 'waiting for monitors...');
   if (d.supported === false) return note(c, 'Windows only');
-  const sel = (w.options.device || '').toLowerCase();
-  const rows = d.monitors.filter((m) => !sel || m.name.toLowerCase().includes(sel));
-  return rows.length ? wrap(c, w, rows.map((m) => row(c, m.name, m.level, false)).join('')) : note(c, 'No monitor answers brightness commands');
+  const sel = (w.options.device || '').trim().toLowerCase();
+  const rows = d.monitors.filter(m => !sel || m.id.toLowerCase() === sel || m.name.toLowerCase().includes(sel));
+  const ru = currentLang() === 'ru';
+  const displayName = m => m.id === 'panel' ? (ru ? 'Ноутбук' : 'Built-in') :
+    m.name.startsWith('Generic') ? (ru ? 'Внешний' : 'External') : m.name;
+  return rows.length ? `<div class="pv-audio pv-brightness">
+    ${title(c,w) || `<b>${c.esc(t('p.light'))}</b>`}
+    ${rows.map(m => `<div class="pv-display"><div class="pv-display-info"><b>${c.esc(displayName(m))}</b><span>${m.level}%</span></div><div class="pv-bar"><i style="width:${m.level}%"></i></div></div>`).join('')}
+  </div>` : note(c, ru ? 'Нет доступных экранов' : 'No controllable displays');
 });
 
 registerPreview('equalizer', (w, c) => {
@@ -162,7 +173,7 @@ registerPreview('phone-audio', (w, c) => wrap(c, w, `<div style="display:flex;ga
 registerPreview('audio-routing', (w, c) => {
   const rows = lines(w, 'routes').map((l) => l.split('|').map((x) => x.trim())).filter((p) => p[0] && p[1]);
   if (!rows.length) return note(c, 'Add routes in the widget settings');
-  return wrap(c, w, rows.map((p) => `<div style="padding:6px 8px;margin:3px 0;border-radius:8px;background:rgba(127,127,127,.2)"><b>${c.esc(p[0])}</b> <span class="pv-sub">&gt; ${c.esc(p[1])}</span></div>`).join('') + '<div class="pv-sub">Display only</div>');
+  return wrap(c, w, rows.map((p) => `<div style="padding:5cqmin;margin:3cqmin 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:8px;background:rgba(127,127,127,.2)"><b>${c.esc(p[0])}</b> <span class="pv-sub">&gt; ${c.esc(p[1])}</span></div>`).join('') + '<div class="pv-sub">Display only</div>');
 });
 
 registerPreview('external-mixer', (w, c) => {

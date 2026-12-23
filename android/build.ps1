@@ -85,6 +85,8 @@ $JniLibs = Join-Path $Build 'jniLibs'
 $cargoArgs = @('ndk', '-t', $Abi, '--platform', "$Platform", '-o', $JniLibs, 'build', '-p', 'rustbox-phone', '--lib')
 if ($Profile -eq 'release') { $cargoArgs += '--release' }
 Push-Location $Root
+# panic messages contain source paths: leave the name of the user out of them
+$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=~"
 try { Run 'cargo' $cargoArgs } finally { Pop-Location }
 $So = Join-Path $JniLibs "$Abi\lib$LibName.so"
 if (-not (Test-Path $So)) { throw "missing $So" }

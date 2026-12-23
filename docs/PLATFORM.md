@@ -40,10 +40,8 @@ code; their `cfg(not(windows))` stubs now call `hostos` instead of bailing.
   `cfg(not(windows))`/`cfg(unix)` path (Android is `unix`, not `target_os = "linux"`, so the
   `target_os = "linux"` / `"macos"` blocks are not covered by it; the new code uses runtime `cfg!()` checks
   instead of `#[cfg]` so it *is* compiled everywhere).
-* **Not possible here**: `cargo check --target x86_64-unknown-linux-gnu` / `aarch64-apple-darwin` need the
-  target's standard library (`rustup target add`, installs outside the project) and a C cross toolchain for
-  `ring`; the task rules forbid installing, so it was not done. `.github/workflows/agent-platforms.yml` runs
-  clippy + tests on ubuntu, macOS and Windows runners: that is the real Linux/macOS check.
+* **Linux (x64, ARM) and macOS (Intel)**: every push builds the agent on GitHub's machines, starts it, reads live statistics from it and runs
+  clippy and all tests (`.github/workflows/agent-platforms.yml`). The Apple silicon build is made there but not run.
 * **Never run live**: playerctl/wpctl/pactl/brightnessctl/systemctl/osascript/pmset/loginctl/ss/lsof against
   real systems, the tray menu clicks on a real desktop session beyond start-up (the agent ran for real on this PC with the tray on: `Shell_NotifyIconW` accepted the icon, `/api/info` and `/api/pair/start` answered, the process was stopped by PID; the menu was not clicked), autostart registration
   (only its plan and `--dry-run`; nothing was written to the registry, startup folders or LaunchAgents).

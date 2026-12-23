@@ -119,8 +119,8 @@ More: [protocol](docs/PROTOCOL.md) · [platforms](docs/PLATFORM.md) · [hooks](d
 
 ## Status
 
-Used daily on Windows 11 with a real phone (arm64, Android 12 and newer tested). The agent has Linux and macOS code, but nobody has
-tried it on real machines yet, and some widgets are Windows only. [docs/PARITY.md](docs/PARITY.md) lists what is done and what is missing.
+Used daily on Windows 11 with a real phone (arm64, Android 12 and newer tested). The Linux and macOS agents
+pass the automatic tests, but nobody has used them with a phone day to day yet, and some widgets are Windows only ([list](docs/PLATFORM.md)). [docs/PARITY.md](docs/PARITY.md) lists what is done and what is missing.
 
 ## Contribute
 

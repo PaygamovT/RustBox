@@ -78,17 +78,17 @@ function brandMark(id, x, y, size) {
   }).join('')}</g>`;
 }
 
-// Two half rings: 5 hours above (smaller), the week below; they empty from the right.
+// One circle: 5 hours above (40 % of it), the week below (60 %); both empty from the right.
 function gauge(id, pair, withNumbers) {
   const half = (l, upper) => {
-    const r = upper ? 73.7 : 93.7, gap = upper ? 7 : 5.5, dir = upper ? 1 : -1, sweep = 180 - 2 * gap;
-    const at = (f) => 180 + dir * (gap + sweep * f);
-    const arc = (f) => `M${polar(r, at(0))}A${r} ${r} 0 0 ${upper ? 1 : 0} ${polar(r, at(f))}`;
+    const r = 93.7, gap = 4.8, dir = upper ? 1 : -1, sweep = (upper ? 144 : 216) - 2 * gap;
+    const at = (f) => 198 + dir * (gap + sweep * f);
+    const arc = (f) => `M${polar(r, at(0))}A${r} ${r} 0 ${sweep * f > 180 ? 1 : 0} ${upper ? 1 : 0} ${polar(r, at(f))}`;
     const [from, to] = toneOf(id, l?.severity), key = `q${id}${upper ? 'u' : 'd'}${l?.severity ?? ''}`;
     const left = remaining(l), f = left === null ? 0 : left / 100, time = l ? elapsed(l) : null;
     let ring;
     if (id === 'claude') {
-      const n = upper ? 31 : 41;
+      const n = upper ? 25 : 37;
       ring = Array.from({ length: n }, (_, i) => {
         const g = i / (n - 1), lit = f * n > i;
         return `<path d="M${polar(r - 7.5, at(g))}L${polar(r + 7.5, at(g))}" stroke="${lit ? `color-mix(in srgb,${to} ${Math.round(g * 100)}%,${from})` : 'currentColor'}" ${lit ? '' : 'opacity=".16"'}/>`;
@@ -100,13 +100,13 @@ function gauge(id, pair, withNumbers) {
         ${f > 0 ? `<path class="quota-lit" d="${arc(f)}" stroke="url(#${key})"/><circle cx="${polar(r, at(f)).split(' ')[0]}" cy="${polar(r, at(f)).split(' ')[1]}" r="2.5" fill="#fff" stroke="none"/>` : ''}</g>`;
     }
     const mark = time == null ? '' : (([x, y]) => `<circle cx="${x}" cy="${y}" r="2.2" fill="currentColor" opacity=".7"/>`)(polar(id === 'claude' ? r + 13 : r, at(1 - time)).split(' '));
-    const y = upper ? 98 - 21.5 : 98 + 25.5, ly = upper ? 98 - 49.5 : 98 + 56.5;
+    const y = 98 + (upper ? -23.5 : 21.5), ly = 98 + (upper ? -54.5 : 52.5);
     const low = ['critical', 'warning'].includes(l?.severity) ? sevColor(l.severity) : 'currentColor';
     return ring + mark + (withNumbers ? `<text x="110" y="${y}" font-size="35" font-weight="700" fill="${low}">${left ?? '—'}${left === null ? '' : '<tspan font-size="18" opacity=".62">%</tspan>'}</text>
       <text class="quota-window-label" x="110" y="${ly}" font-size="13" font-weight="600" opacity=".65">${esc(t(upper ? 'p.quota.hours' : 'p.quota.week'))}</text>` : '');
   };
-  return `<svg class="quota-arcs" viewBox="0 ${id === 'claude' ? 4 : 10} 220 ${id === 'claude' ? 200 : 188}" text-anchor="middle" dominant-baseline="central" fill="currentColor">
-    ${half(pair[0], true)}${half(pair[1], false)}${withNumbers ? '' : brandMark(id, 110, 102, 60)}</svg>`;
+  return `<svg class="quota-arcs" viewBox="0 ${id === 'claude' ? -10 : -3} 220 ${id === 'claude' ? 216 : 202}" text-anchor="middle" dominant-baseline="central" fill="currentColor">
+    ${half(pair[0], true)}${half(pair[1], false)}${withNumbers ? '' : brandMark(id, 110, 98, 60)}</svg>`;
 }
 function originalRings(limits, showReset) {
   return `<div class="quota-original-rings">${limits.map(l => {

@@ -1,6 +1,6 @@
 //! The look of one provider's quota card: a panel lit in the provider's colour, its mark, and a
-//! gauge of two half rings (small one on top = 5 hours, large one below = week) that empties as
-//! the budget is used. Claude's gauge is made of rays, everyone else's of smooth arcs.
+//! gauge: one circle whose upper part is the 5 hours and whose larger lower part is the week. It
+//! empties as the budget is used. Claude's gauge is made of rays, everyone else's of smooth arcs.
 
 use macroquad::prelude::Color;
 use serde_json::Value;
@@ -82,17 +82,25 @@ fn panel(cx: &DrawCtx, r: Rect, b: Brand, light: (f32, f32, f32)) {
     style::border(r, cx.radius, 1.0, with_alpha(b.glow, 0.30));
 }
 
-/// Two half rings around `(x, y)`; the lower one has radius `rad`.
+/// The week takes 60 % of the circle, the 5 hours the rest: the two parts meet this far (radians)
+/// above the middle on both sides.
+const SPLIT: f32 = std::f32::consts::PI * 0.1;
+
+/// One circle of radius `rad` around `(x, y)` in two parts.
 fn gauge(cx: &DrawCtx, x: f32, y: f32, rad: f32, windows: [Option<&Value>; 2], b: Brand, now: i64) {
     use std::f32::consts::PI;
     let stroke = (rad * 0.125).clamp(3.0, 16.0);
     let track = color(mix(mix(cx.pal.bg, b.glow, 0.13), cx.pal.fg, 0.13));
     for (i, limit) in windows.into_iter().enumerate() {
         let upper = i == 0;
-        let r = if upper { rad * 0.80 } else { rad } - stroke / 2.0;
+        let r = rad - stroke * if b.rays { 0.75 } else { 0.5 };
         // both run from left to right; the gap keeps the round ends of the two apart
         let gap = (stroke * 0.5 + 1.5) / r;
-        let (start, sweep) = if upper { (PI + gap, PI - 2.0 * gap) } else { (PI - gap, -(PI - 2.0 * gap)) };
+        let (start, sweep) = if upper {
+            (PI + SPLIT + gap, PI - 2.0 * (SPLIT + gap))
+        } else {
+            (PI + SPLIT - gap, -(PI + 2.0 * (SPLIT - gap)))
+        };
         let (c0, c1) = b.of(limit.and_then(|l| l["severity"].as_str()).unwrap_or("normal"));
         let left = limit.and_then(remaining).map(|p| (p / 100.0) as f32);
         // time left of the window: a budget mark behind it means spending too fast
@@ -231,14 +239,12 @@ fn header(cx: &DrawCtx, p: Rect, id: &str, name: &str, plan: &str, right: &str, 
 /// The two windows with their names inside the rings.
 fn numbers(cx: &DrawCtx, x: f32, y: f32, rad: f32, windows: [Option<&Value>; 2]) {
     for (i, l) in windows.into_iter().enumerate() {
-        // the upper ring is smaller, so its two lines sit closer to the middle
-        let (dir, r, near, far) = if i == 0 { (-1.0, rad * 0.80, 0.215, 0.495) } else { (1.0, rad, 0.255, 0.565) };
-        let size = rad * 0.35;
-        let near = rad * near;
-        percent(cx, x, y + dir * near, size, l.and_then(remaining), number_color(cx, l));
+        // name, number, number, name: evenly spaced around the middle
+        let (number, name) = if i == 0 { (-0.235, -0.545) } else { (0.215, 0.525) };
+        percent(cx, x, y + rad * number, rad * 0.37, l.and_then(remaining), number_color(cx, l));
         let ls = (rad * 0.13).clamp(8.0, 16.0);
-        let ly = y + dir * rad * far;
-        cx.fonts.draw_fit(window_name(i), x, ly + ls * 0.35, ls, r * 0.95, 0.5, Weight::Bold, cx.muted());
+        let ly = y + rad * name;
+        cx.fonts.draw_fit(window_name(i), x, ly + ls * 0.35, ls, rad * 1.1, 0.5, Weight::Bold, cx.muted());
     }
 }
 
@@ -377,8 +383,8 @@ pub fn draw(cx: &DrawCtx, r: Rect, c: &Value, o: &Options, now: i64) {
     let foot = if resets { (p.h * 0.145).clamp(26.0, 40.0) } else { 0.0 };
     let bottom = notes.len() as f32 * note_h + extra.len().min(2) as f32 * 15.0;
     let room = Rect::new(p.x, p.y + head_h + 4.0, p.w, p.h - head_h - 4.0 - foot - bottom - 2.0);
-    let rad = (room.h / 1.84).min(room.w * 0.47);
-    let (x, y) = (room.x + room.w / 2.0, room.y + (room.h - rad * 1.8) / 2.0 + rad * 0.80);
+    let rad = (room.h / 2.06).min(room.w * 0.47);
+    let (x, y) = (room.x + room.w / 2.0, room.y + room.h / 2.0);
     panel(cx, r, b, (x, y, rad));
     header(cx, p, id, name, plan, &t("p.quota.left").to_lowercase(), b);
     gauge(cx, x, y, rad, main, b, now);
@@ -425,15 +431,15 @@ fn reset_columns(cx: &DrawCtx, r: Rect, windows: [Option<&Value>; 2], now: i64) 
 fn compact(cx: &DrawCtx, r: Rect, p: Rect, c: &Value, main: [Option<&Value>; 2], o: &Options, b: Brand, now: i64) {
     let id = c["id"].as_str().unwrap_or("");
     let side = p.w >= p.h * 1.12;
-    let rad = if side { (p.h / 1.84).min(p.w * 0.29) } else { (p.h / 1.84).min(p.w * 0.47) };
+    let rad = if side { (p.h / 2.04).min(p.w * 0.29) } else { (p.h / 2.04).min(p.w * 0.47) };
     let x = if side { p.x + rad } else { p.x + p.w / 2.0 };
-    let y = p.y + (p.h - rad * 1.8) / 2.0 + rad * 0.80;
+    let y = p.y + p.h / 2.0;
     panel(cx, r, b, (x, y, rad));
     gauge(cx, x, y, rad, main, b, now);
     if !side {
         return numbers(cx, x, y, rad, main);
     }
-    mark(id, x, y + rad * 0.06, rad * 0.62, b);
+    mark(id, x, y, rad * 0.62, b);
     let tx = x + rad + (p.w * 0.05).clamp(5.0, 14.0);
     let tw = p.right() - tx;
     let name = c["name"].as_str().unwrap_or("?");
@@ -468,11 +474,11 @@ fn compact(cx: &DrawCtx, r: Rect, p: Rect, c: &Value, main: [Option<&Value>; 2],
 #[allow(clippy::too_many_arguments)]
 fn wide(cx: &DrawCtx, r: Rect, p: Rect, c: &Value, main: [Option<&Value>; 2], others: &[&Value], o: &Options, b: Brand, now: i64) {
     let id = c["id"].as_str().unwrap_or("");
-    let rad = (p.h / 1.84).min(p.w * 0.24);
-    let (x, y) = (p.x + rad, p.y + (p.h - rad * 1.8) / 2.0 + rad * 0.80);
+    let rad = (p.h / 2.04).min(p.w * 0.24);
+    let (x, y) = (p.x + rad, p.y + p.h / 2.0);
     panel(cx, r, b, (x, y, rad));
     gauge(cx, x, y, rad, main, b, now);
-    mark(id, x, y + rad * 0.06, rad * 0.62, b);
+    mark(id, x, y, rad * 0.62, b);
     let left = x + rad + (p.w * 0.045).clamp(12.0, 28.0);
     let right = Rect::new(left, p.y, p.right() - left, p.h);
     let mut list: Vec<&Value> = main.into_iter().flatten().collect();

@@ -86,7 +86,8 @@ pub fn runs_out_in(percent: f64, elapsed: f64, window_s: i64) -> Option<i64> {
 pub fn feed_or_message<'a>(w: &'a WidgetView) -> Result<&'a Value, String> {
     match w.first_feed() {
         None => Err("Loading...".into()),
-        Some(f) if f.ok => Ok(&f.data),
+        // the numbers of a moment ago beat an error text when one sample failed
+        Some(f) if f.ok || !f.data.is_null() => Ok(&f.data),
         Some(f) => Err(f.error.clone().unwrap_or_else(|| "Unavailable".into())),
     }
 }

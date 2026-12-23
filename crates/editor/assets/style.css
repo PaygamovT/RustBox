@@ -162,7 +162,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .theme-swatches i { width: 8px; height: 8px; border-radius: 50%; }
 .pv-grid[data-font=jetbrains], .pv-grid[data-font=sharetech], .pv-grid[data-font=vt323] { font-family: ui-monospace, monospace; }
 .pv-widget { position: absolute; padding: calc(var(--pv-gap, 6px) / 2); container-type: size; }
-.pv-card { height: 100%; width: 100%; border-radius: var(--pv-radius, 12px); background: color-mix(in srgb, var(--pv-fg) 8%, var(--pv-bg)); border: 1px solid color-mix(in srgb, var(--pv-fg) 12%, var(--pv-bg)); overflow: hidden; padding: min(12px,8cqmin); display: flex; }
+.pv-card { position: relative; height: 100%; width: 100%; border-radius: var(--pv-radius, 12px); background: color-mix(in srgb, var(--pv-fg) 8%, var(--pv-bg)); border: 1px solid color-mix(in srgb, var(--pv-fg) 12%, var(--pv-bg)); overflow: hidden; padding: min(12px,8cqmin); display: flex; }
 .pv-widget { --accent: var(--pv-accent); }
 .pv-center { margin: auto; text-align: center; max-width: 100%; }
 .pv-big { font-size: min(26cqh, 20cqw); font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -316,13 +316,37 @@ table.phones td { padding: 4px 6px; border-top: 1px solid var(--line); }
 }
 @media (max-width: 500px) { #topbar .spacer { flex-basis: 100%; height: 0; } .chip { font-size: 11px; } .brand img { width: 24px; height: 24px; } }
 
-.quotas { display: flex; gap: 2cqmin; min-width: 0; flex: 1; }
-.quota { padding: 3cqmin; display: flex; flex-direction: column; gap: 1cqmin; min-width: 0; min-height: 0; flex: 1; font-size: min(14px,4.7cqmin); background: color-mix(in srgb,var(--provider) 6%,var(--pv-bg)); border-radius: 4cqmin; overflow: hidden; }
-.quota-head { display: flex; justify-content: space-between; align-items: center; }
-.quota-head b { display: flex; align-items: center; gap: .4em; }
-.quota-head b::before { content: ''; width: .7em; height: .7em; background: var(--provider); border-radius: 50%; }
-.quota small { opacity: .75; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; font-size: min(12px,3.3cqmin); }
+.quotas { position: absolute; inset: 0; display: flex; gap: 1.5cqmin; }
+.quota { container-type: size; position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 5cqmin; overflow: hidden; border-radius: var(--pv-radius,12px); font-size: min(14px,6cqmin);
+  border: 1px solid color-mix(in srgb,var(--glow) 34%,transparent);
+  background: radial-gradient(ellipse 52% 56% at 50% 52%,color-mix(in srgb,var(--glow) 28%,transparent),transparent 72%), linear-gradient(color-mix(in srgb,var(--glow) 17%,var(--pv-bg,#0b0d12)),color-mix(in srgb,var(--glow) 5%,var(--pv-bg,#0b0d12))); }
+.quota-head { display: flex; align-items: center; gap: .45em; font-size: min(20px,9cqh,9cqw); line-height: 1.2; }
+.quota-mark { width: 1.45em; height: 1.45em; flex: none; }
+.quota-head em { font: 600 .62em/1.7 inherit; font-style: normal; padding: 0 .7em; border-radius: 9em; color: var(--to); background: color-mix(in srgb,var(--glow) 28%,transparent); }
+.quota-head small { margin-left: auto; font-size: .65em; opacity: .6; }
+.quota small { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .quota-arcs { display: block; min-height: 0; flex: 1; width: 100%; }
+.quota-lit { filter: drop-shadow(0 0 5px color-mix(in srgb,var(--glow) 80%,transparent)); }
+.quota-resets { display: flex; text-align: center; }
+.quota-resets > div { flex: 1; min-width: 0; display: grid; }
+.quota-resets > div + div { border-left: 1px solid color-mix(in srgb,var(--pv-fg) 13%,transparent); }
+.quota-resets small { font-size: min(11px,4.6cqh); opacity: .6; }
+.quota-resets b { font-size: min(14px,6cqh); }
+.quota-extra { display: grid; text-align: center; font-size: min(11px,4.6cqh); opacity: .7; }
+.quota-extra:empty { display: none; }
+.quota-note { text-align: center; font-size: min(10.5px,4.4cqh); opacity: .65; }
+.quota-empty { flex: 1; display: grid; place-content: center; justify-items: center; text-align: center; gap: .3em; font-size: min(14px,9cqh); }
+.quota-empty .quota-mark { width: 3em; height: 3em; }
+.quota-empty span { opacity: .6; }
+.quota.small { flex-direction: row; align-items: center; gap: 5cqw; }
+.quota.small .quota-arcs { flex: 0 0 56%; height: 100%; }
+.quota-side { flex: 1; min-width: 0; display: grid; align-content: space-evenly; height: 100%; line-height: 1.05; }
+.quota-side > b { color: var(--to); font-size: min(15px,13cqh); }
+.quota-side > b i { display: inline-block; width: .4em; height: .4em; border-radius: 50%; background: #ff9f43; vertical-align: middle; }
+.quota-side div { display: grid; }
+.quota-side strong { font-size: min(26px,22cqh); }
+.quota-side strong small { font-size: .55em; opacity: .62; }
+.quota-side span { font-size: min(11px,10cqh); opacity: .6; }
 .quota-original-rings { display: flex; flex: 1; min-height: 0; align-items: stretch; gap: 4px; }
 .quota-original-ring { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; }
 .quota-original-ring svg { flex: 1; min-height: 0; width: 100%; }
@@ -337,17 +361,6 @@ table.phones td { padding: 4px 6px; border-top: 1px solid var(--line); }
 .quota-pages { display: flex; justify-content: center; gap: 4px; padding-top: 3px; }
 .quota-pages i { width: 4px; height: 4px; border-radius: 50%; background: var(--pv-fg); opacity: .25; }
 .quota-pages i.active { background: var(--pv-accent); opacity: 1; }
-.quota-extra:empty, .quota-warning .short { display: none; }
-.quota-empty { flex: 1; min-height: 0; display: grid; align-content: center; text-align: center; font-size: .82em; color: var(--pv-fg); opacity: .75; }
-.quota-warning { text-align: center; }
-.compact-quota .quota { padding: 3cqmin; border-radius: 4cqmin; font-size: 9cqmin; }
-.compact-quota .quota-head small, .compact-quota .quota-warning { font-size: 6.2cqmin; }
-.compact-quota .quota-head { gap: 5px; }
-.compact-quota .quota-head b { flex-shrink: 0; }
-.compact-quota .quota-window-label { font-size: 18px; }
-.compact-quota .quota-secondary { display: none; }
-.compact-quota .quota-warning.stale span:not(.short) { display: none; }
-.compact-quota .quota-warning.stale .short { display: inline; }
 @container (aspect-ratio < 1.1) { .quotas { flex-direction: column; } }
 
 .pv-widget[data-type=clock] .pv-big { font-size: min(39cqh,18cqw); font-weight: 500; margin-block: 5cqh; }

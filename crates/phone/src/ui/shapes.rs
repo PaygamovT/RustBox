@@ -97,9 +97,7 @@ pub fn arrow(cx: f32, cy: f32, size: f32, up: bool, col: Color) {
 
 /// Filled circle.
 pub fn circle(cx: f32, cy: f32, radius: f32, col: Color) {
-    // macroquad's `draw_circle` has 20 sides, which shows on anything larger than a dot
-    let sides = (radius * 2.5).clamp(16.0, 96.0) as u8;
-    draw_poly(cx, cy, sides, radius, 0.0, col);
+    super::style::fill_circle(cx, cy, radius, col);
 }
 
 /// Circle outline of the given stroke `thickness` (centred on `radius`).

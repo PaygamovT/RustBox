@@ -3,12 +3,11 @@
 
 use serde_json::{json, Value};
 
-use super::common::{
-    elapsed_fraction, feed_or_message, fmt_count, fmt_span, runs_out_in, sev_color, unix_ms, CRIT, WARN,
-};
+use super::card;
+use super::common::{elapsed_fraction, feed_or_message, fmt_span, unix_ms};
 use crate::core::i18n::{lang, t, t_args};
 use crate::core::layout::Rect;
-use crate::ui::shapes::{arc, circle, color, line, progress_bar, rounded_rect, with_alpha};
+use crate::ui::shapes::{arc, circle, color, line};
 use crate::ui::text::{Align, Weight};
 use crate::widgets::{Action, DrawCtx, SwipeDir, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 use macroquad::prelude::Vec2;
@@ -68,7 +67,8 @@ struct Quotas {
 
 impl WidgetImpl for Quotas {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
-        let r = cx.inner(rect);
+        // the cards are the whole tile: no frame inside a frame
+        let r = rect;
         self.dot_area = None;
         self.pages = 0;
         let fallback;
@@ -81,7 +81,7 @@ impl WidgetImpl for Quotas {
         };
         let cards = selected_cards(data, w);
         if cards.is_empty() {
-            return quota_notice(cx, r, t("p.quota.pick"));
+            return quota_notice(cx, cx.inner(r), t("p.quota.pick"));
         }
         let list = w.opt_str("layout") == Some("list");
         self.list = list;
@@ -108,9 +108,9 @@ impl WidgetImpl for Quotas {
         let n = per_page.min(cards.len() - first);
         let shown = &cards[first..first + n];
         let dots = cards.len() > n;
-        let body = if dots { Rect::new(r.x, r.y, r.w, r.h - 10.0) } else { r };
+        let body = if dots { Rect::new(r.x, r.y, r.w, r.h - 12.0) } else { r };
         // wide widgets put the cards side by side, tall ones stack them
-        let gap = 8.0;
+        let gap = 6.0;
         let horizontal = !list && body.w >= body.h * 1.1;
         for (i, c) in shown.iter().enumerate() {
             let cr = if horizontal {
@@ -120,18 +120,23 @@ impl WidgetImpl for Quotas {
                 let ch = (body.h - gap * (n as f32 - 1.0)) / n as f32;
                 Rect::new(body.x, body.y + i as f32 * (ch + gap), body.w, ch)
             };
-            let sess = (c["id"] == "codex").then_some(session).flatten();
-            draw_card(cx, cr, c, sess, now, show_extra, show_reset, rings, compact);
+            let options = card::Options {
+                session: (c["id"] == "codex").then_some(session).flatten(),
+                extra: show_extra,
+                reset: show_reset,
+                rings,
+            };
+            card::draw(cx, cr, c, &options, now);
         }
         if dots {
             let pages = self.pages;
             let pitch = (r.w / pages as f32).min(16.0);
             let total_w = pages as f32 * pitch;
-            let area = Rect::new(r.x + (r.w - total_w) / 2.0, r.bottom() - 10.0, total_w, 10.0);
+            let area = Rect::new(r.x + (r.w - total_w) / 2.0, r.bottom() - 12.0, total_w, 12.0);
             self.dot_area = Some(area);
             for p in 0..pages {
                 let col = if p == self.page { cx.accent() } else { cx.track() };
-                circle(area.x + (p as f32 + 0.5) * pitch, r.bottom() - 4.0, 2.5_f32.min(pitch * 0.25), col);
+                circle(area.x + (p as f32 + 0.5) * pitch, r.bottom() - 6.0, 2.5_f32.min(pitch * 0.25), col);
             }
         }
     }
@@ -182,7 +187,7 @@ fn quota_notice(cx: &DrawCtx, r: Rect, text: &str) {
         size, r.w-4.0, 0.5, Weight::Regular, cx.muted());
 }
 
-fn localized_label(language: &str, l: &Value) -> String {
+pub(super) fn localized_label(language: &str, l: &Value) -> String {
     use rustbox_protocol::locale::tr;
     let label = l["label"].as_str().unwrap_or("");
     if l["window_s"] == 18_000 || matches!(label, "5-hour" | "5-hour session") {
@@ -202,7 +207,7 @@ fn localized_label(language: &str, l: &Value) -> String {
     tr(language,key).into()
 }
 
-fn status_key(error: &str) -> &'static str {
+pub(super) fn status_key(error: &str) -> &'static str {
     let e = error.to_ascii_lowercase();
     if e.contains("429") { "p.quota.rate_limited" }
     else if e.contains("sign-in") || e.contains("signed in") || e.contains("401") || e.contains("403") { "p.quota.sign_in" }
@@ -212,14 +217,9 @@ fn status_key(error: &str) -> &'static str {
     else { "p.quota.unavailable" }
 }
 
-/// Identify windows by duration, never by feed order. A scoped weekly model limit
-/// must not take the place of the plan-wide limit.
-fn paired_limits(limits: &[Value]) -> Option<[usize; 2]> {
-    let [a,b] = plan_windows(limits);
-    Some([a?,b?])
-}
-
-fn plan_windows(limits: &[Value]) -> [Option<usize>; 2] {
+/// The 5-hour and the weekly window of the plan, identified by duration, never by feed order. A
+/// weekly limit of a single model must not take the place of the plan-wide one.
+pub(super) fn plan_windows(limits: &[Value]) -> [Option<usize>; 2] {
     let find = |seconds: i64, label: &str| {
         limits.iter().position(|l| l["window_s"] == seconds && l["label"] == label)
             .or_else(|| limits.iter().position(|l| l["window_s"] == seconds && !l["label"].as_str().unwrap_or("").contains('·')))
@@ -227,7 +227,7 @@ fn plan_windows(limits: &[Value]) -> [Option<usize>; 2] {
     [find(18_000_i64, "5-hour"), find(604_800_i64, "Weekly")]
 }
 
-fn remaining(limit: &Value) -> Option<f64> {
+pub(super) fn remaining(limit: &Value) -> Option<f64> {
     Some((100.0 - limit["percent"].as_f64()?).clamp(0.0, 100.0))
 }
 
@@ -237,54 +237,9 @@ fn duration(ms: i64) -> String {
     if lang() == "ru" { s.replace('h', " ч").replace('m', " мин").replace('d', " д") } else { s.to_owned() }
 }
 
-/// Paired arcs meet at the centre. Both read from left to right.
-fn draw_windows(cx: &DrawCtx, r: Rect, windows: [Option<&Value>; 2], now: i64, accent: macroquad::prelude::Color, show_reset: bool) {
-    use std::f32::consts::PI;
-    let radius = (r.w * 0.45).min(r.h / 2.12);
-    let x = r.x + r.w * 0.5;
-    let middle = r.y + r.h * 0.5 - radius * 0.09;
-    let stroke = (radius * 0.092).clamp(2.0, 13.0);
-    for (i, limit) in windows.into_iter().enumerate() {
-        let upper = i == 0;
-        let dir = if upper { -1.0 } else { 1.0 };
-        let rad = radius * if upper { 0.82 } else { 1.0 };
-        let y = middle + dir * stroke * 0.95;
-        let col = sev_color(limit.and_then(|l| l["severity"].as_str()).unwrap_or("normal"), accent);
-        let left = limit.and_then(remaining);
-        arc(x, y, rad, stroke, PI, PI - dir * PI, cx.track());
-        if let Some(left) = left {
-            if left <= 0.0 { circle(x - rad, y, stroke * 0.5, col); }
-            else { arc(x, y, rad, stroke, PI, PI - dir * PI * (left / 100.0) as f32, col); }
-        }
-        // The small tick is the remaining time fraction, to compare spend against pace.
-        if let Some(f) = limit.and_then(|l| elapsed_fraction(l["resets_at"].as_i64(), l["window_s"].as_i64(), now)) {
-            let a = PI - dir * PI * (1.0 - f as f32);
-            let (sn, cs) = a.sin_cos();
-            let tick = stroke * 0.85;
-            line(x + cs * (rad - tick), y + sn * (rad - tick), x + cs * (rad + tick), y + sn * (rad + tick), 1.6, cx.fg());
-        }
-        let caption = t(if upper { "p.quota.hours" } else { "p.quota.week" });
-        let detailed = rad >= 58.0 && show_reset;
-        let size = (rad * if detailed { 0.37 } else { 0.47 }).min(48.0);
-        let value_y = y + dir * rad * if detailed { 0.395 } else { 0.26 };
-        let value = left.map(|n|format!("{n:.0}%")).unwrap_or_else(||"—".into());
-        cx.fonts.draw_fit(&value, x, value_y + size * 0.34, size, rad * 1.45, 0.5, Weight::Bold, if left.is_some_and(|n| n <= 10.0) { col } else { cx.fg() });
-        let label_y = y + dir * rad * 0.70;
-        let small = (rad * 0.19).clamp(6.5, 15.0);
-        cx.fonts.draw_fit(caption, x, label_y + small * 0.34, small, rad * 1.05, 0.5, Weight::Bold, cx.muted());
-        if detailed {
-            if let Some(rs) = limit.and_then(|l|l["resets_at"].as_i64()).filter(|v| *v > now) {
-                let note = t_args("p.quota.reset", &[("time", &duration(rs - now))]);
-                cx.fonts.draw_fit(&note, x, y + dir * rad * 0.09 + small * 0.30, small * 0.87, rad * 1.7, 0.5, Weight::Regular, cx.muted());
-            }
-        }
-    }
-}
-
 /// Full circles in the original PhoneBox style. The circle represents usage,
 /// while the smaller caption explicitly labels the remaining budget.
-fn draw_original_rings(cx: &DrawCtx, area: Rect, limits: &[&Value], now: i64,
-    accent: macroquad::prelude::Color, show_reset: bool) {
+pub(super) fn draw_original_rings(cx: &DrawCtx, area: Rect, limits: &[&Value], now: i64, brand: card::Brand, show_reset: bool) {
     use std::f32::consts::{FRAC_PI_2, TAU};
     if limits.is_empty() || area.w < 10.0 || area.h < 10.0 { return; }
     let count = limits.len();
@@ -306,11 +261,15 @@ fn draw_original_rings(cx: &DrawCtx, area: Rect, limits: &[&Value], now: i64,
         let center_y = y + ((cell_h - meta_h).max(4.0)) * 0.5;
         let stroke = (radius * 0.16).clamp(1.5, 13.0);
         let used = l["percent"].as_f64().unwrap_or_default().clamp(0.0, 100.0);
-        let col = sev_color(l["severity"].as_str().unwrap_or("normal"), accent);
+        let (from, to) = brand.of(l["severity"].as_str().unwrap_or("normal"));
         let start = -FRAC_PI_2;
         arc(center_x, center_y, radius, stroke, start, start + TAU, cx.track());
         if used > 0.0 {
-            arc(center_x, center_y, radius, stroke, start, start + TAU * used as f32 / 100.0, col);
+            let end = start + TAU * used as f32 / 100.0;
+            crate::ui::style::fill_arc_gradient(center_x, center_y, radius, stroke, start, end, color(from), color(to));
+            for (a, c) in [(start, from), (end, to)] {
+                circle(center_x + a.cos() * radius, center_y + a.sin() * radius, stroke / 2.0, color(c));
+            }
         }
         if let Some(f) = elapsed_fraction(l["resets_at"].as_i64(), l["window_s"].as_i64(), now) {
             let (sin, cos) = (start + TAU * f as f32).sin_cos();
@@ -331,146 +290,6 @@ fn draw_original_rings(cx: &DrawCtx, area: Rect, limits: &[&Value], now: i64,
                 .unwrap_or_default();
             cx.fonts.draw_fit(&reset, center_x, baseline + small * 2.3, small * 0.85, cell_w - 4.0, 0.5, Weight::Regular, cx.muted());
         }
-    }
-}
-
-fn draw_card(cx: &DrawCtx, r: Rect, c: &Value, session: Option<&Value>, now: i64, show_extra: bool, show_reset: bool, rings: bool, compact_tile: bool) {
-    let accent = match c["id"].as_str() {
-        Some("claude") => color([0xff, 0x99, 0x72]),
-        Some("codex") => color([0x67, 0xc9, 0xff]),
-        _ => cx.accent(),
-    };
-    let surface = crate::ui::icons::tile_fill(color(cx.pal.card()), accent, 0.054);
-    rounded_rect(r, cx.radius, surface);
-    let p = r.inset(if r.h >= 200.0 { 14.0 } else if r.h < 125.0 { 4.0 } else { 8.0 });
-    let limits = c["limits"].as_array().map(|l| l.as_slice()).unwrap_or_default();
-    let err = c["error"].as_str().or_else(|| limits.is_empty().then_some(""));
-    let compact = compact_tile || p.h < 130.0 || p.w < 125.0;
-    // Prioritise both primary readings in a tiny tile. Keep the stale-data
-    // indicator even when secondary details cannot fit.
-    let session = session.filter(|s| !compact && s.is_object());
-    let show_reset = show_reset && !compact;
-    let show_extra = show_extra && !compact;
-    let extra = c["extra"].as_str().filter(|_| show_extra);
-    let footer_h = if compact { 10.0 } else { 15.0 };
-    let reserve = footer_h * (usize::from(extra.is_some()) + usize::from(err.is_some()) + usize::from(session.is_some())) as f32;
-    let head = if compact { 16.0 } else if p.h >= 170.0 { 30.0 } else { 22.0 };
-    let extra_h = if show_extra && !rings { limits.len().saturating_sub(2) as f32 * 17.0 } else { 0.0 };
-    let available = p.h - head - reserve - extra_h;
-    let ids = plan_windows(limits);
-    let primary_provider = matches!(c["id"].as_str(), Some("claude" | "codex"));
-    let pair = paired_limits(limits).is_some() || primary_provider && (limits.is_empty() || ids.iter().any(Option::is_some));
-    let name = c["name"].as_str().unwrap_or("?");
-    let plan = c["plan"].as_str().unwrap_or("");
-    let info = if rings {
-        t("p.quota.used").to_owned()
-    } else if !limits.is_empty() || pair {
-        if plan.is_empty() || p.w < 215.0 { t("p.quota.left").to_owned() } else { format!("{plan}   ·   {}", t("p.quota.left")) }
-    } else { plan.to_owned() };
-    let size = if compact { 10.5 } else if head == 30.0 { 18.0 } else { 14.0 };
-    let icon = if compact { 12.0 } else { 19.0 };
-    let shift = icon + 4.0;
-    let info_size = if compact { 8.0 } else { 12.0 };
-    let pw = (p.w * 0.43).min(cx.fonts.width(&info, info_size, Weight::Regular) + 2.0);
-    let center_y = p.y + if compact { 7.0 } else { 9.0 };
-    crate::ui::icons::draw(if c["id"] == "claude" { "sun" } else { "terminal" }, p.x + icon * 0.5, center_y, icon, accent);
-    cx.fonts.draw_fit(name, p.x + shift, center_y + size * 0.34, size, (p.w - pw - shift - 3.0).max(8.0), 0.0, Weight::Bold, cx.fg());
-    cx.fonts.draw_fit(&info, p.right(), center_y + info_size * 0.34, info_size, pw, 1.0, Weight::Regular, cx.muted());
-    let mut y = p.y + head;
-    if limits.is_empty() && (rings || !pair) {
-        quota_notice(cx, Rect::new(p.x, y, p.w, (p.bottom() - y).max(0.0)), t(status_key(err.unwrap_or(""))));
-        return;
-    }
-    if rings {
-        let selected: Vec<&Value> = if show_extra {
-            limits.iter().collect()
-        } else if let Some([a, b]) = paired_limits(limits) {
-            vec![&limits[a], &limits[b]]
-        } else { limits.iter().take(2).collect() };
-        draw_original_rings(cx, Rect::new(p.x, y, p.w, available.max(0.0)), &selected, now, accent, show_reset);
-    } else if pair && available >= 20.0 {
-        draw_windows(cx, Rect::new(p.x, y, p.w, available), ids.map(|i| i.map(|i| &limits[i])), now, accent, show_reset);
-        y += available;
-        for (i, l) in limits.iter().enumerate() {
-            if show_extra && !ids.contains(&Some(i)) {
-                let extra = format!("{}   {:.0}%", localized_label(lang(), l), remaining(l).unwrap_or_default());
-                cx.fonts.draw_fit(&extra, p.x, y + 12.0, 12.0, p.w, 0.0, Weight::Regular, cx.muted());
-                y += 17.0;
-            }
-        }
-    } else {
-        draw_bars(cx, p, y, reserve, limits, now, show_reset);
-    }
-    let mut by = p.bottom();
-    if let Some(s) = session.filter(|s| s.is_object()) {
-        let mut parts = Vec::new();
-        if let Some(m) = s["model"].as_str() {
-            parts.push(m.to_string());
-        }
-        if let Some(f) = s["folder"].as_str() {
-            parts.push(f.to_string());
-        }
-        if let (Some(u), Some(wd)) = (s["context_used"].as_f64(), s["context_window"].as_f64().filter(|w| *w > 0.0)) {
-            parts.push(format!("ctx {} / {}", fmt_count(u), fmt_count(wd)));
-        }
-        if !parts.is_empty() {
-            cx.fonts.draw_aligned(&parts.join(" · "), p.x, by - 2.0, p.w, 11.0, Align::Left, Weight::Regular, cx.muted());
-            by -= 14.0;
-        }
-    }
-    if let Some(x) = extra {
-        cx.fonts.draw_aligned(x, p.x, by - 2.0, p.w, 11.0, Align::Left, Weight::Regular, cx.muted());
-        by -= 14.0;
-    }
-    if let Some(e) = err {
-        let msg = if limits.is_empty() { t(status_key(e)).to_owned() }
-        else if compact { t("p.quota.stale").to_owned() }
-        else { format!("{} · {}", t("p.quota.stale"), t(status_key(e))) };
-        cx.fonts.draw_fit(&msg, p.x+p.w*0.5, by - 2.0, if compact { 8.0 } else { 10.0 }, p.w, 0.5, Weight::Regular, color(WARN));
-    }
-}
-
-fn draw_bars(cx: &DrawCtx, p: Rect, mut y: f32, reserve: f32, limits: &[Value], now: i64, show_reset: bool) {
-    let avail = (p.bottom() - y - reserve).max(10.0);
-    let row_h = (avail / limits.len() as f32).clamp(27.0, 56.0);
-    let detailed = row_h >= 40.0;
-    for l in limits {
-        if y + row_h > p.bottom() - reserve + 1.0 {
-            break;
-        }
-        let pct = l["percent"].as_f64().unwrap_or(0.0);
-        let col = sev_color(l["severity"].as_str().unwrap_or("normal"), cx.accent());
-        let label = localized_label(lang(), l);
-        let pct_text = remaining(l).map_or_else(|| "—".into(), |left| format!("{left:.0}%"));
-        let pw = cx.fonts.width(&pct_text, 14.0, Weight::Bold);
-        cx.fonts.draw_aligned(&label, p.x, y + 12.0, p.w - pw - 8.0, 12.0, Align::Left, Weight::Regular, cx.muted());
-        cx.fonts.draw(&pct_text, p.right() - pw, y + 13.0, 14.0, Weight::Bold, col);
-        let bar = Rect::new(p.x, y + 19.0, p.w, 6.0);
-        progress_bar(bar, (remaining(l).unwrap_or(0.0) / 100.0) as f32, cx.track(), col);
-        if let Some(f) = elapsed_fraction(l["resets_at"].as_i64(), l["window_s"].as_i64(), now) {
-            let x = bar.x + bar.w * (1.0 - f as f32);
-            line(x, bar.y - 3.0, x, bar.bottom() + 3.0, 2.0, with_alpha(cx.pal.fg, 0.85));
-        }
-        if detailed && show_reset {
-            let mut sub = String::new();
-            if let Some(rs) = l["resets_at"].as_i64().filter(|r| *r > now) {
-                sub = t_args("p.quota.reset", &[("time", &duration(rs-now))]);
-            } else if let Some(d) = l["desc"].as_str() {
-                sub = d.to_string();
-            }
-            let elapsed = elapsed_fraction(l["resets_at"].as_i64(), l["window_s"].as_i64(), now);
-            let mut sub_col = cx.muted();
-            if let (Some(e), Some(ws)) = (elapsed, l["window_s"].as_i64()) {
-                if let Some(out) = runs_out_in(pct, e, ws) {
-                    sub = t_args("p.quota.full_in", &[("time", &duration(out))]);
-                    sub_col = color(CRIT);
-                }
-            }
-            if !sub.is_empty() {
-                cx.fonts.draw_aligned(&sub, p.x, y + 38.0, p.w, 11.0, Align::Left, Weight::Regular, sub_col);
-            }
-        }
-        y += row_h;
     }
 }
 
@@ -495,7 +314,8 @@ impl WidgetImpl for QuotaRing {
             return quota_notice(cx, Rect::new(r.x, r.y + 18.0, r.w, r.h - 18.0), msg);
         };
         let pct = l["percent"].as_f64().unwrap_or(0.0);
-        let col = sev_color(l["severity"].as_str().unwrap_or("normal"), cx.accent());
+        let (from, to) = card::brand(id, cx.pal.accent).of(l["severity"].as_str().unwrap_or("normal"));
+        let col = color(crate::core::model::mix(from, to, 0.5));
         let label_h = 16.0;
         let d = (r.w.min(r.h - label_h * 2.0)).max(20.0);
         let (cxm, cym) = (r.x + r.w / 2.0, r.y + label_h + d / 2.0);
@@ -504,7 +324,11 @@ impl WidgetImpl for QuotaRing {
         arc(cxm, cym, rad, th, 0.0, std::f32::consts::TAU * 0.9999, cx.track());
         let start = -std::f32::consts::FRAC_PI_2;
         if pct > 0.0 {
-            arc(cxm, cym, rad, th, start, start + std::f32::consts::TAU * (pct / 100.0).clamp(0.0, 1.0) as f32 * 0.9999, col);
+            let end = start + std::f32::consts::TAU * (pct / 100.0).clamp(0.0, 1.0) as f32 * 0.9999;
+            crate::ui::style::fill_arc_gradient(cxm, cym, rad, th, start, end, color(from), color(to));
+            for (a, c) in [(start, from), (end, to)] {
+                circle(cxm + rad * a.cos(), cym + rad * a.sin(), th / 2.0, color(c));
+            }
         }
         let now = unix_ms();
         if let Some(f) = elapsed_fraction(l["resets_at"].as_i64(), l["window_s"].as_i64(), now) {
@@ -549,8 +373,7 @@ mod tests {
             {"window_s":18000,"label":"5-hour","percent":100}
         ]);
         let rows = limits.as_array().unwrap();
-        assert_eq!(paired_limits(rows), Some([2, 1]));
-        assert_eq!(paired_limits(&rows[..2]), None);
+        assert_eq!(plan_windows(rows), [Some(2), Some(1)]);
         assert_eq!(remaining(&rows[1]), Some(88.0));
         assert_eq!(remaining(&rows[2]), Some(0.0));
         assert_eq!(remaining(&Value::Null), None);

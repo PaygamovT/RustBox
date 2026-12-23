@@ -2,6 +2,8 @@
 //!
 //! * Claude: `GET api.anthropic.com/api/oauth/usage` with the OAuth token Claude Code keeps in
 //!   `~/.claude/.credentials.json` (read only, never refreshed: Claude Code does that itself).
+//!   That endpoint soon answers 429, so its pace is adaptive and Claude Code's own `/usage`
+//!   ([`super::claude_cli`]) fills in. The last reading is kept, also across restarts.
 //! * Codex: the newest `~/.codex/sessions/**/rollout-*.jsonl` files (local, nothing is sent).
 //! * Ollama / Z.ai: the API key from the secret `ollama_api_key` / `zai_api_key` (or the
 //!   environment variable `OLLAMA_API_KEY` / `ZAI_API_KEY`), sent to that provider only.
@@ -11,15 +13,16 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Result;
 use serde_json::{json, Value};
 
+use super::claude_cli;
 use super::util::{iso_ms, mtime_ms, num, severity, tail_text};
 use super::Paths;
-use crate::platform::{Provider, ProviderCtx, Registry};
+use crate::platform::{HttpClient, Provider, ProviderCtx, Registry};
 
 /// Base URLs (overridable so tests use a fake server).
 #[derive(Clone)]
@@ -27,6 +30,8 @@ pub struct Endpoints {
     pub claude: String,
     pub ollama: String,
     pub zai: String,
+    /// Claude Code's program (`None` = do not use it).
+    pub claude_cli: Option<PathBuf>,
 }
 
 impl Default for Endpoints {
@@ -35,6 +40,7 @@ impl Default for Endpoints {
             claude: "https://api.anthropic.com/api/oauth/usage".into(),
             ollama: "https://ollama.com/api/balance".into(),
             zai: "https://api.z.ai/api/monitor/usage/quota/limit".into(),
+            claude_cli: None,
         }
     }
 }
@@ -50,6 +56,8 @@ impl Endpoints {
             }
         };
         pick("RUSTBOX_CLAUDE_USAGE_URL", &mut e.claude);
+        // a fake endpoint must not be mixed with the real account
+        e.claude_cli = (e.claude == Endpoints::default().claude).then(claude_cli::find).flatten();
         pick("RUSTBOX_OLLAMA_URL", &mut e.ollama);
         pick("RUSTBOX_ZAI_URL", &mut e.zai);
         e
@@ -73,24 +81,21 @@ const UNSUPPORTED: [(&str, &str); 10] = [
 const HEALTHY_MS: i64 = 180_000;
 const LOCAL_MS: i64 = 30_000;
 const FAILED_MS: i64 = 300_000;
-const CLAUDE_CACHE_MAX_AGE_MS: i64 = 24 * 60 * 60 * 1000;
 
-/// Reuse the most recent reading across agent restarts. The file contains only
-/// the displayed quota card and the credentials file's modification timestamp.
-fn cached_claude(ctx: &ProviderCtx, signed_in: Option<i64>, now: i64) -> Option<Value> {
-    let signed_in = signed_in?;
-    let data = std::fs::read(ctx.data_dir.join("claude-quota-cache.json")).ok()?;
-    let cached: Value = serde_json::from_slice(&data).ok()?;
-    let card = &cached["card"];
-    let age = now.checked_sub(card["updated_at"].as_i64()?)?;
-    if cached["signed_in"] != signed_in || !(0..=CLAUDE_CACHE_MAX_AGE_MS).contains(&age)
-        || card["id"] != "claude" || !card["limits"].as_array().is_some_and(|l| !l.is_empty()) {
-        return None;
-    }
-    Some(card.clone())
-}
+/// Pause between two requests to Claude's usage endpoint; doubles while it answers 429.
+const DIRECT_MIN_MS: i64 = 300_000;
+const DIRECT_MAX_MS: i64 = 3_600_000;
+/// Pause between two runs of Claude Code's `/usage`, and after one that failed.
+const CLI_MS: i64 = 900_000;
+const CLI_FAILED_MS: i64 = 1_800_000;
+/// Claude's numbers are shown without a warning for this long.
+const CLAUDE_FRESH_MS: i64 = 1_500_000;
+const CLAUDE_CACHE_MAX_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+const CLAUDE_CACHE_FILE: &str = "claude-quota-cache.json";
+/// A sample waits this long for a running refresh, then answers with what it has.
+const CLAUDE_WAIT: Duration = Duration::from_secs(6);
 
-fn limit(
+pub(super) fn limit(
     label: &str,
     percent: f64,
     resets: Option<i64>,
@@ -246,15 +251,27 @@ fn claude_extra(root: &Value) -> Option<String> {
     }
 }
 
-fn fetch_claude(ctx: &ProviderCtx, paths: &Paths, ep: &Endpoints, now: i64) -> Result<Value> {
+/// Why Claude's endpoint gave no numbers.
+struct Refused {
+    why: String,
+    /// It asked us to slow down (seconds, when it said how long).
+    throttled: Option<i64>,
+}
+
+impl From<anyhow::Error> for Refused {
+    fn from(e: anyhow::Error) -> Self {
+        Refused { why: e.to_string(), throttled: None }
+    }
+}
+
+fn fetch_claude(http: &HttpClient, paths: &Paths, ep: &Endpoints, now: i64) -> std::result::Result<Value, Refused> {
     let (token, plan, expires) = read_claude_credentials(&paths.claude_dir().join(".credentials.json"))?;
     if expires.is_some_and(|e| e > 0 && e <= now) {
-        anyhow::bail!("The Claude sign-in expired; it refreshes when Claude Code runs");
+        return Err(anyhow::anyhow!("The Claude sign-in expired; it refreshes when Claude Code runs").into());
     }
     let auth = format!("Bearer {token}");
-    let body = ctx
-        .http
-        .get_json(
+    let (status, wait, body) = http
+        .get_json_status(
             &ep.claude,
             &[
                 ("Authorization", &auth),
@@ -263,11 +280,150 @@ fn fetch_claude(ctx: &ProviderCtx, paths: &Paths, ep: &Endpoints, now: i64) -> R
             ],
         )
         .map_err(|e| anyhow::anyhow!("Could not fetch Claude quota: {}", short_error(&e)))?;
+    if status != 200 {
+        return Err(Refused {
+            why: format!("Could not fetch Claude quota: http status {status}"),
+            throttled: (status == 429).then_some(wait.unwrap_or(0) as i64),
+        });
+    }
     let limits = parse_claude_limits(&body);
     if limits.is_empty() {
-        anyhow::bail!("Anthropic sent a quota reply this version does not recognize");
+        return Err(anyhow::anyhow!("Anthropic sent a quota reply this version does not recognize").into());
     }
     Ok(card("claude", "Claude", &plan, limits, claude_extra(&body), now))
+}
+
+/// Which account Claude Code is signed in to (a hash): its numbers survive a renewed token but
+/// not a change of account.
+fn claude_account(paths: &Paths) -> String {
+    use sha2::{Digest, Sha256};
+    let dir = paths.claude_dir();
+    let file = [dir.join(".claude.json"), paths.home.join(".claude.json")].into_iter().find(|p| p.is_file());
+    let id = file
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|v| v["oauthAccount"]["accountUuid"].as_str().map(str::to_string))
+        .unwrap_or_default();
+    hex::encode(&Sha256::digest(id.as_bytes())[..8])
+}
+
+fn has_limits(card: &Value) -> bool {
+    card["limits"].as_array().is_some_and(|l| !l.is_empty())
+}
+
+/// The reading an earlier run of the agent left. The file holds only the card and the account hash.
+fn cached_claude(data_dir: &Path, account: &str, now: i64) -> Option<Value> {
+    let data = std::fs::read(data_dir.join(CLAUDE_CACHE_FILE)).ok()?;
+    let mut cached: Value = serde_json::from_slice(&data).ok()?;
+    let card = cached["card"].take();
+    let age = now.checked_sub(card["updated_at"].as_i64()?)?;
+    // files of the previous version have no `account`
+    let same = cached["account"].as_str().is_none_or(|a| a == account);
+    (same && card["id"] == "claude" && has_limits(&card) && (0..=CLAUDE_CACHE_MAX_AGE_MS).contains(&age)).then_some(card)
+}
+
+/// Windows that ended since the reading start again from zero.
+fn roll_over(card: &mut Value, now: i64) {
+    for l in card["limits"].as_array_mut().into_iter().flatten() {
+        if l["resets_at"].as_i64().is_some_and(|r| r <= now) {
+            l["percent"] = json!(0.0);
+            l["severity"] = json!("normal");
+            l["resets_at"] = Value::Null;
+        }
+    }
+}
+
+/// Claude's numbers and when each of the two sources may be asked again (unix ms).
+#[derive(Default)]
+struct Claude {
+    card: Option<Value>,
+    error: Option<String>,
+    loaded: bool,
+    busy: bool,
+    next_at: i64,
+    direct_at: i64,
+    direct_wait: i64,
+    cli_at: i64,
+    signed_in: Option<i64>,
+    account: String,
+}
+
+impl Claude {
+    /// What the widget gets: the last reading, with the reason next to it once it is old.
+    fn shown(&self, now: i64) -> Value {
+        let Some(mut c) = self.card.clone() else {
+            return error_card("claude", "Claude", self.error.as_deref().unwrap_or("waiting"));
+        };
+        roll_over(&mut c, now);
+        if now - c["updated_at"].as_i64().unwrap_or(0) > CLAUDE_FRESH_MS {
+            c["error"] = json!(self.error.as_deref().unwrap_or("waiting"));
+        }
+        c
+    }
+}
+
+/// One round: the endpoint when it may be asked, else (or when it refuses) Claude Code.
+fn refresh_claude(state: &Mutex<Claude>, http: &HttpClient, data_dir: &Path, paths: &Paths, ep: &Endpoints, now: i64) {
+    let (direct_due, cli_due, mut wait) = {
+        let s = lock(state);
+        (s.direct_at <= now, s.cli_at <= now, s.direct_wait.max(DIRECT_MIN_MS))
+    };
+    let (mut card, mut error, mut direct_at, mut cli_at) = (None, None, None, None);
+    if direct_due {
+        match fetch_claude(http, paths, ep, now) {
+            Ok(c) => {
+                card = Some(c);
+                wait = (wait / 2).max(DIRECT_MIN_MS);
+            }
+            Err(r) => {
+                if let Some(s) = r.throttled {
+                    wait = (wait * 2).max(s * 1000).min(DIRECT_MAX_MS);
+                }
+                error = Some(r.why);
+            }
+        }
+        direct_at = Some(now + wait);
+    }
+    let signed_in = read_claude_credentials(&paths.claude_dir().join(".credentials.json"));
+    if let (None, true, Some(cli), Ok((_, plan, _))) = (&card, cli_due, &ep.claude_cli, &signed_in) {
+        match claude_cli::limits(cli, data_dir, now) {
+            Ok(l) => {
+                card = Some(self::card("claude", "Claude", plan, l, None, now));
+                cli_at = Some(now + CLI_MS);
+            }
+            Err(e) => {
+                error.get_or_insert_with(|| e.to_string());
+                cli_at = Some(now + CLI_FAILED_MS);
+            }
+        }
+    }
+    let mut s = lock(state);
+    s.busy = false;
+    s.direct_wait = wait;
+    s.direct_at = direct_at.unwrap_or(s.direct_at);
+    s.cli_at = cli_at.unwrap_or(s.cli_at);
+    let next = match (&card, &ep.claude_cli) {
+        (Some(_), _) => now + DIRECT_MIN_MS,
+        (None, Some(_)) => s.direct_at.min(s.cli_at),
+        (None, None) => s.direct_at,
+    };
+    s.next_at = next.max(now + 60_000);
+    match card {
+        Some(c) => {
+            let data = json!({ "account": s.account, "card": c });
+            s.card = Some(c);
+            s.error = None;
+            drop(s);
+            if let Ok(bytes) = serde_json::to_vec(&data) {
+                let _ = crate::store::write_atomic(&data_dir.join(CLAUDE_CACHE_FILE), &bytes);
+            }
+        }
+        None => s.error = error.or(s.error.take()),
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// An HTTP error cut short (ureq errors never carry request headers, but be safe).
@@ -305,13 +461,12 @@ fn newest_rollouts(root: &Path, take: usize) -> Vec<(i64, PathBuf)> {
 }
 
 /// Reads the codex card from the newest session logs; also the latest local session details.
-fn read_codex(paths: &Paths, now: i64) -> Result<(Value, Option<Value>)> {
-    let root = paths.codex_dir().join("sessions");
-    if !root.is_dir() {
-        anyhow::bail!("No Codex sessions on this PC");
-    }
-    for (mtime, file) in newest_rollouts(&root, 5) {
-        let Some(text) = tail_text(&file, 512 * 1024) else { continue };
+fn read_codex(files: &[(i64, PathBuf)], now: i64) -> Result<(Value, Option<Value>)> {
+    for (mtime, file) in files {
+        let mtime = *mtime;
+        // a long answer or a screenshot can push the last reading far from the end of the file
+        let text = [512 * 1024, 12 * 1024 * 1024].iter().find_map(|n| tail_text(file, *n).filter(|t| t.contains("\"rate_limits\":{")));
+        let Some(text) = text else { continue };
         let mut rate: Option<Value> = None;
         let mut tokens: Option<Value> = None;
         let mut model: Option<String> = None;
@@ -371,7 +526,7 @@ fn read_codex(paths: &Paths, now: i64) -> Result<(Value, Option<Value>)> {
             None
         };
         let plan = rl["plan_type"].as_str().map_or_else(|| "Codex".into(), capitalize);
-        let cwd = super::util::head_line(&file, 64 * 1024)
+        let cwd = super::util::head_line(file, 64 * 1024)
             .and_then(|l| serde_json::from_str::<Value>(&l).ok())
             .and_then(|v| v["payload"]["cwd"].as_str().map(String::from));
         let session = json!({
@@ -497,8 +652,6 @@ fn fetch_keyed(ctx: &ProviderCtx, id: &str, ep: &Endpoints, now: i64) -> Result<
 struct Slot {
     card: Option<Value>,
     next_at: i64,
-    /// When the sign-in file was last written: a new sign-in is tried at once.
-    signed_in: Option<i64>,
 }
 
 struct Quotas {
@@ -506,59 +659,115 @@ struct Quotas {
     ep: Endpoints,
     slots: Mutex<HashMap<String, Slot>>,
     codex_session: Mutex<Option<Value>>,
+    /// Codex logs the last answer was read from; unchanged files are not read again.
+    codex_seen: Mutex<Option<CodexSeen>>,
+    claude: Arc<Mutex<Claude>>,
 }
+
+type CodexSeen = (Vec<(i64, PathBuf)>, (Value, Option<Value>));
 
 impl Quotas {
     fn new(paths: Paths, ep: Endpoints) -> Quotas {
-        Quotas { paths, ep, slots: Mutex::default(), codex_session: Mutex::default() }
+        Quotas { paths, ep, slots: Mutex::default(), codex_session: Mutex::default(), codex_seen: Mutex::default(), claude: Arc::default() }
+    }
+
+    /// Never blocks for long and never starts two refreshes at once, however many feeds ask.
+    fn claude_card(&self, ctx: &ProviderCtx, now: i64) -> Value {
+        let signed_in = mtime_ms(&self.paths.claude_dir().join(".credentials.json"));
+        let start = {
+            let mut s = lock(&self.claude);
+            if !s.loaded || s.signed_in != signed_in {
+                let account = claude_account(&self.paths);
+                if s.loaded && s.account != account {
+                    s.card = None;
+                }
+                if !s.loaded {
+                    s.card = cached_claude(&ctx.data_dir, &account, now);
+                }
+                // a new or renewed sign-in is tried at once
+                (s.loaded, s.signed_in, s.account) = (true, signed_in, account);
+                (s.next_at, s.direct_at) = (0, 0);
+                s.error = None;
+            }
+            let start = !s.busy && s.next_at <= now;
+            s.busy |= start;
+            start
+        };
+        if start {
+            let (tx, rx) = mpsc::channel();
+            let (state, http, dir) = (self.claude.clone(), ctx.http.clone(), ctx.data_dir.clone());
+            let (paths, ep) = (self.paths.clone(), self.ep.clone());
+            let spawned = std::thread::Builder::new().name("rustbox-claude".into()).spawn(move || {
+                refresh_claude(&state, &http, &dir, &paths, &ep, now);
+                let _ = tx.send(());
+            });
+            match spawned {
+                Ok(_) => {
+                    let _ = rx.recv_timeout(CLAUDE_WAIT);
+                }
+                Err(_) => lock(&self.claude).busy = false,
+            }
+        }
+        // another feed may be asking right now: with nothing to show yet, wait for its answer
+        let until = std::time::Instant::now() + CLAUDE_WAIT;
+        loop {
+            let s = lock(&self.claude);
+            if !s.busy || s.card.is_some() || std::time::Instant::now() >= until {
+                return s.shown(now);
+            }
+            drop(s);
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    }
+
+    fn codex_card(&self, now: i64) -> Result<Value> {
+        let root = self.paths.codex_dir().join("sessions");
+        if !root.is_dir() {
+            anyhow::bail!("No Codex sessions on this PC");
+        }
+        let files = newest_rollouts(&root, 12);
+        let mut seen = lock(&self.codex_seen);
+        if seen.as_ref().is_none_or(|(f, _)| *f != files) {
+            let read = read_codex(&files, now)?;
+            *seen = Some((files, read));
+        }
+        let (mut card, session) = seen.as_ref().map(|(_, r)| r.clone()).unwrap_or_default();
+        roll_over(&mut card, now);
+        *lock(&self.codex_session) = session;
+        Ok(card)
     }
 
     fn card_for(&self, ctx: &ProviderCtx, id: &str, now: i64) -> Value {
         if let Some((_, name)) = UNSUPPORTED.iter().find(|(i, _)| *i == id) {
             return error_card(id, name, "Not supported by RustBox yet");
         }
-        if !matches!(id, "claude" | "codex" | "ollama" | "zai") {
+        if id == "claude" {
+            return self.claude_card(ctx, now);
+        }
+        if !matches!(id, "codex" | "ollama" | "zai") {
             return error_card(id, &display_name(id), "Unknown provider");
         }
-        let signed_in = (id == "claude").then(|| mtime_ms(&self.paths.claude_dir().join(".credentials.json"))).flatten();
         let (prev, due) = {
-            let slots = self.slots.lock().unwrap();
+            let slots = lock(&self.slots);
             let s = slots.get(id);
-            (s.filter(|s| s.signed_in == signed_in).and_then(|s| s.card.clone()), s.is_none_or(|s| s.next_at <= now || s.signed_in != signed_in))
+            (s.and_then(|s| s.card.clone()), s.is_none_or(|s| s.next_at <= now))
         };
         if !due {
             return prev.unwrap_or_else(|| error_card(id, &display_name(id), "waiting"));
         }
-        let prev = prev.or_else(|| (id == "claude").then(|| cached_claude(ctx, signed_in, now)).flatten());
-        let result = match id {
-            "claude" => fetch_claude(ctx, &self.paths, &self.ep, now),
-            "codex" => read_codex(&self.paths, now).map(|(c, s)| {
-                *self.codex_session.lock().unwrap() = s;
-                c
-            }),
-            _ => fetch_keyed(ctx, id, &self.ep, now),
-        };
         let local = id == "codex";
+        let result = if local { self.codex_card(now) } else { fetch_keyed(ctx, id, &self.ep, now) };
         let (card, delay) = match result {
             Ok(c) => (c, if local { LOCAL_MS } else { HEALTHY_MS }),
             Err(e) => {
                 // keep the last good reading next to the error
-                let mut c = prev
-                    .filter(|p| p["limits"].as_array().is_some_and(|l| !l.is_empty()))
-                    .unwrap_or_else(|| error_card(id, &display_name(id), ""));
+                let mut c = prev.filter(has_limits).unwrap_or_else(|| error_card(id, &display_name(id), ""));
+                roll_over(&mut c, now);
                 c["error"] = json!(e.to_string());
                 (c, if local { LOCAL_MS } else { FAILED_MS })
             }
         };
-        let mut slots = self.slots.lock().unwrap();
-        if id == "claude" && card["error"].is_null() && signed_in.is_some()
-            && card["limits"].as_array().is_some_and(|l| !l.is_empty()) {
-            let data = json!({"signed_in":signed_in,"card":card});
-            if let Ok(bytes) = serde_json::to_vec(&data) {
-                let _ = crate::store::write_atomic(&ctx.data_dir.join("claude-quota-cache.json"), &bytes);
-            }
-        }
-        slots.insert(id.to_string(), Slot { card: Some(card.clone()), next_at: now + delay, signed_in });
+        lock(&self.slots).insert(id.to_string(), Slot { card: Some(card.clone()), next_at: now + delay });
         card
     }
 }
@@ -730,19 +939,73 @@ pub(crate) mod tests {
         // within the cache window: no second request
         q.sample(&ctx(dir.path(), secrets.clone(), 60_000), Some("claude|true")).unwrap();
         assert_eq!(hits.load(Ordering::SeqCst), 1);
-        let d = q.sample(&ctx(dir.path(), secrets.clone(), 200_000), Some("claude|true")).unwrap();
+        let d = q.sample(&ctx(dir.path(), secrets.clone(), 302_000), Some("claude|true")).unwrap();
         assert_eq!(hits.load(Ordering::SeqCst), 2);
         let card = &d["providers"][0];
         assert_eq!(card["limits"][0]["percent"], 42.5, "old reading kept");
-        assert!(card["error"].as_str().unwrap().contains("Claude quota"));
-        // backed off for five minutes
-        q.sample(&ctx(dir.path(), secrets, 300_000), Some("claude|true")).unwrap();
+        assert!(card["error"].is_null(), "a recent reading needs no warning");
+        // the endpoint asked for a break: the pause doubled to ten minutes
+        q.sample(&ctx(dir.path(), secrets.clone(), 800_000), Some("claude|true")).unwrap();
         assert_eq!(hits.load(Ordering::SeqCst), 2);
+        // an old reading stays, but says why
+        let d = q.sample(&ctx(dir.path(), secrets, 1_700_000), Some("claude|true")).unwrap();
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
+        assert_eq!(d["providers"][0]["limits"][0]["percent"], 42.5);
+        assert!(d["providers"][0]["error"].as_str().unwrap().contains("429"));
         // Starting a new agent instance during a throttling period retains the reading.
         let restarted = quotas(&home, Endpoints { claude: format!("{url}/u"), ..Endpoints::default() });
-        let d = restarted.sample(&ctx(dir.path(), Arc::new(MemSecretStore::new()), 300_000), Some("claude|true")).unwrap();
-        assert_eq!(d["providers"][0]["limits"][0]["percent"],42.5);
-        assert!(d["providers"][0]["error"].as_str().unwrap().contains("Claude quota"));
+        let d = restarted.sample(&ctx(dir.path(), Arc::new(MemSecretStore::new()), 1_700_000), Some("claude|true")).unwrap();
+        assert_eq!(d["providers"][0]["limits"][0]["percent"], 42.5);
+        // Claude Code renews its token every few hours: that must not blank the widget
+        write(&home.join(".claude/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"renewed-token","subscriptionType":"max"}}"#);
+        let _ = std::fs::File::options().write(true).open(home.join(".claude/.credentials.json")).unwrap()
+            .set_modified(std::time::SystemTime::now() + Duration::from_secs(5));
+        let d = q.sample(&ctx(dir.path(), Arc::new(MemSecretStore::new()), 1_701_000), Some("claude|true")).unwrap();
+        assert_eq!(hits.load(Ordering::SeqCst), 5, "tried at once");
+        assert_eq!(d["providers"][0]["limits"][0]["percent"], 42.5);
+    }
+
+    #[test]
+    fn several_feeds_share_one_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("h");
+        write(&home.join(".claude/.credentials.json"), r#"{"claudeAiOauth":{"accessToken":"t"}}"#);
+        let hits = Arc::new(AtomicUsize::new(0));
+        let h2 = hits.clone();
+        let url = serve(move |_, _| {
+            h2.fetch_add(1, Ordering::SeqCst);
+            (200, USAGE.to_string())
+        });
+        let q = quotas(&home, Endpoints { claude: format!("{url}/u"), ..Endpoints::default() });
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| {
+                    let d = q.sample(&ctx(dir.path(), Arc::new(MemSecretStore::new()), 1_000), Some("claude|true")).unwrap();
+                    assert_eq!(d["providers"][0]["limits"][0]["percent"], 42.5, "every feed gets the answer");
+                });
+            }
+        });
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_finished_window_starts_from_zero() {
+        let mut c = card("claude", "Claude", "", vec![limit("5-hour", 97.0, Some(1_000), Some(18_000), None, None), limit("Weekly", 60.0, Some(9_000), None, None, None)], None, 1);
+        roll_over(&mut c, 5_000);
+        assert_eq!((c["limits"][0]["percent"].as_f64(), c["limits"][0]["severity"].as_str()), (Some(0.0), Some("normal")));
+        assert_eq!(c["limits"][1]["percent"], 60.0);
+    }
+
+    #[test]
+    fn codex_reading_behind_a_huge_line_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("h");
+        let rl = r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":33.0,"window_minutes":300}}}}"#;
+        let image = format!(r#"{{"type":"response_item","payload":"{}"}}"#, "A".repeat(900 * 1024));
+        write(&home.join(".codex/sessions/2026/05/01/rollout-a.jsonl"), &format!("{rl}\n{image}\n"));
+        let c = ctx(dir.path(), Arc::new(MemSecretStore::new()), 2_000_000);
+        let d = quotas(&home, Endpoints::default()).sample(&c, Some("codex|true")).unwrap();
+        assert_eq!(d["providers"][0]["limits"][0]["percent"], 33.0);
     }
 
     #[test]

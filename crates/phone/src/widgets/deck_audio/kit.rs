@@ -14,11 +14,12 @@ use crate::ui::text::{Align, Weight};
 use crate::widgets::media_input::capture;
 use crate::widgets::{Action, DrawCtx, WidgetView};
 
-/// `(data, rev)` of a feed whose last sample succeeded.
+/// `(data, rev)` of a feed that has data.
 pub fn feed<'a>(w: &'a WidgetView, id: &str) -> Option<(&'a Value, u64)> {
     // `audio-duck` also finds `audio-duck:25`
     let full = w.feed_ids().into_iter().find(|i| i == id || i.strip_prefix(id).is_some_and(|r| r.starts_with(':')))?;
-    w.feed(&full).filter(|f| f.ok).map(|f| (&f.data, f.rev))
+    // one failed sample does not blank the widget: the event still carries the last good data
+    w.feed(&full).filter(|f| f.ok || !f.data.is_null()).map(|f| (&f.data, f.rev))
 }
 
 /// Feed data, or the message to show instead (`None` data).
@@ -231,9 +232,9 @@ impl Bank {
                         track_value(mx, c.track.x, c.track.w, false)
                     };
                     let up = !pointer_down();
-                    // Windows brightness uses hardware/WMI calls, which may take
-                    // seconds. Send the final value on release to avoid a backlog.
-                    if up || (it.action != "brightness.set" && w.time - d.sent > 0.12) {
+                    // the outbox keeps only the newest position while one is on its way, so a
+                    // slow monitor causes no backlog
+                    if up || w.time - d.sent > 0.06 {
                         d.sent = w.time;
                         let mut args = it.args.clone();
                         args[it.level_key] = json!(it.scale.send(d.value));

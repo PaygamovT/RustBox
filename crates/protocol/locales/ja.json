@@ -1,4 +1,8 @@
 {
+  "p.volume.master": "音量",
+  "p.volume.system": "システム音",
+  "p.quota.updated": "{time}前に更新",
+  "p.quota.context": "コンテキスト {n}%",
   "p.quota.used": "使用済み",
   "p.quota.waiting": "利用枠を取得中…",
   "p.quota.no_data": "利用枠データなし",

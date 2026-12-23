@@ -48,8 +48,10 @@ for (const kind of ['audio-mixer', 'app-volume']) {
     if (d.supported === false) return note(c, 'Windows only');
     const pin = (w.options.application || '').trim().toLowerCase().replace(/\.exe$/, '');
     const rows = d.sessions.filter((s) => !pin || s.app.toLowerCase() === pin);
-    if (!rows.length) return note(c, 'No application is playing sound');
-    return wrap(c, w, rows.map((s) => row(c, currentLang() === 'ru' && s.app === 'System sounds' ? 'Система' : s.app, s.volume, s.muted, s.peak)).join(''));
+    // the volume of the PC itself comes first
+    const master = !pin && d.master ? [row(c, t('p.volume.master'), d.master.volume, d.master.muted, d.master.peak)] : [];
+    if (!rows.length && !master.length) return note(c, 'No application is playing sound');
+    return wrap(c, w, [...master, ...rows.map((s) => row(c, s.app === 'System sounds' ? t('p.volume.system') : s.app, s.volume, s.muted, s.peak))].join(''));
   });
 }
 

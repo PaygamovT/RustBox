@@ -527,7 +527,11 @@ impl Palette {
 
     /// Card background: the page background lifted slightly toward the foreground.
     pub fn card(&self) -> Rgb {
-        let amount = if self.card_style == CardStyle::Classic { 0.045 } else { 0.08 };
+        let amount = if self.card_style == CardStyle::Classic {
+            0.045
+        } else {
+            0.08
+        };
         mix(self.bg, self.fg, amount)
     }
 

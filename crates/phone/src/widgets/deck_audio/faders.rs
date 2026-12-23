@@ -6,10 +6,11 @@ use serde_json::{json, Value};
 
 use super::kit::*;
 use super::model::*;
+use crate::core::i18n::t;
 use crate::core::layout::Rect;
 use crate::ui::text::Weight;
 use crate::widgets::media_input::model::SpectrumPlayer;
-use crate::widgets::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
+use crate::widgets::{Action, DrawCtx, SwipeDir, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 
 pub fn register(reg: &mut WidgetRegistry) {
     reg.register("audio-mixer", || Box::new(Mixer::default()));
@@ -42,48 +43,93 @@ fn arr(d: &Value, key: &str) -> Vec<Value> {
 #[derive(Default)]
 struct Mixer {
     bank: Bank,
+    page: usize,
+    pages: usize,
+    /// The page number in the header; a tap shows the next page.
+    next: Option<Rect>,
+}
+
+/// The PC's own volume, then one fader per program. Its key cannot be a program name.
+const MASTER: &str = "<master>";
+
+fn mixer_items(d: &Value, pinned: &str) -> Vec<Fader> {
+    let fader = |key: String, label: String, s: &Value, action, mute| Fader {
+        key,
+        label,
+        value: Scale::Percent.position(s["volume"].as_f64().unwrap_or(0.0)),
+        muted: s["muted"].as_bool().unwrap_or(false),
+        peak: Some(s["peak"].as_f64().unwrap_or(0.0) as f32 / 100.0),
+        scale: Scale::Percent,
+        icon_mic: false,
+        action,
+        level_key: "level",
+        args: json!({}),
+        mute: Some((mute, json!({}))),
+        centre: false,
+    };
+    let mut items = Vec::new();
+    if pinned.is_empty() && d["master"].is_object() {
+        let m = &d["master"];
+        let mut f = fader(MASTER.into(), t("p.volume.master").into(), m, "audio.volume", "audio.mute");
+        f.mute = Some(("audio.mute", json!({ "muted": !f.muted })));
+        items.push(f);
+    }
+    for s in arr(d, "sessions") {
+        let app = s["app"].as_str().unwrap_or("?").to_string();
+        if !pinned.is_empty() && !same_app(&app, pinned) {
+            continue;
+        }
+        let label = if app == "System sounds" { t("p.volume.system").to_string() } else { app.clone() };
+        let mut f = fader(app.clone(), label, &s, "audio.app.volume", "audio.app.mute");
+        f.args = json!({ "app": app });
+        f.mute = Some(("audio.app.mute", json!({ "app": app })));
+        items.push(f);
+    }
+    items
 }
 
 impl WidgetImpl for Mixer {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
-        let r = control_title(cx, cx.inner(rect), w, "sliders", "p.mixer");
+        let full = cx.inner(rect);
+        let r = control_title(cx, full, w, "sliders", "p.mixer");
         self.bank.hits.clear();
+        self.next = None;
+        self.pages = 1;
         let Some(d) = data_or_note(cx, r, w, "audio-sessions", "mixer") else { return };
         let pinned = w.opt_str("application").unwrap_or("").trim().to_string();
-        let items: Vec<Fader> = arr(d, "sessions")
-            .iter()
-            .filter(|s| pinned.is_empty() || same_app(s["app"].as_str().unwrap_or(""), &pinned))
-            .map(|s| {
-                let app = s["app"].as_str().unwrap_or("?").to_string();
-                Fader {
-                    key: app.clone(),
-                    label: if crate::core::i18n::lang() == "ru" && app == "System sounds" {
-                        "Система".into()
-                    } else {
-                        app.clone()
-                    },
-                    value: Scale::Percent.position(s["volume"].as_f64().unwrap_or(0.0)),
-                    muted: s["muted"].as_bool().unwrap_or(false),
-                    peak: Some(s["peak"].as_f64().unwrap_or(0.0) as f32 / 100.0),
-                    scale: Scale::Percent,
-                    icon_mic: false,
-                    action: "audio.app.volume",
-                    level_key: "level",
-                    args: json!({ "app": app }),
-                    mute: Some(("audio.app.mute", json!({ "app": app }))),
-                    centre: false,
-                }
-            })
-            .collect();
+        let items = mixer_items(d, &pinned);
         if items.is_empty() {
             let t = if pinned.is_empty() { "No application is playing sound".to_string() } else { format!("{pinned} is not playing sound") };
             return note(cx, r, &t);
         }
-        self.bank.draw(cx, rect, r, w, &items, vertical_layout(w), meter_vertical(w), true);
+        let vertical = vertical_layout(w);
+        // a small tile gives its one control the whole width; the others are a swipe away
+        let small = !vertical && r.w < 185.0 && r.h < 88.0;
+        let per = if small { 1 } else { bank_layout(r, items.len(), vertical, true).len().max(1) };
+        self.pages = items.len().div_ceil(per);
+        self.page = self.page.min(self.pages - 1);
+        if self.pages > 1 && r.y > full.y {
+            let head = Rect::new(full.x, full.y, full.w, r.y - full.y);
+            text_right(cx, &format!("{}/{}", self.page + 1, self.pages), head.x, head.y + 7.0, 10.0, head.w, Weight::Regular, cx.muted());
+            self.next = Some(head);
+        }
+        let first = self.page * per;
+        let shown = &items[first..items.len().min(first + per)];
+        self.bank.draw(cx, rect, r, w, shown, vertical, meter_vertical(w), true);
     }
 
     fn on_tap(&mut self, _cx: &mut TapCtx, _rect: Rect, pos: Vec2) -> Option<Action> {
+        if self.next.is_some_and(|r| r.contains(pos.x, pos.y)) {
+            self.page = (self.page + 1) % self.pages.max(1);
+            return None;
+        }
         tap(&self.bank, pos)
+    }
+
+    fn on_swipe(&mut self, _cx: &mut TapCtx, _rect: Rect, _pos: Vec2, dir: SwipeDir) -> Option<Action> {
+        let step = if dir == SwipeDir::Up { 1 } else { self.pages.max(1) - 1 };
+        self.page = (self.page + step) % self.pages.max(1);
+        None
     }
 }
 

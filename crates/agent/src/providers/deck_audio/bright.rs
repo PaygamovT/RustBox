@@ -1,5 +1,8 @@
 //! Monitor brightness: DDC/CI through the Windows monitor configuration API for external monitors
-//! and the WMI brightness classes (via a PowerShell one-liner with fixed text) for laptop panels.
+//! and the WMI brightness classes for the built-in panel of a laptop.
+//!
+//! DDC/CI is slow and now and then a monitor does not answer. So its readings are cached, a
+//! monitor that is still connected keeps its last one, and all DDC/CI traffic goes one by one.
 
 use anyhow::Result;
 
@@ -25,6 +28,11 @@ pub fn list() -> Result<Vec<Monitor>> {
     imp::list()
 }
 
+/// Like [`list`], but a list read a moment ago will do (a slider asks many times a second).
+pub fn known() -> Result<Vec<Monitor>> {
+    imp::known()
+}
+
 pub fn set(id: &str, level: u8) -> Result<()> {
     imp::set(id, level.min(100))
 }
@@ -43,20 +51,57 @@ pub fn from_pct(p: u8, min: u32, max: u32) -> u32 {
 
 #[cfg(windows)]
 mod imp {
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
+    use std::sync::{Mutex, MutexGuard};
     use std::time::{Duration, Instant};
 
     use anyhow::{anyhow, bail, Result};
+    use windows::core::{w, BOOL, BSTR, PCWSTR};
     use windows::Win32::Devices::Display::{
         DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
         GetPhysicalMonitorsFromHMONITOR, SetMonitorBrightness, PHYSICAL_MONITOR,
     };
-    use windows::core::BOOL;
     use windows::Win32::Foundation::{LPARAM, RECT};
     use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoSetProxyBlanket, CLSCTX_INPROC_SERVER, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
+        RPC_C_IMP_LEVEL_IMPERSONATE,
+    };
+    use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::System::Wmi::{
+        IWbemClassObject, IWbemLocator, IWbemServices, WbemLocator, WBEM_FLAG_FORWARD_ONLY,
+        WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_GENERIC_FLAG_TYPE,
+    };
 
     use super::{from_pct, to_pct, Monitor};
+
+    /// External monitors are read this often; our own changes are known without reading.
+    const DDC_EVERY: Duration = Duration::from_secs(20);
+    /// A connected monitor that stops answering is forgotten after this many readings.
+    const DDC_MISSES: u32 = 6;
+    const WMI_WAIT_MS: i32 = 4000;
+
+    /// One physical monitor as last read.
+    struct Ddc {
+        monitor: Monitor,
+        misses: u32,
+    }
+
+    #[derive(Default)]
+    struct State {
+        ddc: Vec<Ddc>,
+        /// Displays and physical monitors seen by the last reading, answering or not.
+        connected: (usize, usize),
+        read_at: Option<Instant>,
+        /// The last complete list and when it was made.
+        list: Option<(Instant, Vec<Monitor>)>,
+    }
+
+    static STATE: Mutex<State> = Mutex::new(State { ddc: Vec::new(), connected: (0, 0), read_at: None, list: None });
+
+    fn state() -> MutexGuard<'static, State> {
+        STATE.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     unsafe extern "system" fn collect(h: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
         // SAFETY: `data` is the address of the Vec passed to EnumDisplayMonitors below.
@@ -75,7 +120,7 @@ mod imp {
     }
 
     /// Run `f` over the physical monitors of every display (handles are destroyed afterwards).
-    fn each_physical(mut f: impl FnMut(usize, &PHYSICAL_MONITOR)) {
+    fn each_physical(mut f: impl FnMut(usize, &PHYSICAL_MONITOR)) -> usize {
         let mut index = 0;
         for h in handles() {
             // SAFETY: the buffer is sized by the count the API reports; handles are released below.
@@ -95,100 +140,194 @@ mod imp {
                 let _ = DestroyPhysicalMonitors(&arr);
             }
         }
+        index
     }
 
-    fn ps(script: &str) -> Result<String> {
-        let mut child = Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command",
-                &format!("$ErrorActionPreference = 'Stop'; {script}")])
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .stdin(Stdio::null())
-            .creation_flags(0x0800_0000)
-            .spawn()?;
-        let start = Instant::now();
-        loop {
-            if child.try_wait()?.is_some() {
-                break;
+    /// `(min, current, max)`; asks twice because a busy monitor drops the first question.
+    fn read(m: &PHYSICAL_MONITOR) -> Option<(u32, u32, u32)> {
+        for attempt in 0..2 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(60));
             }
-            if start.elapsed() > Duration::from_secs(20) {
-                let _ = child.kill();
-                let _ = child.wait();
-                bail!("PowerShell did not answer");
-            }
-            std::thread::sleep(Duration::from_millis(40));
-        }
-        let out = child.wait_with_output()?;
-        if !out.status.success() {
-            bail!("Windows could not query or change the panel brightness");
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
-    }
-
-    pub fn list() -> Result<Vec<Monitor>> {
-        let mut out = Vec::new();
-        each_physical(|i, m| {
             let (mut lo, mut cur, mut hi) = (0u32, 0u32, 0u32);
+            let handle = m.hPhysicalMonitor;
             // SAFETY: getter on a live physical monitor handle.
-            if unsafe { GetMonitorBrightness(m.hPhysicalMonitor, &mut lo, &mut cur, &mut hi) } != 0 {
+            if unsafe { GetMonitorBrightness(handle, &mut lo, &mut cur, &mut hi) } != 0 && hi > lo {
+                return Some((lo, cur, hi));
+            }
+        }
+        None
+    }
+
+    fn read_ddc(s: &mut State) {
+        let mut found: Vec<(usize, Option<Monitor>)> = Vec::new();
+        let displays = handles().len();
+        let physical = each_physical(|i, m| {
+            let monitor = read(m).map(|(lo, cur, hi)| {
                 let desc = m.szPhysicalMonitorDescription;
-                let name = String::from_utf16_lossy(&desc)
-                    .trim_end_matches('\0')
-                    .to_string();
-                out.push(Monitor {
+                let name = String::from_utf16_lossy(&desc).trim_end_matches('\0').to_string();
+                Monitor {
                     id: format!("ddc:{i}"),
                     name: if name.is_empty() { format!("Monitor {}", i + 1) } else { name },
                     level: to_pct(cur, lo, hi),
-                });
-            }
-        });
-        // Internal panels use WMI even when external DDC/CI monitors are connected.
-        // Put the internal one first so it is available in narrow widgets too.
-        let panel = ps("(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness -ErrorAction SilentlyContinue | Where-Object Active | Select-Object -First 1).CurrentBrightness");
-        match panel {
-            Ok(v) => {
-                if let Ok(n) = v.parse::<u8>() {
-                    if n <= 100 {
-                        out.insert(0, Monitor { id: "panel".into(), name: "Built-in display".into(), level: n });
-                    }
                 }
-            }
-            Err(_) if !out.is_empty() => {} // Desktop PCs may not expose the WMI class.
-            Err(e) => return Err(e),
+            });
+            found.push((i, monitor));
+        });
+        let connected = (displays, physical);
+        if connected != s.connected {
+            s.ddc.clear(); // a display was plugged in or out: the numbering may have moved
+            s.connected = connected;
         }
+        for (i, now) in found {
+            let id = format!("ddc:{i}");
+            let old = s.ddc.iter().position(|d| d.monitor.id == id);
+            match (now, old) {
+                (Some(monitor), Some(k)) => s.ddc[k] = Ddc { monitor, misses: 0 },
+                (Some(monitor), None) => s.ddc.push(Ddc { monitor, misses: 0 }),
+                (None, Some(k)) => s.ddc[k].misses += 1,
+                (None, None) => {}
+            }
+        }
+        s.ddc.retain(|d| d.misses < DDC_MISSES);
+        s.ddc.sort_by(|a, b| a.monitor.id.cmp(&b.monitor.id));
+        s.read_at = Some(Instant::now());
+    }
+
+    // -------------------------------------------------------------- built-in panel
+
+    fn wmi() -> Result<IWbemServices> {
+        crate::providers::media_input::com::init();
+        // SAFETY: standard connection to a local WMI namespace; the proxy needs impersonation.
+        unsafe {
+            let locator: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER)?;
+            let none = BSTR::new();
+            let svc = locator.ConnectServer(&BSTR::from("root\\wmi"), &none, &none, &none, 0, &none, None)?;
+            CoSetProxyBlanket(
+                &svc,
+                RPC_C_AUTHN_WINNT,
+                RPC_C_AUTHZ_NONE,
+                None,
+                RPC_C_AUTHN_LEVEL_CALL,
+                RPC_C_IMP_LEVEL_IMPERSONATE,
+                None,
+                EOAC_NONE,
+            )?;
+            Ok(svc)
+        }
+    }
+
+    /// First object of a query; `Ok(None)` also when this PC has no such class (a desktop).
+    fn first(svc: &IWbemServices, query: &str) -> Result<Option<IWbemClassObject>> {
+        // SAFETY: forward-only query with one slot for one object.
+        unsafe {
+            let flags = WBEM_GENERIC_FLAG_TYPE(WBEM_FLAG_FORWARD_ONLY.0 | WBEM_FLAG_RETURN_IMMEDIATELY.0);
+            let rows = svc.ExecQuery(&BSTR::from("WQL"), &BSTR::from(query), flags, None)?;
+            let mut row = [None];
+            let mut n = 0;
+            let _ = rows.Next(WMI_WAIT_MS, &mut row, &mut n);
+            Ok(row[0].take())
+        }
+    }
+
+    fn property(obj: &IWbemClassObject, name: PCWSTR) -> Result<VARIANT> {
+        let mut v = VARIANT::default();
+        // SAFETY: getter into an owned variant.
+        unsafe { obj.Get(name, 0, &mut v, None, None)? };
+        Ok(v)
+    }
+
+    fn panel() -> Result<Option<Monitor>> {
+        let svc = wmi()?;
+        let Some(row) = first(&svc, "SELECT CurrentBrightness FROM WmiMonitorBrightness WHERE Active = TRUE")? else {
+            return Ok(None);
+        };
+        let level = u32::try_from(&property(&row, w!("CurrentBrightness"))?)?;
+        Ok(Some(Monitor { id: "panel".into(), name: "Built-in display".into(), level: level.min(100) as u8 }))
+    }
+
+    fn set_panel(level: u8) -> Result<()> {
+        let svc = wmi()?;
+        let row = first(&svc, "SELECT * FROM WmiMonitorBrightnessMethods WHERE Active = TRUE")?
+            .ok_or_else(|| anyhow!("the built-in display is off"))?;
+        let path = BSTR::try_from(&property(&row, w!("__PATH"))?)?;
+        // SAFETY: the method signature comes from the class itself; both arguments are plain numbers.
+        unsafe {
+            let mut class = None;
+            svc.GetObject(&BSTR::from("WmiMonitorBrightnessMethods"), Default::default(), None, Some(&mut class), None)?;
+            let class = class.ok_or_else(|| anyhow!("no brightness class"))?;
+            let mut signature = None;
+            class.GetMethod(w!("WmiSetBrightness"), 0, &mut signature, std::ptr::null_mut())?;
+            let args = signature.ok_or_else(|| anyhow!("no brightness method"))?.SpawnInstance(0)?;
+            args.Put(w!("Timeout"), 0, &VARIANT::from(0i32), 0)?;
+            args.Put(w!("Brightness"), 0, &VARIANT::from(level), 0)?;
+            svc.ExecMethod(&path, &BSTR::from("WmiSetBrightness"), Default::default(), None, &args, None, None)?;
+        }
+        Ok(())
+    }
+
+    // -------------------------------------------------------------- both
+
+    pub fn list() -> Result<Vec<Monitor>> {
+        let mut s = state();
+        if s.read_at.is_none_or(|t| t.elapsed() >= DDC_EVERY) || handles().len() != s.connected.0 {
+            read_ddc(&mut s);
+        }
+        let mut out: Vec<Monitor> = Vec::new();
+        match panel() {
+            // first, so that it is there in narrow widgets too
+            Ok(p) => out.extend(p),
+            // a hiccup of WMI: keep what we knew
+            Err(e) => match s.list.as_ref().and_then(|(_, l)| l.iter().find(|m| m.id == "panel")) {
+                Some(p) => out.push(p.clone()),
+                None if s.ddc.is_empty() => return Err(e),
+                None => {}
+            },
+        }
+        out.extend(s.ddc.iter().map(|d| d.monitor.clone()));
+        s.list = Some((Instant::now(), out.clone()));
         Ok(out)
     }
 
-    pub fn set(id: &str, level: u8) -> Result<()> {
-        if id == "panel" {
-            // `level` is a validated integer: nothing user text reaches the script
-            ps(&format!(
-                "$panel = Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightnessMethods | Where-Object Active | Select-Object -First 1; \
-                 if ($null -eq $panel) {{ throw 'No active internal display' }}; \
-                 $result = $panel | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{{Timeout=[uint32]1;Brightness=[byte]{level}}}; \
-                 if ($null -ne $result.ReturnValue -and $result.ReturnValue -ne 0) {{ throw 'Brightness change failed' }}"
-            ))?;
-            return Ok(());
+    pub fn known() -> Result<Vec<Monitor>> {
+        if let Some((_, l)) = state().list.as_ref().filter(|(t, _)| t.elapsed() < Duration::from_secs(10)) {
+            return Ok(l.clone());
         }
-        let want: usize = id.strip_prefix("ddc:").and_then(|n| n.parse().ok()).ok_or_else(|| anyhow!("unknown monitor"))?;
-        let mut result: Option<Result<()>> = None;
-        each_physical(|i, m| {
-            if i != want {
-                return;
-            }
-            let (mut lo, mut cur, mut hi) = (0u32, 0u32, 0u32);
-            // SAFETY: getter then setter on a live physical monitor handle.
-            unsafe {
-                if GetMonitorBrightness(m.hPhysicalMonitor, &mut lo, &mut cur, &mut hi) == 0 {
-                    result = Some(Err(anyhow!("this monitor does not answer DDC/CI")));
-                } else if SetMonitorBrightness(m.hPhysicalMonitor, from_pct(level, lo, hi)) == 0 {
-                    result = Some(Err(anyhow!("the monitor refused the brightness")));
-                } else {
-                    result = Some(Ok(()));
+        list()
+    }
+
+    pub fn set(id: &str, level: u8) -> Result<()> {
+        // held for the whole change: DDC/CI answers one question at a time
+        let mut s = state();
+        if id == "panel" {
+            set_panel(level)?;
+        } else {
+            let want: usize = id.strip_prefix("ddc:").and_then(|n| n.parse().ok()).ok_or_else(|| anyhow!("unknown monitor"))?;
+            let mut result = None;
+            each_physical(|i, m| {
+                if i == want {
+                    result = Some(match read(m) {
+                        None => Err(anyhow!("this monitor does not answer DDC/CI")),
+                        // SAFETY: setter on a live physical monitor handle.
+                        Some((lo, _, hi)) if unsafe { SetMonitorBrightness(m.hPhysicalMonitor, from_pct(level, lo, hi)) } == 0 => {
+                            Err(anyhow!("the monitor refused the brightness"))
+                        }
+                        Some(_) => Ok(()),
+                    });
                 }
+            });
+            match result {
+                None => bail!("that monitor is not present"),
+                Some(r) => r?,
             }
-        });
-        result.unwrap_or_else(|| Err(anyhow!("that monitor is not present")))
+        }
+        for m in s.ddc.iter_mut().map(|d| &mut d.monitor).filter(|m| m.id == id) {
+            m.level = level;
+        }
+        if let Some((_, l)) = &mut s.list {
+            l.iter_mut().filter(|m| m.id == id).for_each(|m| m.level = level);
+        }
+        Ok(())
     }
 }
 
@@ -205,6 +344,9 @@ mod imp {
             .into_iter()
             .map(|p| Monitor { name: format!("Panel {}", p.id), id: p.id, level: p.level })
             .collect())
+    }
+    pub fn known() -> Result<Vec<Monitor>> {
+        list()
     }
     pub fn set(id: &str, level: u8) -> Result<()> {
         crate::hostos::bright::set(id, level)
@@ -238,10 +380,18 @@ mod tests {
     #[test]
     #[ignore = "requires a Windows laptop with a WMI-controllable built-in screen"]
     fn live_internal_display() {
-        let monitors = list().expect("enumerate displays");
-        println!("{monitors:?}");
+        for _ in 0..4 {
+            let t = std::time::Instant::now();
+            println!("{:?} in {:?}", list().expect("enumerate displays"), t.elapsed());
+        }
+        let monitors = known().expect("known displays");
         let panel = monitors.iter().find(|m| m.id == "panel").expect("internal panel");
         // Exercise the real setter without changing the user's brightness.
+        let t = std::time::Instant::now();
         set(&panel.id, panel.level).expect("set current panel brightness");
+        println!("set in {:?}", t.elapsed());
+        for m in monitors.iter().filter(|m| m.id != "panel") {
+            set(&m.id, m.level).expect("set current brightness of an external monitor");
+        }
     }
 }

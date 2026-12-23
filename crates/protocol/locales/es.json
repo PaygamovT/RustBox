@@ -1,4 +1,8 @@
 {
+  "p.volume.master": "Volumen",
+  "p.volume.system": "Sonidos del sistema",
+  "p.quota.updated": "Actualizado hace {time}",
+  "p.quota.context": "contexto {n} %",
   "p.quota.used": "Usado",
   "p.quota.waiting": "Esperando límites…",
   "p.quota.no_data": "Sin datos de límites",

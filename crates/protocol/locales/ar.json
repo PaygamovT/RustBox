@@ -1,4 +1,8 @@
 {
+  "p.volume.master": "مستوى الصوت",
+  "p.volume.system": "أصوات النظام",
+  "p.quota.updated": "حُدّث قبل {time}",
+  "p.quota.context": "السياق {n}%",
   "p.quota.used": "المستخدم",
   "p.quota.waiting": "بانتظار بيانات الحصص…",
   "p.quota.no_data": "لا توجد بيانات للحصص",

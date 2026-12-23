@@ -49,6 +49,8 @@
       "audio-sessions"
     ],
     "actions": [
+      "audio.volume",
+      "audio.mute",
       "audio.app.volume",
       "audio.app.mute"
     ]

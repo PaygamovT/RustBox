@@ -1,4 +1,8 @@
 {
+  "p.volume.master": "音量",
+  "p.volume.system": "系统声音",
+  "p.quota.updated": "{time}前更新",
+  "p.quota.context": "上下文 {n}%",
   "p.quota.used": "已使用",
   "p.quota.waiting": "正在等待额度…",
   "p.quota.no_data": "暂无额度数据",

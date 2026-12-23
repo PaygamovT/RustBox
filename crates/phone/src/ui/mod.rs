@@ -391,17 +391,28 @@ impl App {
         if let Some(cfg) = &snap.config {
             let panel = cfg.panel_config();
             if panel != self.config {
-                let previous = self.config.pages.get(self.pager.current()).map(|p| p.id.clone());
+                let previous = self
+                    .config
+                    .pages
+                    .get(self.pager.current())
+                    .map(|p| p.id.clone());
                 let home = panel.home_index();
                 let target = if self.snap.config.is_some() {
-                    previous.and_then(|id| panel.pages.iter().position(|p| p.id == id)).unwrap_or(home)
-                } else { home };
+                    previous
+                        .and_then(|id| panel.pages.iter().position(|p| p.id == id))
+                        .unwrap_or(home)
+                } else {
+                    home
+                };
                 self.config = panel;
                 self.pager.set_count(self.config.pages.len());
                 self.pager.goto(target);
                 self.page_pos = self.pager.current() as f32;
-                self.subpage_back.retain(|id| self.config.pages.iter().any(|p| &p.id == id));
-                if !self.is_subpage() { self.subpage_back.clear(); }
+                self.subpage_back
+                    .retain(|id| self.config.pages.iter().any(|p| &p.id == id));
+                if !self.is_subpage() {
+                    self.subpage_back.clear();
+                }
                 self.last_activity = get_time();
                 self.host.retain(&self.config);
                 // initial load of every widget's data document (later changes arrive by SSE)
@@ -450,7 +461,9 @@ impl App {
     fn goto_page(&mut self, index: usize) {
         let previous = self.pager.current();
         let main = self.config.main_page_count();
-        if index >= self.pager.count() || index == previous { return; }
+        if index >= self.pager.count() || index == previous {
+            return;
+        }
         if index >= main {
             if let Some(page) = self.config.pages.get(previous) {
                 self.subpage_back.push(page.id.clone());
@@ -481,9 +494,13 @@ impl App {
     }
 
     fn step_page(&mut self, delta: i32) {
-        if self.is_subpage() { return; }
+        if self.is_subpage() {
+            return;
+        }
         let count = self.config.main_page_count();
-        if count < 2 { return; }
+        if count < 2 {
+            return;
+        }
         let next = self.pager.current() as i64 + i64::from(delta);
         if next >= 0 && next < count as i64 {
             self.goto_page(next as usize);
@@ -561,7 +578,10 @@ impl App {
             dots_h,
         )
         .dots;
-        if modal || is_mouse_button_down(MouseButton::Left) || is_mouse_button_pressed(MouseButton::Left) {
+        if modal
+            || is_mouse_button_down(MouseButton::Left)
+            || is_mouse_button_pressed(MouseButton::Left)
+        {
             self.last_activity = get_time();
         }
         if modal {
@@ -629,11 +649,16 @@ impl App {
                 self.last_activity = get_time();
             }
         }
-        let idle_limit = self.config.pages.get(self.pager.current())
+        let idle_limit = self
+            .config
+            .pages
+            .get(self.pager.current())
             .and_then(|p| p.idle_sec)
             .unwrap_or(self.config.display.idle_return_sec);
         let home = self.config.home_index();
-        if !modal && idle_limit > 0 && get_time() - self.last_activity >= f64::from(idle_limit)
+        if !modal
+            && idle_limit > 0
+            && get_time() - self.last_activity >= f64::from(idle_limit)
             && (self.pager.current() != home || self.overview)
         {
             self.goto_page(home);
@@ -988,7 +1013,11 @@ impl App {
             self.back_from_subpage();
             return;
         }
-        let count = if self.is_subpage() { 0 } else { self.config.main_page_count() };
+        let count = if self.is_subpage() {
+            0
+        } else {
+            self.config.main_page_count()
+        };
         let dots = page_dots(count, self.pager.current(), strip);
         if let Some(i) = dot_hit(&dots, strip, x, y) {
             self.goto_page(i);
@@ -1026,7 +1055,11 @@ impl App {
     }
 
     fn footer(&self, strip: Rect, pal: Palette) {
-        let count = if self.is_subpage() { 0 } else { self.config.main_page_count() };
+        let count = if self.is_subpage() {
+            0
+        } else {
+            self.config.main_page_count()
+        };
         let dots = page_dots(count, self.pager.current(), strip);
         style::pager_dots(&dots, &pal);
         let (label, col) = match (self.snap.conn, self.snap.streaming) {
@@ -1078,7 +1111,16 @@ impl App {
             );
             if menu {
                 if self.is_subpage() {
-                    self.fonts.draw_fit("‹", strip.right() - 16.0, cy + 7.0, 24.0, 20.0, 0.5, Weight::Bold, color(pal.accent));
+                    self.fonts.draw_fit(
+                        "‹",
+                        strip.right() - 16.0,
+                        cy + 7.0,
+                        24.0,
+                        20.0,
+                        0.5,
+                        Weight::Bold,
+                        color(pal.accent),
+                    );
                 } else {
                     icons::draw("app", strip.right() - 16.0, cy, 18.0, color(pal.accent));
                 }

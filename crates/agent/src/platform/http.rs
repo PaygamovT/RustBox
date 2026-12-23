@@ -60,6 +60,40 @@ impl HttpClient {
             .context("response is not JSON")
     }
 
+    /// GET that reports the HTTP status instead of failing on it:
+    /// `(status, Retry-After in seconds, JSON body or null)`.
+    pub fn get_json_status(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<(u16, Option<u64>, Value)> {
+        let mut req = self
+            .agent
+            .get(url)
+            .config()
+            .http_status_as_error(false)
+            .build();
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let mut resp = req.call().map_err(|e| anyhow::anyhow!("GET failed: {e}"))?;
+        let wait = resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok()?.trim().parse().ok());
+        let status = resp.status().as_u16();
+        let body = resp.body_mut().read_json::<Value>();
+        Ok((
+            status,
+            wait,
+            if status == 200 {
+                body.context("response is not JSON")?
+            } else {
+                Value::Null
+            },
+        ))
+    }
+
     /// GET a text body.
     pub fn get_text(&self, url: &str, headers: &[(&str, &str)]) -> Result<String> {
         let mut req = self.agent.get(url);

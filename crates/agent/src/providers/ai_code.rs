@@ -24,6 +24,8 @@ use std::path::PathBuf;
 
 use crate::platform::Registry;
 
+#[path = "ai_code/claude_cli.rs"]
+mod claude_cli;
 #[path = "ai_code/forge.rs"]
 mod forge;
 #[path = "ai_code/local.rs"]

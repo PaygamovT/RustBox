@@ -890,3 +890,49 @@ async fn search_accepts_only_the_paired_certificate() {
     let other = "ab".repeat(32);
     assert_eq!(find_pc(hosts, a.port, &other, &fast()).await, None);
 }
+
+#[tokio::test]
+async fn a_dragged_slider_ends_where_the_finger_stopped() {
+    let agent = start_agent(Mode::Normal, false).await;
+    let h = spawn(
+        Arc::new(MemStorage::new(Some(creds(1, "")))),
+        cfg(agent.port),
+    );
+    wait_for(&h, "stream", |s| s.streaming).await;
+    for level in 0..=100 {
+        h.action(ActionRequest {
+            page: "home".into(),
+            widget: "mixer".into(),
+            action: "audio.volume".into(),
+            args: serde_json::json!({ "level": level }),
+        });
+    }
+    let sent = || -> Vec<i64> {
+        let bodies = agent.st.bodies.lock().unwrap();
+        bodies
+            .iter()
+            .map(|(_, _, b)| {
+                serde_json::from_str::<serde_json::Value>(b).unwrap()["args"]["level"]
+                    .as_i64()
+                    .unwrap()
+            })
+            .collect()
+    };
+    let start = Instant::now();
+    while sent().last() != Some(&100) {
+        assert!(start.elapsed() < Duration::from_secs(5), "got {:?}", sent());
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let levels = sent();
+    assert!(
+        levels.is_sorted() && levels.last() == Some(&100),
+        "{levels:?}"
+    );
+    assert!(
+        levels.len() < 30,
+        "positions passed meanwhile are skipped: {}",
+        levels.len()
+    );
+    assert!(h.take_toasts().is_empty());
+}

@@ -24,6 +24,7 @@ use tokio::time::Instant;
 
 use crate::core::backoff::Backoff;
 use crate::core::http::{self, HttpError, Response};
+use crate::core::outbox::Outbox;
 use crate::core::pairlink::PairLink;
 use crate::core::storage::Storage;
 use crate::core::tls::{normalize_fingerprint, pinned_connector, server_name};
@@ -360,6 +361,8 @@ fn build(
         voice_link: watch::Sender::new(None),
         last_page: String::new(),
         toasts: toasts.clone(),
+        outbox: Arc::default(),
+        pool: Arc::default(),
     };
     (Handle { shared, tx, toasts }, mgr.run())
 }
@@ -446,6 +449,48 @@ impl Endpoint {
         http::request(stream, &req, t.request).await
     }
 
+    /// Like [`Endpoint::call`] over a connection of `pool`, which saves the TLS handshake.
+    async fn call_pooled(
+        &self,
+        pool: &Pool,
+        t: &Timings,
+        path: &str,
+        key: &str,
+        body: &str,
+    ) -> Result<Vec<u8>, HttpError> {
+        let mut headers = Self::headers(Some(key));
+        headers.push(("Connection", "keep-alive"));
+        let req = http::build_request("POST", path, &self.host_header(), &headers, Some(body));
+        let kept = {
+            let mut p = pool.lock().unwrap();
+            p.retain(|k| k.since.elapsed() < POOL_IDLE);
+            p.iter()
+                .position(|k| k.endpoint == *self)
+                .map(|i| p.swap_remove(i).stream)
+        };
+        let mut result = None;
+        if let Some(stream) = kept {
+            match http::request_keep(stream, &req, t.request).await {
+                // the agent closed the idle connection meanwhile
+                Err((_, true)) => {}
+                r => result = Some(r),
+            }
+        }
+        let result = match result {
+            Some(r) => r,
+            None => http::request_keep(self.connect(t).await?, &req, t.request).await,
+        };
+        let (body, stream) = result.map_err(|(e, _)| e)?;
+        if let Some(stream) = stream {
+            pool.lock().unwrap().push(Kept {
+                endpoint: self.clone(),
+                stream,
+                since: Instant::now(),
+            });
+        }
+        Ok(body)
+    }
+
     async fn open_stream(&self, t: &Timings, key: &str) -> Result<Response<BoxStream>, HttpError> {
         let fut = async {
             let stream = self.connect(t).await?;
@@ -468,6 +513,16 @@ impl Endpoint {
             .map_err(|_| HttpError::Timeout)?
     }
 }
+
+/// An open connection waiting for the next action.
+struct Kept {
+    endpoint: Endpoint,
+    stream: BoxStream,
+    since: Instant,
+}
+
+type Pool = Mutex<Vec<Kept>>;
+const POOL_IDLE: Duration = Duration::from_secs(20);
 
 /// The /24 around `own`, without `own` itself; empty unless it is a private address.
 fn neighbours(own: Ipv4Addr) -> Vec<String> {
@@ -571,6 +626,8 @@ struct Manager {
     /// Last page reported by the UI (re-sent after every reconnect).
     last_page: String,
     toasts: Toasts,
+    outbox: Arc<Mutex<Outbox>>,
+    pool: Arc<Pool>,
 }
 
 /// Human text of a failed request (`{"error": "..."}` bodies are unwrapped).
@@ -1011,25 +1068,32 @@ impl Manager {
         });
     }
 
+    /// Actions of one control are sent in order by one task (see [`Outbox`]).
     fn spawn_action(&self, req: ActionRequest) {
         let Some((ep, key)) = self.link.clone() else {
             push_toast(&self.toasts, format!("{}: not connected", req.action));
             return;
         };
+        let Some(lane) = self.outbox.lock().unwrap().push(req) else {
+            return;
+        };
         let (t, toasts) = (self.cfg.timings.clone(), self.toasts.clone());
+        let (outbox, pool) = (self.outbox.clone(), self.pool.clone());
         tokio::spawn(async move {
-            let body = serde_json::to_string(&req).unwrap_or_default();
-            let fail = |why: String| push_toast(&toasts, format!("{}: {why}", req.action));
-            match ep
-                .call(&t, "POST", "/api/action", Some(&key), Some(&body))
-                .await
-            {
-                Ok(bytes) => match serde_json::from_slice::<ActionResponse>(&bytes) {
-                    Ok(r) if !r.ok => fail(r.error.unwrap_or_else(|| "failed".into())),
-                    Ok(_) => {}
-                    Err(_) => fail("bad response".into()),
-                },
-                Err(e) => fail(describe_error(&e)),
+            loop {
+                let Some(req) = outbox.lock().unwrap().next(&lane) else {
+                    return;
+                };
+                let body = serde_json::to_string(&req).unwrap_or_default();
+                let fail = |why: String| push_toast(&toasts, format!("{}: {why}", req.action));
+                match ep.call_pooled(&pool, &t, "/api/action", &key, &body).await {
+                    Ok(bytes) => match serde_json::from_slice::<ActionResponse>(&bytes) {
+                        Ok(r) if !r.ok => fail(r.error.unwrap_or_else(|| "failed".into())),
+                        Ok(_) => {}
+                        Err(_) => fail("bad response".into()),
+                    },
+                    Err(e) => fail(describe_error(&e)),
+                }
             }
         });
     }

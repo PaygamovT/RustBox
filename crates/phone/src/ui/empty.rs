@@ -128,8 +128,8 @@ fn face(kind: &str) -> (String, &'static str) {
     let icon = match kind {
         "github" | "gitea" | "workflow-runner" => "branch",
         "github-stars" | "media-favorites" => "star",
-        "llama-swap" | "hermes-office" | "quotas" | "codexbar" | "codex-quota" | "claude-quota" | "quotaring" | "sessions"
-        | "code" => "code",
+        "llama-swap" | "hermes-office" | "quotas" | "codexbar" | "codex-quota" | "claude-quota"
+        | "quotaring" | "sessions" | "code" => "code",
         "dictate" | "microphone" | "push-to-talk" | "ha-voice" | "audio-inputs" => "mic",
         "mics-camera-off" => "mic-off",
         "discord" | "discord-bar" | "discord-chat" | "discord-pings" | "discord-controls"

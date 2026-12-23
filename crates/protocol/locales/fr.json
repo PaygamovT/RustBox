@@ -1,4 +1,8 @@
 {
+  "p.volume.master": "Volume",
+  "p.volume.system": "Sons système",
+  "p.quota.updated": "Mis à jour il y a {time}",
+  "p.quota.context": "contexte {n} %",
   "p.quota.used": "Utilisé",
   "p.quota.waiting": "En attente des quotas…",
   "p.quota.no_data": "Aucune donnée de quota",

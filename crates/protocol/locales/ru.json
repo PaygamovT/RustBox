@@ -1,4 +1,8 @@
 {
+  "p.volume.master": "Громкость",
+  "p.volume.system": "Системные звуки",
+  "p.quota.updated": "Данные {time} назад",
+  "p.quota.context": "контекст {n}%",
   "p.quota.used": "Использовано",
   "p.quota.waiting": "Ждём данные о лимитах…",
   "p.quota.no_data": "Нет данных о лимитах",
@@ -10,7 +14,7 @@
   "p.quota.limit": "Лимит",
   "p.quota.monthly": "Расход за месяц",
   "p.quota.session": "Сессия",
-  "p.quota.full_in": "При таком темпе исчерпается через {time}",
+  "p.quota.full_in": "Хватит примерно на {time}",
   "p.quota.unsupported": "Пока не поддерживается",
   "p.quota.left": "Осталось",
   "p.quota.hours": "5 часов",

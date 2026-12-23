@@ -1,4 +1,8 @@
 {
+  "p.volume.master": "Lautstärke",
+  "p.volume.system": "Systemklänge",
+  "p.quota.updated": "Stand vor {time}",
+  "p.quota.context": "Kontext {n} %",
   "p.quota.used": "Verbraucht",
   "p.quota.waiting": "Warte auf Kontingente…",
   "p.quota.no_data": "Keine Kontingentdaten",

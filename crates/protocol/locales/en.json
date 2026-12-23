@@ -1,4 +1,8 @@
 {
+  "p.volume.master": "Volume",
+  "p.volume.system": "System sounds",
+  "p.quota.updated": "Updated {time} ago",
+  "p.quota.context": "context {n}%",
   "p.quota.used": "Used",
   "p.quota.waiting": "Waiting for quotas…",
   "p.quota.no_data": "No quota data",
@@ -10,7 +14,7 @@
   "p.quota.limit": "Limit",
   "p.quota.monthly": "Monthly spend",
   "p.quota.session": "Session",
-  "p.quota.full_in": "Full in {time} at this pace",
+  "p.quota.full_in": "Lasts about {time} at this pace",
   "p.quota.unsupported": "Not supported yet",
   "p.quota.left": "Remaining",
   "p.quota.hours": "5 hours",

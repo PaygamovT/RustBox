@@ -1,4 +1,8 @@
 {
+  "p.volume.master": "볼륨",
+  "p.volume.system": "시스템 소리",
+  "p.quota.updated": "{time} 전 업데이트",
+  "p.quota.context": "컨텍스트 {n}%",
   "p.quota.used": "사용량",
   "p.quota.waiting": "한도 데이터를 기다리는 중…",
   "p.quota.no_data": "한도 데이터 없음",

@@ -15,8 +15,8 @@ pub mod template;
 pub mod voice;
 
 pub use config::{
-    is_hex_color, Config, DisplayConfig, Grid, LanConfig, Page, Theme, Widget, CARD_STYLES, FONTS, MAX_GRID_COLS,
-    MAX_GRID_ROWS,
+    is_hex_color, Config, DisplayConfig, Grid, LanConfig, Page, Theme, Widget, CARD_STYLES, FONTS,
+    MAX_GRID_COLS, MAX_GRID_ROWS,
 };
 pub use consts::*;
 pub use feed::{

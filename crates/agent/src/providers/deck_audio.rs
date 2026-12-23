@@ -8,7 +8,7 @@
 //! | feed | interval | data |
 //! |---|---|---|
 //! | `audio-devices` | 1 s | `{supported, outputs: [Dev], inputs: [Dev], panic, ptt}`; `Dev` = `{id, name, volume, muted, peak, left?, right?, console, media, comms}` |
-//! | `audio-sessions` | 1 s | `{supported, sessions: [{app, volume, muted, peak}]}` (one row per program) |
+//! | `audio-sessions` | 1 s | `{supported, master: {name, volume, muted, peak} or null, sessions: [{app, volume, muted, peak}]}` (one row per program) |
 //! | `audio-meter` | 1 s | `{supported, fps, frames: [[outL, outR, micL, micR] 0..255]}`: frames since the last sample (the platform minimum is 1 s) |
 //! | `audio-duck:<level>` | 1 s | `{supported, level, active, apps}`; starts the ducking loop while asked for |
 //! | `audio-brightness` | 3 s | `{supported, monitors: [{id, name, level}]}` |
@@ -179,6 +179,13 @@ impl Provider for SessionsFeed {
         if !SUPPORTED {
             return Ok(unsupported());
         }
+        // the volume of the PC itself (what the Windows volume keys change); without an output
+        // device there is neither a master nor a session
+        let devices = self.0.be.devices()?;
+        let Ok(out) = model::pick(&devices, Flow::Out, "") else {
+            return Ok(json!({ "supported": true, "master": null, "sessions": [] }));
+        };
+        let master = json!({ "name": out.name, "volume": out.volume, "muted": out.muted, "peak": out.peak });
         let s: Vec<Value> = self
             .0
             .be
@@ -186,7 +193,7 @@ impl Provider for SessionsFeed {
             .iter()
             .map(|s| json!({ "app": s.app, "volume": s.volume, "muted": s.muted, "peak": s.peak }))
             .collect();
-        Ok(json!({ "supported": true, "sessions": s }))
+        Ok(json!({ "supported": true, "master": master, "sessions": s }))
     }
 }
 
@@ -320,7 +327,7 @@ impl Actions {
 
     fn flow_of(w: &Widget, args: &Value) -> Result<Flow> {
         Ok(match w.kind.as_str() {
-            "device-volume" | "audio-balance" | "audio-outputs" => Flow::Out,
+            "device-volume" | "audio-balance" | "audio-outputs" | "audio-mixer" => Flow::Out,
             "microphone" | "push-to-talk" | "audio-inputs" | "mics-camera-off" => Flow::In,
             "audio-devices" => args
                 .get("kind")
@@ -389,7 +396,7 @@ impl Actions {
     fn do_action(&self, ctx_dir: &std::path::Path, w: &Widget, action: &str, args: &Value) -> Result<Value> {
         match action {
             "audio.volume" => {
-                Self::may(w, &["device-volume", "microphone"])?;
+                Self::may(w, &["device-volume", "microphone", "audio-mixer"])?;
                 let flow = Self::flow_of(w, args)?;
                 let d = self.target(w, flow)?;
                 let level = arg_level(args, "level")?;
@@ -399,7 +406,7 @@ impl Actions {
                 }
             }
             "audio.mute" => {
-                Self::may(w, &["device-volume", "microphone"])?;
+                Self::may(w, &["device-volume", "microphone", "audio-mixer"])?;
                 let d = self.target(w, Self::flow_of(w, args)?)?;
                 let want = args.get("muted").and_then(Value::as_bool).unwrap_or(!d.muted);
                 self.be.set_mute(&d.id, want)?;
@@ -503,7 +510,7 @@ impl Actions {
             "brightness.set" => {
                 Self::may(w, &["brightness"])?;
                 let level = arg_level(args, "level")?;
-                let mons = bright::list()?;
+                let mons = bright::known()?;
                 // Restrict the action to the widget's filter and target the exact slider
                 // that the phone touched, even when several monitors match the filter.
                 let sel = opt_str(w, "device");
@@ -665,6 +672,19 @@ mod tests {
         assert!(run(&a, &all, "audio.app.volume", json!({ "app": "malware", "level": 10 })).is_err());
         run(&a, &all, "audio.app.mute", json!({ "app": "chrome" })).unwrap();
         assert!(f.apps.lock().unwrap()[0].muted);
+    }
+
+    #[test]
+    fn mixer_has_the_volume_of_the_pc() {
+        let (f, a) = actions();
+        let w = widget("audio-mixer", json!({}));
+        run(&a, &w, "audio.volume", json!({ "level": 100 })).unwrap();
+        let of = |id: &str| f.devs.lock().unwrap().iter().find(|d| d.id == id).unwrap().volume;
+        assert_eq!(of("o1"), 100, "the default output, not a program");
+        run(&a, &w, "audio.mute", json!({ "muted": true })).unwrap();
+        assert!(f.muted("o1"));
+        let app = widget("app-volume", json!({ "application": "chrome" }));
+        assert!(run(&a, &app, "audio.volume", json!({ "level": 1 })).is_err());
     }
 
     #[test]

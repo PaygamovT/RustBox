@@ -3,6 +3,8 @@
 //! Catalogue: `crates/protocol/catalogue/ai-code.json`; agent feeds:
 //! `crates/agent/src/providers/ai_code.rs`. The widgets only read feeds (no actions).
 
+#[path = "ai_code/card.rs"]
+mod card;
 #[path = "ai_code/common.rs"]
 pub mod common;
 #[path = "ai_code/forge.rs"]

@@ -11,6 +11,7 @@ pub mod i18n;
 pub mod layout;
 pub mod manager;
 pub mod model;
+pub mod outbox;
 pub mod paging;
 pub mod pairform;
 pub mod pairlink;

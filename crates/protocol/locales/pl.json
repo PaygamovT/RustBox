@@ -1,4 +1,8 @@
 {
+  "p.volume.master": "Głośność",
+  "p.volume.system": "Dźwięki systemowe",
+  "p.quota.updated": "Dane sprzed {time}",
+  "p.quota.context": "kontekst {n}%",
   "p.quota.used": "Wykorzystano",
   "p.quota.waiting": "Oczekiwanie na limity…",
   "p.quota.no_data": "Brak danych o limitach",

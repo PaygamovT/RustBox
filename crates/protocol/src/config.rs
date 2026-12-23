@@ -202,7 +202,11 @@ pub struct DisplayConfig {
 
 impl Default for DisplayConfig {
     fn default() -> Self {
-        Self { idle_return_sec: 90, home_page: String::new(), ring_pages: false }
+        Self {
+            idle_return_sec: 90,
+            home_page: String::new(),
+            ring_pages: false,
+        }
     }
 }
 
@@ -249,13 +253,23 @@ impl Config {
 
     /// Number of pages that take part in swipes, dots and the overview.
     pub fn main_page_count(&self) -> usize {
-        let n = self.pages.iter().filter(|p| p.enabled && !p.sub_page).count();
-        if n == 0 { self.pages.iter().filter(|p| p.enabled).count() } else { n }
+        let n = self
+            .pages
+            .iter()
+            .filter(|p| p.enabled && !p.sub_page)
+            .count();
+        if n == 0 {
+            self.pages.iter().filter(|p| p.enabled).count()
+        } else {
+            n
+        }
     }
 
     /// Resolve the ordinary home page in a panel configuration.
     pub fn home_index(&self) -> usize {
-        self.pages.iter().take(self.main_page_count())
+        self.pages
+            .iter()
+            .take(self.main_page_count())
             .position(|p| p.id == self.display.home_page && p.enabled)
             .unwrap_or(0)
     }
@@ -281,7 +295,10 @@ impl Config {
                 errs.push(format!("page '{}' idle_sec must be 0..=3600", page.id));
             }
             if page.icon.chars().count() > 16 {
-                errs.push(format!("page '{}' icon must be at most 16 characters", page.id));
+                errs.push(format!(
+                    "page '{}' icon must be at most 16 characters",
+                    page.id
+                ));
             }
             for (what, v) in [("accent", &page.accent), ("tint", &page.tint)] {
                 if !v.is_empty() && !is_hex_color(v) {
@@ -356,17 +373,40 @@ mod navigation_tests {
     }
 
     #[test]
+    #[allow(clippy::field_reassign_with_default)]
     fn panel_orders_subpages_and_excludes_hidden_pages() {
         let mut cfg = Config::default();
         cfg.pages = vec![
-            Page { id: "sub".into(), sub_page: true, ..Page::default() },
-            Page { id: "hidden".into(), enabled: false, ..Page::default() },
-            Page { id: "first".into(), ..Page::default() },
-            Page { id: "home".into(), idle_sec: Some(0), ..Page::default() },
+            Page {
+                id: "sub".into(),
+                sub_page: true,
+                ..Page::default()
+            },
+            Page {
+                id: "hidden".into(),
+                enabled: false,
+                ..Page::default()
+            },
+            Page {
+                id: "first".into(),
+                ..Page::default()
+            },
+            Page {
+                id: "home".into(),
+                idle_sec: Some(0),
+                ..Page::default()
+            },
         ];
         cfg.display.home_page = "home".into();
         let panel = cfg.panel_config();
-        assert_eq!(panel.pages.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["first", "home", "sub"]);
+        assert_eq!(
+            panel
+                .pages
+                .iter()
+                .map(|p| p.id.as_str())
+                .collect::<Vec<_>>(),
+            ["first", "home", "sub"]
+        );
         assert_eq!(panel.main_page_count(), 2);
         assert_eq!(panel.home_index(), 1);
         assert_eq!(panel.pages[1].idle_sec, Some(0));

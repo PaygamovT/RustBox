@@ -54,35 +54,65 @@ function statusKey(error) {
   return 'p.quota.unavailable';
 }
 const remaining = l => Number.isFinite(l?.percent) ? Math.round(Math.max(0, Math.min(100, 100 - l.percent))) : null;
-function reset(l) {
-  if (!(l?.resets_at > Date.now())) return '';
-  let time = span(l.resets_at - Date.now()).replace(/ 0[hm]$/, '');
-  if (currentLang() === 'ru') time = time.replace('h', ' ч').replace('m', ' мин').replace('d', ' д');
-  return esc(t('p.quota.reset', { time }));
+const local = (ms) => {
+  const time = span(ms).replace(/ 0[hm]$/, '');
+  return currentLang() === 'ru' ? time.replace('h', ' ч').replace('m', ' мин').replace('d', ' д') : time;
+};
+const until = (l) => (l?.resets_at > Date.now() ? local(l.resets_at - Date.now()) : '');
+const reset = (l) => (until(l) ? esc(t('p.quota.reset', { time: until(l) })) : '');
+
+// The same look as the phone panel (crates/phone/src/widgets/ai_code/card.rs).
+const BRANDS = { claude: ['#d95f3b', '#ffb88f', '#e07450'], codex: ['#4d6bff', '#5ce6ff', '#4582ff'] };
+const brandOf = (id) => BRANDS[id] ?? ['var(--pv-accent)', 'var(--pv-accent)', 'var(--pv-accent)'];
+const toneOf = (id, sev) => ({ critical: ['#ff3d55', '#ff8a80'], warning: ['#ff9a1f', '#ffd75e'] })[sev] ?? brandOf(id);
+const polar = (r, deg) => { const a = (deg * Math.PI) / 180; return `${(110 + r * Math.cos(a)).toFixed(2)} ${(98 + r * Math.sin(a)).toFixed(2)}`; };
+
+function brandMark(id, x, y, size) {
+  if (id !== 'claude') {
+    const k = size / 24;
+    return `<g transform="translate(${x - size / 2} ${y - size / 2}) scale(${k})" fill="none" stroke="var(--to)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9l3 3-3 3M12.5 15.5h4"/></g>`;
+  }
+  return `<g stroke="var(--mid)" stroke-width="${size * 0.105}" stroke-linecap="round">${Array.from({ length: 11 }, (_, i) => {
+    const a = (i / 11) * 2 * Math.PI - 1.45, len = size * [0.5, 0.43, 0.47][i % 3];
+    return `<path d="M${x} ${y}L${(x + Math.cos(a) * len).toFixed(2)} ${(y + Math.sin(a) * len).toFixed(2)}"/>`;
+  }).join('')}</g>`;
 }
-function arcs(pair, showReset) {
+
+// Two half rings: 5 hours above (smaller), the week below; they empty from the right.
+function gauge(id, pair, withNumbers) {
   const half = (l, upper) => {
-    const r = upper ? 82 : 100, y = upper ? 90 : 108, dir = upper ? -1 : 1;
-    const path = `M ${110 - r} ${y} a ${r} ${r} 0 0 ${upper ? 1 : 0} ${2 * r} 0`;
-    const color = ['critical', 'warning'].includes(l?.severity) ? sevColor(l.severity) : 'var(--provider)';
-    const pct = remaining(l), f = l ? elapsed(l) : null;
-    const marker = f == null ? '' : `<path d="M ${110 - r - 7} ${y} h 14" stroke="currentColor" stroke-width="1.4"
-      transform="rotate(${-dir * 180 * (1 - f)} 110 ${y})"/>`;
-    return `<g fill="none" stroke-width="9" stroke-linecap="round">
-      <path d="${path}" stroke="currentColor" opacity=".13"/>
-      ${pct === null ? '' : `<path d="${path}" stroke="${color}" pathLength="100" stroke-dasharray="${pct} 101"/>`}</g>${marker}
-      <text class="quota-window-label" x="110" y="${y + dir * r * .7}" font-size="12" opacity=".72">${esc(t(upper ? 'p.quota.hours' : 'p.quota.week'))}</text>
-      <text x="110" y="${y + dir * r * (showReset ? .395 : .26)}" font-size="${r * (showReset ? .37 : .47)}" font-weight="600" fill="${pct !== null && pct <= 10 ? color : 'currentColor'}">${pct === null ? '—' : `${pct}%`}</text>
-      ${showReset ? `<text class="quota-reset" x="110" y="${y + dir * r * .09}" font-size="10" opacity=".72">${reset(l)}</text>` : ''}`;
+    const r = upper ? 73.7 : 93.7, gap = upper ? 7 : 5.5, dir = upper ? 1 : -1, sweep = 180 - 2 * gap;
+    const at = (f) => 180 + dir * (gap + sweep * f);
+    const arc = (f) => `M${polar(r, at(0))}A${r} ${r} 0 0 ${upper ? 1 : 0} ${polar(r, at(f))}`;
+    const [from, to] = toneOf(id, l?.severity), key = `q${id}${upper ? 'u' : 'd'}${l?.severity ?? ''}`;
+    const left = remaining(l), f = left === null ? 0 : left / 100, time = l ? elapsed(l) : null;
+    let ring;
+    if (id === 'claude') {
+      const n = upper ? 31 : 41;
+      ring = Array.from({ length: n }, (_, i) => {
+        const g = i / (n - 1), lit = f * n > i;
+        return `<path d="M${polar(r - 7.5, at(g))}L${polar(r + 7.5, at(g))}" stroke="${lit ? `color-mix(in srgb,${to} ${Math.round(g * 100)}%,${from})` : 'currentColor'}" ${lit ? '' : 'opacity=".16"'}/>`;
+      }).join('');
+      ring = `<g stroke-width="3.4" stroke-linecap="round">${ring}</g>`;
+    } else {
+      ring = `<linearGradient id="${key}" gradientUnits="userSpaceOnUse" x1="${110 - r}" x2="${110 + r}" y1="0" y2="0"><stop stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient>
+        <g fill="none" stroke-width="12.5" stroke-linecap="round"><path d="${arc(1)}" stroke="currentColor" opacity=".13"/>
+        ${f > 0 ? `<path class="quota-lit" d="${arc(f)}" stroke="url(#${key})"/><circle cx="${polar(r, at(f)).split(' ')[0]}" cy="${polar(r, at(f)).split(' ')[1]}" r="2.5" fill="#fff" stroke="none"/>` : ''}</g>`;
+    }
+    const mark = time == null ? '' : (([x, y]) => `<circle cx="${x}" cy="${y}" r="2.2" fill="currentColor" opacity=".7"/>`)(polar(id === 'claude' ? r + 13 : r, at(1 - time)).split(' '));
+    const y = upper ? 98 - 21.5 : 98 + 25.5, ly = upper ? 98 - 49.5 : 98 + 56.5;
+    const low = ['critical', 'warning'].includes(l?.severity) ? sevColor(l.severity) : 'currentColor';
+    return ring + mark + (withNumbers ? `<text x="110" y="${y}" font-size="35" font-weight="700" fill="${low}">${left ?? '—'}${left === null ? '' : '<tspan font-size="18" opacity=".62">%</tspan>'}</text>
+      <text class="quota-window-label" x="110" y="${ly}" font-size="13" font-weight="600" opacity=".65">${esc(t(upper ? 'p.quota.hours' : 'p.quota.week'))}</text>` : '');
   };
-  return `<svg class="quota-arcs" viewBox="0 0 220 216" text-anchor="middle" dominant-baseline="central" fill="currentColor">
-    ${half(pair[0], true)}${half(pair[1], false)}</svg>`;
+  return `<svg class="quota-arcs" viewBox="0 ${id === 'claude' ? 4 : 10} 220 ${id === 'claude' ? 200 : 188}" text-anchor="middle" dominant-baseline="central" fill="currentColor">
+    ${half(pair[0], true)}${half(pair[1], false)}${withNumbers ? '' : brandMark(id, 110, 102, 60)}</svg>`;
 }
 function originalRings(limits, showReset) {
   return `<div class="quota-original-rings">${limits.map(l => {
     const used = Math.max(0, Math.min(100, Number(l.percent) || 0));
     const elapsedTime = elapsed(l);
-    const tint = ['critical', 'warning'].includes(l.severity) ? sevColor(l.severity) : 'var(--provider)';
+    const tint = ['critical', 'warning'].includes(l.severity) ? sevColor(l.severity) : 'var(--mid)';
     const label = limitLabel(l);
     return `<div class="quota-original-ring">
       <svg viewBox="0 0 100 100" fill="none">
@@ -98,28 +128,34 @@ function originalRings(limits, showReset) {
 }
 function card(c, session, showExtra, showReset, compact, rings) {
   const limits = c.limits || [], planned = planWindows(limits);
-  const primary = ['claude','codex'].includes(c.id);
-  const pair = planned.every(Boolean) || primary && (!limits.length || planned.some(Boolean)) ? planned : null;
-  const accent = c.id === 'claude' ? '#ff9972' : c.id === 'codex' ? '#67c9ff' : 'var(--pv-accent)';
-  const rows = rings ? '' : limits.filter(l => !pair?.includes(l) && (!pair || showExtra)).map(l => {
-    const label = esc(limitLabel(l));
-    if (pair) return `<small>${label} · ${remaining(l)}%</small>`;
+  const [from, to, glow] = brandOf(c.id), pair = planned.some(Boolean) ? planned : null;
+  const style = `--from:${from};--to:${to};--glow:${glow};--mid:color-mix(in srgb,${from} 45%,${to})`;
+  const mark = (size) => `<svg class="quota-mark" viewBox="0 0 24 24">${brandMark(c.id, 12, 12, size)}</svg>`;
+  if (!limits.length) {
+    return `<section class="quota" style="${style}"><div class="quota-empty">${mark(22)}<b>${esc(c.name)}</b><span>${esc(t(statusKey(c.error)))}</span></div></section>`;
+  }
+  const old = c.error ? (c.updated_at ? t('p.quota.updated', { time: local(Date.now() - c.updated_at) }) : t('p.quota.stale')) : '';
+  const names = [t('p.quota.hours'), t('p.quota.week')];
+  if (compact && pair && !rings) {
+    return `<section class="quota small" style="${style}">${gauge(c.id, pair, false)}<div class="quota-side"><b title="${esc(old)}">${esc(c.name)}${old ? ' <i></i>' : ''}</b>
+      ${pair.map((l, i) => `<div><strong>${remaining(l) ?? '—'}<small>%</small></strong><span>${esc(names[i])}</span></div>`).join('')}</div></section>`;
+  }
+  const others = limits.filter((l) => !planned.includes(l)).filter(() => !pair || showExtra);
+  const rows = rings ? '' : others.map((l) => {
     const left = remaining(l), tick = elapsed(l);
-    return `<div>${label} · ${left}%${bar(left, l.severity, tick == null ? null : 1 - tick)}
-      ${showReset ? `<small>${reset(l) || esc(l.desc || '')}</small>` : ''}</div>`;
+    return pair ? `<small>${esc(limitLabel(l))} · ${left}%</small>` : `<div>${esc(limitLabel(l))} · ${left}%${bar(left, l.severity, tick == null ? null : 1 - tick)}${showReset ? `<small>${reset(l) || esc(l.desc || '')}</small>` : ''}</div>`;
   }).join('');
-  const readingLabel = rings ? t('p.quota.used') : t('p.quota.left');
-  const info = [!compact && c.plan, (limits.length || pair || rings) && readingLabel].filter(Boolean).join(' · ');
-  const details = [session?.model, session?.folder];
-  if (session?.context_window > 0 && Number.isFinite(session.context_used)) details.push(`ctx ${count(session.context_used)} / ${count(session.context_window)}`);
-  const warning = c.error || !limits.length ? (limits.length ? `${t('p.quota.stale')} · ${t(statusKey(c.error))}` : t(statusKey(c.error))) : '';
-  const notice = !limits.length && (rings || !pair);
-  return `<section class="quota" style="--provider:${accent}">
-    <div class="quota-head"><b>${esc(c.name)}</b><small>${esc(info)}</small></div>
-    ${notice ? `<div class="quota-empty">${esc(warning)}</div>` : rings && limits.length ? originalRings(showExtra ? limits : planned.filter(Boolean).length === 2 ? planned : limits.slice(0, 2), showReset) : pair ? arcs(pair, showReset) : ''}<div class="quota-extra">${rows}</div>
-    ${warning && !notice ? `<small class="quota-warning${limits.length ? ' stale' : ''}" title="${esc(warning)}" style="color:${WARN}"><span>${esc(warning)}</span><span class="short">${esc(t('p.quota.stale'))}</span></small>` : ''}
-    ${c.extra && showExtra ? `<small class="quota-secondary">${esc(c.extra)}</small>` : ''}
-    ${session ? `<small class="quota-secondary">${esc(details.filter(Boolean).join(' · '))}</small>` : ''}
+  const details = [session?.folder, session?.model].filter(Boolean);
+  if (session?.context_window > 0 && Number.isFinite(session.context_used)) details.push(t('p.quota.context', { n: Math.min(100, Math.round((session.context_used / session.context_window) * 100)) }));
+  const shown = showExtra ? limits : planned.every(Boolean) ? planned : limits.slice(0, 2);
+  return `<section class="quota" style="${style}">
+    <div class="quota-head">${mark(24)}<b>${esc(c.name)}</b>${c.plan ? `<em>${esc(c.plan)}</em>` : ''}<small>${esc(t(rings ? 'p.quota.used' : 'p.quota.left').toLowerCase())}</small></div>
+    ${rings ? originalRings(shown, showReset) : pair ? gauge(c.id, pair, true) : ''}
+    ${pair && !rings && showReset ? `<div class="quota-resets">${pair.map((l, i) => `<div><small>${esc(names[i])}</small><b>↻ ${esc(until(l) || '—')}</b></div>`).join('')}</div>` : ''}
+    <div class="quota-extra">${rows}</div>
+    ${old ? `<small class="quota-note" style="color:${WARN}">${esc(old)}</small>` : ''}
+    ${session && details.length ? `<small class="quota-note">${esc(details.join(' · '))}</small>` : ''}
+    ${c.extra && showExtra ? `<small class="quota-note">${esc(c.extra)}</small>` : ''}
   </section>`;
 }
 

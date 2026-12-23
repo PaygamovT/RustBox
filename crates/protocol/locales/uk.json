@@ -1,4 +1,8 @@
 {
+  "p.volume.master": "Гучність",
+  "p.volume.system": "Системні звуки",
+  "p.quota.updated": "Дані {time} тому",
+  "p.quota.context": "контекст {n}%",
   "p.quota.used": "Використано",
   "p.quota.waiting": "Очікуємо дані про ліміти…",
   "p.quota.no_data": "Немає даних про ліміти",
@@ -10,7 +14,7 @@
   "p.quota.limit": "Ліміт",
   "p.quota.monthly": "Витрати за місяць",
   "p.quota.session": "Сесія",
-  "p.quota.full_in": "За цього темпу вичерпається через {time}",
+  "p.quota.full_in": "Вистачить приблизно на {time}",
   "p.quota.unsupported": "Поки не підтримується",
   "p.quota.left": "Залишилось",
   "p.quota.hours": "5 годин",

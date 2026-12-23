@@ -1,4 +1,8 @@
 {
+  "p.volume.master": "Volume",
+  "p.volume.system": "Systeemgeluiden",
+  "p.quota.updated": "{time} geleden bijgewerkt",
+  "p.quota.context": "context {n}%",
   "p.quota.used": "Gebruikt",
   "p.quota.waiting": "Wachten op quota…",
   "p.quota.no_data": "Geen quotagegevens",

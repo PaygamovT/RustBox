@@ -1,4 +1,8 @@
 {
+  "p.volume.master": "Ses",
+  "p.volume.system": "Sistem sesleri",
+  "p.quota.updated": "{time} önce güncellendi",
+  "p.quota.context": "bağlam %{n}",
   "p.quota.used": "Kullanılan",
   "p.quota.waiting": "Limitler bekleniyor…",
   "p.quota.no_data": "Limit verisi yok",

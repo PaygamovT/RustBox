@@ -1,6 +1,6 @@
 //! A tiny HTTP/1.1 client: just enough for the agent API and SSE.
 //!
-//! Requests always carry `Connection: close`; bodies may be identity (with or
+//! Requests carry `Connection: close` unless the caller sets that header; bodies may be identity (with or
 //! without `Content-Length`) or chunked. Everything is generic over
 //! `AsyncRead + AsyncWrite` so it runs on plain TCP and on TLS alike.
 
@@ -63,8 +63,10 @@ pub fn build_request(
     headers: &[(&str, &str)],
     body: Option<&str>,
 ) -> Vec<u8> {
-    let mut s =
-        format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nAccept: */*\r\n");
+    let mut s = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nAccept: */*\r\n");
+    if !headers.iter().any(|(k, _)| *k == "Connection") {
+        s.push_str("Connection: close\r\n");
+    }
     for (k, v) in headers {
         s.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -348,6 +350,41 @@ where
         .map_err(|_| HttpError::Timeout)?
 }
 
+/// Like [`request`] on a connection that stays open: also returns the stream when it can carry
+/// another request. `Err((e, true))` = nothing was answered, so a fresh connection may try again.
+pub async fn request_keep<S>(
+    stream: S,
+    request: &[u8],
+    timeout: Duration,
+) -> Result<(Vec<u8>, Option<S>), (HttpError, bool)>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let fut = async {
+        let mut resp = send(stream, request).await.map_err(|e| {
+            let unanswered = matches!(
+                e,
+                HttpError::Io(_) | HttpError::Protocol("connection closed before head")
+            );
+            (e, unanswered)
+        })?;
+        let body = resp.read_all().await.map_err(|e| (e, false))?;
+        if !(200..300).contains(&resp.head.status) {
+            let text = String::from_utf8_lossy(&body).into_owned();
+            return Err((HttpError::Status(resp.head.status, text), false));
+        }
+        let closes = resp
+            .head
+            .header("connection")
+            .is_some_and(|v| v.eq_ignore_ascii_case("close"));
+        let reusable = resp.decoder.is_done() && !closes;
+        Ok((body, reusable.then_some(resp.stream)))
+    };
+    tokio::time::timeout(timeout, fut)
+        .await
+        .map_err(|_| (HttpError::Timeout, false))?
+}
+
 fn find_subslice(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
@@ -428,6 +465,34 @@ mod tests {
         let req = build_request("GET", "/", "h", &[], None);
         let body = request(client, &req, Duration::from_secs(2)).await.unwrap();
         assert_eq!(body, b"ok");
+    }
+
+    #[tokio::test]
+    async fn kept_connection_carries_a_second_request() {
+        let (client, mut server) = tokio::io::duplex(1024);
+        tokio::spawn(async move {
+            let mut buf = [0u8; 256];
+            for body in ["one", "two"] {
+                let _ = server.read(&mut buf).await;
+                let r = format!("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n{body}");
+                server.write_all(r.as_bytes()).await.unwrap();
+            }
+        });
+        let t = Duration::from_secs(2);
+        let (body, stream) = request_keep(client, b"GET / HTTP/1.1\r\n\r\n", t)
+            .await
+            .unwrap();
+        assert_eq!(body, b"one");
+        let (body, stream) = request_keep(stream.unwrap(), b"GET / HTTP/1.1\r\n\r\n", t)
+            .await
+            .unwrap();
+        assert_eq!(body, b"two");
+        // the server is gone now: safe to try again elsewhere
+        let (_, again) = request_keep(stream.unwrap(), b"GET / HTTP/1.1\r\n\r\n", t)
+            .await
+            .err()
+            .unwrap();
+        assert!(again);
     }
 
     #[tokio::test]

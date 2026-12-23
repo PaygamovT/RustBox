@@ -91,9 +91,9 @@ pub struct GestureConfig {
 impl Default for GestureConfig {
     fn default() -> Self {
         GestureConfig {
-            min_fraction: 0.25,
+            min_fraction: 0.15,
             flick_min_px: 40.0,
-            flick_speed: 0.5,
+            flick_speed: 0.3,
             axis_ratio: 1.5,
             tap_slop: 12.0,
             tap_max_ms: 600.0,
@@ -350,10 +350,10 @@ mod tests {
     fn swipe_thresholds() {
         let c = GestureConfig::default();
         let w = 800.0;
-        // slow but far (>= 25% of width)
-        assert_eq!(classify_swipe(-200.0, 5.0, 900.0, w, &c), Some(Swipe::Left));
-        assert_eq!(classify_swipe(199.0, 0.0, 900.0, w, &c), None);
-        assert_eq!(classify_swipe(200.0, 0.0, 900.0, w, &c), Some(Swipe::Right));
+        // slow but far (>= 15% of width)
+        assert_eq!(classify_swipe(-120.0, 5.0, 900.0, w, &c), Some(Swipe::Left));
+        assert_eq!(classify_swipe(119.0, 0.0, 900.0, w, &c), None);
+        assert_eq!(classify_swipe(120.0, 0.0, 900.0, w, &c), Some(Swipe::Right));
         // short but fast flick
         assert_eq!(classify_swipe(-60.0, 0.0, 80.0, w, &c), Some(Swipe::Left));
         // short and slow

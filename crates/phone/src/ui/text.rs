@@ -139,6 +139,7 @@ pub struct Fonts {
     lang: &'static str,
     /// Characters macroquad has rasterised, by font and size.
     known: RefCell<HashSet<(usize, u16, char)>>,
+    rearranged: std::cell::Cell<bool>,
 }
 
 /// Horizontal alignment inside a box.
@@ -195,6 +196,7 @@ impl Fonts {
             cjk: OnceCell::new(),
             lang: cjk_lang.unwrap_or(""),
             known: RefCell::default(),
+            rearranged: Default::default(),
         }
     }
 
@@ -229,6 +231,11 @@ impl Fonts {
             .as_ref()
     }
 
+    /// Were there new characters since the last call (see [`Fonts::note`])?
+    pub fn take_rearranged(&self) -> bool {
+        self.rearranged.take()
+    }
+
     /// New characters can make macroquad rearrange its glyph texture, which garbles the text drawn
     /// earlier in the same frame. Normally that flashes by; here the picture may stay for a
     /// second, so ask for another frame right away.
@@ -240,6 +247,7 @@ impl Fonts {
             new |= known.insert((id, px, c));
         }
         if new {
+            self.rearranged.set(true);
             crate::ui::pace::want(60.0);
         }
     }

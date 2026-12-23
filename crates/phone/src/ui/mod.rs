@@ -13,6 +13,7 @@ pub mod pace;
 mod pairscreen;
 pub mod screen;
 pub mod shapes;
+mod shots;
 pub mod style;
 pub mod text;
 
@@ -229,6 +230,10 @@ struct App {
     engine: Option<Arc<Engine>>,
     confirmed: bool,
     touched: f64,
+    /// Pages as pictures, while a finger moves them.
+    shots: shots::Shots,
+    /// Pages prepared ahead since the last change of the pages or fonts.
+    warmed: usize,
     switched: Option<Ready>,
 }
 
@@ -337,6 +342,8 @@ impl App {
             engine,
             confirmed: false,
             touched: 0.0,
+            shots: Default::default(),
+            warmed: 0,
             switched: None,
             opts,
         }
@@ -351,6 +358,7 @@ impl App {
         if key != self.font_key {
             self.fonts = Fonts::load_with(&key.0, &key.1);
             self.font_key = key;
+            self.warmed = 0;
         }
         // wallpaper texture follows the downloaded bytes
         let want = self.snap.wallpaper.as_ref().map(|w| w.rev.clone());
@@ -441,6 +449,7 @@ impl App {
                     home
                 };
                 self.config = panel;
+                self.warmed = 0;
                 self.pager.set_count(self.config.pages.len());
                 self.pager.goto(target);
                 self.page_pos = self.pager.current() as f32;
@@ -713,11 +722,24 @@ impl App {
         let drag = if self.overview || self.is_subpage() {
             0.0
         } else {
-            self.gesture.drag_offset(&self.gcfg)
+            // without the slop, or the page would jump when the drag is recognised
+            let d = self.gesture.drag_offset(&self.gcfg);
+            let d = d - d.clamp(-self.gcfg.tap_slop, self.gcfg.tap_slop);
+            let next = self.pager.current() as i64 - d.signum() as i64;
+            if d != 0.0 && !(0..self.config.main_page_count() as i64).contains(&next) {
+                d * 0.25 // nothing there: only give a little
+            } else {
+                d
+            }
         };
         let target = self.pager.current() as f32 - drag / w.max(1.0);
-        // the time since a much older frame would skip the whole movement
-        let k = (get_frame_time().min(0.034) * 14.0).min(1.0);
+        // the page stays under the finger; without one it glides (the time since a much older
+        // frame would skip the whole movement)
+        let k = if drag != 0.0 {
+            1.0
+        } else {
+            1.0 - (-get_frame_time().min(0.05) * 18.0).exp()
+        };
         self.page_pos += (target - self.page_pos) * k;
         if (target - self.page_pos).abs() < 0.001 {
             self.page_pos = target;
@@ -726,38 +748,86 @@ impl App {
         }
 
         // --- pages
-        let fonts = &self.fonts;
-        let clock = ClockTime::now();
         let time = get_time();
         let mut frame_toasts = Vec::new();
-        for (i, page) in self.config.pages.iter().enumerate() {
-            let off = (i as f32 - self.page_pos) * w;
-            if self.overview || off.abs() >= w {
-                continue;
+        let visible: Vec<usize> = (0..self.config.pages.len())
+            .filter(|i| !self.overview && ((*i as f32 - self.page_pos) * w).abs() < w)
+            .collect();
+        let moving = self.page_pos.fract() != 0.0;
+        // a finger that just landed may start a swipe: have the pictures ready
+        let pressed = is_mouse_button_pressed(MouseButton::Left);
+        let down = !modal && is_mouse_button_down(MouseButton::Left);
+        if pressed && !moving {
+            self.shots.expire(self.pager.current());
+        }
+        if !self.overview && !self.is_subpage() {
+            let current = self.pager.current();
+            let count = self.config.main_page_count();
+            let mut wanted: Vec<usize> = if moving { visible.clone() } else { Vec::new() };
+            wanted.retain(|i| !self.shots.has(*i));
+            // not in the frame of the touch itself: widgets would take it for theirs
+            if wanted.is_empty() && down && !pressed && !moving {
+                wanted = [
+                    Some(current),
+                    current.checked_add(1),
+                    current.checked_sub(1),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|i| *i < count && !self.shots.has(*i))
+                .take(1)
+                .collect();
             }
-            let layout = layout_page(page, self.config.grid, gap, (w, h), insets, dots_h);
-            let pal = self.palette(Some(page));
-            for pw in &layout.widgets {
-                let widget = &page.widgets[pw.index];
-                let view = WidgetView {
-                    page: &page.id,
-                    widget,
-                    state: self.snap.state.as_ref(),
-                    feeds: &self.snap.feeds,
-                    data: self
-                        .snap
-                        .widget_data
-                        .get(&(page.id.clone(), widget.id.clone())),
-                    theme: &theme,
-                    pal,
-                    history: &self.hist,
-                    now: clock,
-                    time,
-                };
-                let r = Rect::new(pw.rect.x + off, pw.rect.y, pw.rect.w, pw.rect.h);
-                self.host.draw(fonts, &mut frame_toasts, r, &view);
+            // the first drawing of a page is slow (its characters and pictures are prepared):
+            // do that ahead, page by page, while nobody is using the panel
+            if wanted.is_empty()
+                && self.warmed < count
+                && !modal
+                && !down
+                && !moving
+                && time - self.touched > 2.0
+            {
+                wanted.push(self.warmed);
+                self.warmed += 1;
+                pace::want(5.0);
+            }
+            for page in wanted {
+                self.fonts.take_rearranged();
+                // new characters spoil the first picture
+                for _ in 0..2 {
+                    self.shots.begin(page, current);
+                    clear_background(color(pal.bg));
+                    self.draw_wallpaper(w, h, &pal);
+                    style::backdrop(w, h, &pal);
+                    self.draw_page(page, 0.0, &geom, &mut frame_toasts);
+                    shots::end();
+                    if !self.fonts.take_rearranged() {
+                        break;
+                    }
+                }
             }
         }
+        for i in visible {
+            let off = (i as f32 - self.page_pos) * w;
+            if moving && self.shots.has(i) {
+                let layout = layout_page(
+                    &self.config.pages[i],
+                    self.config.grid,
+                    gap,
+                    (w, h),
+                    insets,
+                    dots_h,
+                );
+                self.shots
+                    .draw(i, off, layout.widgets.iter().map(|p| p.rect));
+            } else {
+                self.draw_page(i, off, &geom, &mut frame_toasts);
+            }
+        }
+        if !moving && !down && get_time() - self.touched > 5.0 {
+            self.shots.clear();
+        }
+        let fonts = &self.fonts;
         for t in frame_toasts {
             self.toasts.push(t, time);
         }
@@ -821,6 +891,33 @@ impl App {
                 };
                 h.put_widget_data(&page, &widget, data);
             }
+        }
+    }
+
+    /// Draw the widgets of page `i`, moved by `off`.
+    fn draw_page(&mut self, i: usize, off: f32, g: &FrameGeom, toasts: &mut Vec<String>) {
+        let page = &self.config.pages[i];
+        let layout = layout_page(page, self.config.grid, g.gap, g.size, g.insets, g.dots_h);
+        let pal = self.palette(Some(page));
+        for pw in &layout.widgets {
+            let widget = &page.widgets[pw.index];
+            let view = WidgetView {
+                page: &page.id,
+                widget,
+                state: self.snap.state.as_ref(),
+                feeds: &self.snap.feeds,
+                data: self
+                    .snap
+                    .widget_data
+                    .get(&(page.id.clone(), widget.id.clone())),
+                theme: &g.theme,
+                pal,
+                history: &self.hist,
+                now: ClockTime::now(),
+                time: get_time(),
+            };
+            let r = Rect::new(pw.rect.x + off, pw.rect.y, pw.rect.w, pw.rect.h);
+            self.host.draw(&self.fonts, toasts, r, &view);
         }
     }
 

@@ -128,6 +128,13 @@ pub fn progress_bar(r: Rect, fraction: f32, track: Color, fill: Color) {
     }
 }
 
+/// Drawing goes into a texture, whose rows run the other way.
+static INTO_TEXTURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn into_texture(on: bool) {
+    INTO_TEXTURE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Start clipping drawing to `r` (scissor). Returns `false` when `r` is entirely
 /// off-screen - then skip drawing and still call [`clip_end`].
 pub fn clip_begin(r: Rect) -> bool {
@@ -140,11 +147,16 @@ pub fn clip_begin(r: Rect) -> bool {
     if x1 <= x0 || y1 <= y0 {
         return false;
     }
+    let y0_gl = if INTO_TEXTURE.load(std::sync::atomic::Ordering::Relaxed) {
+        sh - y1
+    } else {
+        y0
+    };
     // macroquad flips y itself: the rectangle is given from the top-left corner.
     let gl = unsafe { get_internal_gl() };
     gl.quad_gl.scissor(Some((
         x0 as i32,
-        y0 as i32,
+        y0_gl as i32,
         (x1 - x0) as i32,
         (y1 - y0) as i32,
     )));

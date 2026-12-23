@@ -9,6 +9,7 @@ use super::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 use crate::core::layout::Rect;
 use crate::core::i18n::{lang, t};
 use crate::core::voice::{voice, Voice};
+use crate::ui::pace;
 use crate::ui::icons;
 use crate::ui::shapes::rounded_rect;
 use crate::ui::text::{Align, Weight};
@@ -129,6 +130,9 @@ fn loud(peak: f32) -> f32 {
 impl WidgetImpl for PhoneAudio {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let v = voice();
+        if v.wanted() {
+            pace::want(20.0);
+        }
         let mut r = cx.inner(rect);
         self.hits.clear();
         let fall = ((w.time - self.last).clamp(0.0, 0.2) * 2.5) as f32;

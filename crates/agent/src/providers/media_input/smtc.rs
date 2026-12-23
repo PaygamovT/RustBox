@@ -112,6 +112,9 @@ pub fn control(op: &str) -> Result<()> {
 
 #[cfg(windows)]
 mod imp {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
     use anyhow::{anyhow, bail, Result};
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSession as Session,
@@ -123,10 +126,35 @@ mod imp {
     use super::{friendly_app, Media};
     use crate::providers::media_input::com;
 
-    fn session() -> Result<Option<Session>> {
+    /// The one manager of this process. Windows keeps informing every manager that was ever
+    /// requested, so a new one for each question makes every change of the track more expensive
+    /// the longer the agent runs.
+    static MANAGER: Mutex<Option<(Instant, Manager)>> = Mutex::new(None);
+
+    /// In case Windows' media service was restarted without an error showing up here.
+    const RENEW: Duration = Duration::from_secs(3600);
+
+    /// Ask the session manager. A null answer is `Ok(None)`; an error makes the next call start over.
+    pub fn ask<T>(question: impl FnOnce(&Manager) -> windows::core::Result<T>) -> Result<Option<T>> {
         com::init();
-        let mgr = Manager::RequestAsync()?.join()?;
-        Ok(mgr.GetCurrentSession().ok())
+        let mut kept = MANAGER.lock().unwrap_or_else(|e| e.into_inner());
+        if kept.as_ref().is_none_or(|(t, _)| t.elapsed() > RENEW) {
+            *kept = Some((Instant::now(), Manager::RequestAsync()?.join()?));
+        }
+        let manager = kept.as_ref().map(|(_, m)| m.clone()).ok_or_else(|| anyhow!("no media service"))?;
+        drop(kept);
+        match question(&manager) {
+            Ok(v) => Ok(Some(v)),
+            Err(e) if e.code().is_ok() => Ok(None),
+            Err(e) => {
+                *MANAGER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                Err(e.into())
+            }
+        }
+    }
+
+    fn session() -> Result<Option<Session>> {
+        ask(Manager::GetCurrentSession)
     }
 
     pub fn query() -> Result<Option<Media>> {
@@ -221,7 +249,7 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub(crate) use imp::describe;
+pub(crate) use imp::{ask, describe};
 
 #[cfg(not(windows))]
 mod imp {

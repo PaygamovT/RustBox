@@ -191,6 +191,10 @@ async fn serve<S: AsyncRead + AsyncWrite + Unpin>(mut s: S, st: Arc<AgentState>)
                 None => respond(&mut s, "404 Not Found", r#"{"error":"no feed"}"#).await,
             }
         }
+        ("GET", "/api/phone-app/lib") => {
+            let body = "x".repeat(300_000);
+            respond(&mut s, "200 OK", &body).await;
+        }
         ("POST", "/api/action") | ("PUT", _) if req.path.starts_with("/api/") => {
             st.bodies
                 .lock()
@@ -319,6 +323,7 @@ fn cfg(port: u16) -> ManagerConfig {
         device_name: "Test Phone".into(),
         timings: fast(),
         search_lan: false,
+        engine: None,
     }
 }
 
@@ -935,4 +940,53 @@ async fn a_dragged_slider_ends_where_the_finger_stopped() {
         levels.len()
     );
     assert!(h.take_toasts().is_empty());
+}
+
+#[tokio::test]
+async fn an_offered_app_version_is_fetched_and_kept_for_the_next_start() {
+    use crate::core::engine::{sha256, tests::temp, Engine, Ready};
+    use rustbox_protocol::PhoneApp;
+    let lib = "x".repeat(300_000);
+    let offer = |sha: String| {
+        SseEvent::Hello(Info {
+            phone_app: Some(PhoneApp {
+                abi: "arm64-v8a".into(),
+                shell: 1,
+                lib_sha256: sha,
+                lib_size: 300_000,
+                ..PhoneApp::default()
+            }),
+            ..info()
+        })
+        .to_sse_string()
+    };
+    let run = |name: &'static str, sha: String| async move {
+        let agent = start_agent(Mode::Normal, false).await;
+        agent.st.extra_events.lock().unwrap().push(offer(sha));
+        let dir = temp(name);
+        let engine = Arc::new(Engine::new(dir.clone(), sha256(b"old"), 1, "arm64-v8a"));
+        let c = ManagerConfig {
+            engine: Some(engine),
+            ..cfg(agent.port)
+        };
+        (
+            spawn(Arc::new(MemStorage::new(Some(creds(1, "")))), c),
+            dir,
+            agent,
+        )
+    };
+    let (h, dir, _agent) = run("manager-ok", sha256(lib.as_bytes())).await;
+    let s = wait_for(&h, "update", |s| s.update.is_some()).await;
+    assert_eq!(s.update, Some(Ready::Restart));
+    let sha = sha256(lib.as_bytes());
+    assert_eq!(
+        std::fs::read(dir.join(format!("{sha}.so"))).unwrap(),
+        lib.as_bytes()
+    );
+    assert_eq!(std::fs::read_to_string(dir.join("next")).unwrap(), sha);
+
+    // something else than announced is thrown away
+    let (h, dir, _agent) = run("manager-bad", sha256(b"another")).await;
+    let s = wait_for(&h, "error", |s| s.last_error.contains("damaged")).await;
+    assert!(s.update.is_none() && !dir.join("next").exists());
 }

@@ -219,3 +219,90 @@ async fn wallpaper_is_downscaled_served_and_local_only_to_change() {
     let r = h.http.get(h.local("/api/wallpaper")).send().await.unwrap();
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn phone_app_is_offered_checked_and_announced() {
+    use rustbox_agent::server::{start, AgentOptions, FakeStats};
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().unwrap();
+    let phone = dir.path().join("phone");
+    std::fs::create_dir_all(&phone).unwrap();
+    let publish = |lib: &[u8], announced: &[u8]| {
+        std::fs::write(phone.join("librustbox_phone.so"), lib).unwrap();
+        std::fs::write(phone.join("rustbox-phone.apk"), b"apk").unwrap();
+        let sha = |b: &[u8]| hex::encode(Sha256::digest(b));
+        let m = json!({"abi": "arm64-v8a", "shell": 1, "lib_sha256": sha(announced), "lib_size": lib.len(), "apk_sha256": sha(b"apk"), "apk_size": 3});
+        std::fs::write(phone.join("phone.json"), m.to_string()).unwrap();
+        sha(announced)
+    };
+    let sha = publish(b"one", b"one");
+    let mut o = AgentOptions::new(dir.path().join("data"));
+    (o.local_port, o.usb_port, o.lan_port, o.phone_dir) = (0, 0, 0, Some(phone.clone()));
+    let a = start(o, std::sync::Arc::new(FakeStats::new()))
+        .await
+        .unwrap();
+    let http = reqwest::Client::new();
+    let usb = |p: &str| format!("http://{}{p}", a.usb_addr);
+    let key: rustbox_protocol::PairData = http
+        .get(usb("/api/pair"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    // only a paired phone gets the files
+    assert_eq!(
+        http.get(usb("/api/phone-app/lib"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let get = |p: &str| http.get(usb(p)).header(KEY_HEADER, &key.key).send();
+    let info: rustbox_protocol::Info = get("/api/info").await.unwrap().json().await.unwrap();
+    assert_eq!(info.phone_app.unwrap().lib_sha256, sha);
+    assert_eq!(
+        get("/api/phone-app/lib")
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap()
+            .as_ref(),
+        b"one"
+    );
+    assert_eq!(
+        get("/api/phone-app/apk")
+            .await
+            .unwrap()
+            .bytes()
+            .await
+            .unwrap()
+            .as_ref(),
+        b"apk"
+    );
+
+    // a connected phone hears about a new build
+    let mut stream = get("/api/stream").await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    let sha = publish(b"second", b"second");
+    let heard = async {
+        let mut text = String::new();
+        while !text.contains(&sha) {
+            text += &String::from_utf8_lossy(&stream.chunk().await.unwrap().unwrap());
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(8), heard)
+        .await
+        .expect("announced");
+
+    // a file that is not the announced one is never handed out
+    publish(b"brokn", b"fine!");
+    assert_eq!(
+        get("/api/phone-app/lib").await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+    a.shutdown().await;
+}

@@ -1,11 +1,15 @@
 //! macroquad shell shared by the Android activity and the desktop preview.
 
 #[cfg(target_os = "android")]
+mod android_engine;
+#[cfg(target_os = "android")]
 mod android_voice;
 pub mod attention;
 pub mod empty;
+mod glyphs;
 pub mod icons;
 pub mod image;
+pub mod pace;
 mod pairscreen;
 pub mod screen;
 pub mod shapes;
@@ -21,6 +25,7 @@ use macroquad::window::Conf;
 use rustbox_protocol::{Config, PairData, Theme, DEFAULT_PHONE_PORT};
 
 use crate::core::demo::{demo_config, demo_counter_config, demo_feed, demo_state};
+use crate::core::engine::{Engine, Ready};
 use crate::core::i18n::{t, t_args};
 use crate::core::layout::{dot_hit, layout_page, page_dots, Insets, Orientation, Rect};
 use crate::core::manager::{self, ConnState, Handle, ManagerConfig, PairProgress, Snapshot};
@@ -77,15 +82,30 @@ const DEMO_PANEL_HTML: &str = "<h1>RustBox 0.2</h1><p>A page snapshot: <b>script
 <h3>Limits</h3><p>No JavaScript, no CSS, no pictures and links cannot be followed: the phone app has no web view.</p><table><tr><td>Feature</td><td>State</td></tr><tr><td>Hooks</td><td>works</td></tr></table>\
 <p>Drag to scroll, tap Close to leave.</p>";
 
-pub fn window_conf(opts: &AppOptions) -> Conf {
+pub fn window_conf(opts: &AppOptions) -> macroquad::conf::Conf {
     let (w, h) = opts.window_size.unwrap_or((780, 360));
-    Conf {
+    let mut conf = Conf {
         window_title: "RustBox".into(),
         window_width: w,
         window_height: h,
         high_dpi: true,
         fullscreen: opts.android,
         sample_count: if opts.android { 1 } else { 4 },
+        ..Default::default()
+    };
+    // the panel is drawn on demand on the phone, see `pace`
+    conf.platform.blocking_event_loop = opts.android;
+    macroquad::conf::Conf {
+        miniquad_conf: conf,
+        update_on: Some(macroquad::conf::UpdateTrigger {
+            key_down: true,
+            mouse_down: true,
+            mouse_up: true,
+            mouse_motion: true,
+            mouse_wheel: true,
+            specific_key: None,
+            touch: true,
+        }),
         ..Default::default()
     }
 }
@@ -126,7 +146,7 @@ fn default_data_dir(android: bool) -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
 }
 
-fn start_manager(opts: &AppOptions) -> Handle {
+fn start_manager(opts: &AppOptions, engine: &Option<Arc<Engine>>) -> Handle {
     let mut cfg = ManagerConfig {
         device_name: if opts.android {
             "Android phone".into()
@@ -135,6 +155,7 @@ fn start_manager(opts: &AppOptions) -> Handle {
         },
         plain_port: DEFAULT_PHONE_PORT,
         search_lan: true,
+        engine: engine.clone(),
         ..ManagerConfig::default()
     };
     let storage: Arc<dyn Storage> = match &opts.key {
@@ -204,6 +225,11 @@ struct App {
     /// Phone audio switches Android was told about, and whether auto start was looked at.
     voice_applied: u8,
     voice_auto: bool,
+    /// Updates of the app itself: confirmed that this version works, and when it was last touched.
+    engine: Option<Arc<Engine>>,
+    confirmed: bool,
+    touched: f64,
+    switched: Option<Ready>,
 }
 
 /// Per-frame geometry the tap handlers need.
@@ -218,7 +244,12 @@ struct FrameGeom {
 
 impl App {
     fn new(opts: AppOptions) -> Self {
-        let handle = (!opts.demo).then(|| start_manager(&opts));
+        let engine = if opts.android {
+            Engine::from_shell().map(Arc::new)
+        } else {
+            None
+        };
+        let handle = (!opts.demo).then(|| start_manager(&opts, &engine));
         let config = if !opts.demo_pages.is_empty() {
             let all = rustbox_protocol::builtin_templates();
             Config {
@@ -276,6 +307,7 @@ impl App {
                     feeds: Default::default(),
                     widget_data: Default::default(),
                     wallpaper: None,
+                    update: None,
                 }),
             handle,
             seen_rev: u64::MAX,
@@ -302,6 +334,10 @@ impl App {
             reported_page: String::new(),
             voice_applied: 0,
             voice_auto: false,
+            engine,
+            confirmed: false,
+            touched: 0.0,
+            switched: None,
             opts,
         }
     }
@@ -511,8 +547,12 @@ impl App {
     }
 
     fn frame(&mut self) {
+        if is_mouse_button_down(MouseButton::Left) || is_mouse_button_released(MouseButton::Left) {
+            self.touched = get_time();
+        }
         self.sync();
         self.sync_voice();
+        self.sync_engine();
         if self.opts.demo || self.snap.config.is_some() {
             if let Some(p) = self.opts.start_page.take() {
                 self.goto_page(p);
@@ -534,6 +574,7 @@ impl App {
         self.draw_wallpaper(w, h, &pal);
         style::backdrop(w, h, &pal);
         if self.show_pair_screen() {
+            pace::want(20.0); // typing, searching, answers
             pairscreen::frame(self, w, h, pal);
         } else {
             self.panel_frame(w, h, pal, theme);
@@ -564,6 +605,9 @@ impl App {
         };
 
         // --- input (paused while a widget's text editor is open: it takes the touches)
+        if crate::widgets::weather_personal::textinput::is_open() {
+            pace::want(30.0); // characters arrive without a touch
+        }
         let modal = crate::widgets::weather_personal::textinput::is_open()
             || crate::widgets::media_input::capture::active()
             || self.attn.modal();
@@ -672,10 +716,13 @@ impl App {
             self.gesture.drag_offset(&self.gcfg)
         };
         let target = self.pager.current() as f32 - drag / w.max(1.0);
-        let k = (get_frame_time() * 14.0).min(1.0);
+        // the time since a much older frame would skip the whole movement
+        let k = (get_frame_time().min(0.034) * 14.0).min(1.0);
         self.page_pos += (target - self.page_pos) * k;
         if (target - self.page_pos).abs() < 0.001 {
             self.page_pos = target;
+        } else {
+            pace::want(60.0);
         }
 
         // --- pages
@@ -842,6 +889,9 @@ impl App {
     fn draw_toasts(&mut self, w: f32, h: f32, pal: Palette) {
         let now = get_time();
         let n = self.toasts.active(now).len();
+        if n > 0 {
+            pace::want(20.0); // fading in and out
+        }
         for i in 0..n {
             let (text, until) = {
                 let t = &self.toasts.active(now)[n - 1 - i];
@@ -1036,6 +1086,45 @@ impl App {
         self.press_widget(Press::Tap, x, y, g);
     }
 
+    /// Confirm that this version of the app works, and switch to a newer one once nobody is using
+    /// the panel.
+    fn sync_engine(&mut self) {
+        let Some(engine) = self.engine.clone() else {
+            return;
+        };
+        let now = get_time();
+        if !self.confirmed && now > 4.0 {
+            self.confirmed = true;
+            if engine.confirm() {
+                self.toasts.push(t("p.update.done").to_string(), now);
+            }
+        }
+        let busy = crate::core::voice::voice().wanted()
+            || self.attn.modal()
+            || crate::widgets::weather_personal::textinput::is_open()
+            || now - self.touched < 6.0;
+        if busy || !self.confirmed {
+            return;
+        }
+        // the snapshot is copied again and again: act on every update once
+        let Some(ready) = self
+            .snap
+            .update
+            .clone()
+            .filter(|r| self.switched.as_ref() != Some(r))
+        else {
+            return;
+        };
+        self.switched = Some(ready.clone());
+        #[cfg(target_os = "android")]
+        match ready {
+            Ready::Restart => android_engine::restart(),
+            Ready::Install(path) => android_engine::install(&path),
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = ready;
+    }
+
     /// Turn on what the config wants at start and pass switch changes on to Android.
     fn sync_voice(&mut self) {
         let v = crate::core::voice::voice();
@@ -1205,9 +1294,12 @@ pub async fn run(opts: AppOptions) {
         screen::set_ui_scale(s);
     }
     let mut app = App::new(opts);
+    #[cfg(target_os = "android")]
+    pace::start();
     loop {
         app.frame();
         app.maybe_screenshot();
+        pace::frame_done(get_time() - app.touched);
         next_frame().await;
     }
 }

@@ -5,7 +5,8 @@
 .DESCRIPTION
   cargo-ndk (Rust -> librustbox_phone.so)  +  javac/d8 (miniquad's MainActivity)
   +  aapt2 (manifest)  +  zipalign  +  apksigner (debug keystore).
-  Everything generated lives in android\build (gitignored).
+  Everything generated lives in android\build (gitignored). The result is also put next to the
+  agent (target\<profile>\phone), which hands it to the phones over Wi-Fi.
 
 .PARAMETER Abi       arm64-v8a (default, real phones) or x86_64 (emulator; needs
                      `rustup target add x86_64-linux-android`).
@@ -87,6 +88,8 @@ Push-Location $Root
 try { Run 'cargo' $cargoArgs } finally { Pop-Location }
 $So = Join-Path $JniLibs "$Abi\lib$LibName.so"
 if (-not (Test-Path $So)) { throw "missing $So" }
+# phones download this file: leave the symbol table out
+Run (Join-Path $Ndk 'toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-strip.exe') @('--strip-unneeded', $So)
 
 # ---- 2. Java glue (miniquad's activity, package + library name filled in) --
 Step 'java sources from miniquad'
@@ -110,9 +113,36 @@ $create = 'super.onCreate(savedInstanceState);'
 if (-not $act.Contains($create)) { throw "miniquad's MainActivity changed: '$create' not found" }
 $act = $act.Replace($create, "$create getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);")
 # Phone audio (android\java\Voice.java): called from Rust, needs the permission callback.
+# App updates (android\java\Engine.java): it loads the newest program instead of the static block.
+$load = "System.loadLibrary(`"$LibName`");"
+if (-not $act.Contains($load)) { throw "miniquad's MainActivity changed: '$load' not found" }
+$act = $act.Replace($load, '')
+$pause = 'QuadNative.activityOnPause();'
+if (-not $act.Contains($pause)) { throw "miniquad's MainActivity changed: '$pause' not found" }
+$act = $act.Replace($pause, "$pause Engine.paused();")
 $body = '//% MAIN_ACTIVITY_BODY'
 if (-not $act.Contains($body)) { throw "miniquad's MainActivity changed: '$body' not found" }
 $act = $act.Replace($body, @'
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        Engine.load(base);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        Engine.result(this, intent);
+    }
+
+    public void restartEngine() {
+        Engine.restart(this);
+    }
+
+    public void installPackage(String path) {
+        Engine.install(this, path);
+    }
+
     private int voiceFlags;
 
     public void voice(final int flags) {
@@ -191,6 +221,25 @@ Run (Join-Path $Javac 'java.exe') @('-jar', $apksigner, 'verify', '--verbose', $
 
 Write-Host ''
 Write-Host "APK: $Apk ($([math]::Round((Get-Item $Apk).Length / 1MB, 1)) MB)" -ForegroundColor Green
+
+if ($Profile -eq 'release' -and $Abi -eq 'arm64-v8a') {
+    Step 'hand over to the agent (Wi-Fi updates)'
+    $shell = [int][regex]::Match((Get-Content (Join-Path $Android 'java\Engine.java') -Raw), 'int SHELL = (\d+);').Groups[1].Value
+    if ($shell -lt 1) { throw 'SHELL not found in Engine.java' }
+    $offer = [ordered]@{
+        abi = $Abi; shell = $shell
+        lib_sha256 = (Get-FileHash $So -Algorithm SHA256).Hash.ToLower(); lib_size = (Get-Item $So).Length
+        apk_sha256 = (Get-FileHash $Apk -Algorithm SHA256).Hash.ToLower(); apk_size = (Get-Item $Apk).Length
+    } | ConvertTo-Json
+    foreach ($p in 'release', 'debug') {
+        $out = Join-Path $Root "target\$p\phone"
+        New-Item -ItemType Directory -Force $out | Out-Null
+        Copy-Item $So (Join-Path $out "lib$LibName.so") -Force
+        Copy-Item $Apk (Join-Path $out 'rustbox-phone.apk') -Force
+        # last: the agent looks at this file
+        [IO.File]::WriteAllText((Join-Path $out 'phone.json'), $offer, (New-Object Text.UTF8Encoding $false))
+    }
+}
 
 if ($Install) {
     Step 'adb install'

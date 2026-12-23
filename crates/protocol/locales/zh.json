@@ -1,4 +1,8 @@
 {
+  "p.update.done": "应用已更新",
+  "e.ph.app": "应用",
+  "e.ph.app_ok": "最新",
+  "e.ph.app_old": "将自动更新",
   "p.volume.master": "音量",
   "p.volume.system": "系统声音",
   "p.quota.updated": "{time}前更新",

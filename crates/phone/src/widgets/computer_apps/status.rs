@@ -6,6 +6,7 @@ use serde_json::json;
 use super::common::*;
 use super::logic::{fps_class, onair_on};
 use crate::core::layout::Rect;
+use crate::ui::pace;
 use crate::ui::shapes::{rounded_rect, sparkline};
 use crate::ui::text::Weight;
 use crate::widgets::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
@@ -28,6 +29,9 @@ impl WidgetImpl for OnAir {
         let lit = onair_on(source, on("mic"), on("camera"), obs, push);
         let r = rect.inset(4.0);
         // the light pulses a little while on
+        if lit {
+            pace::want(12.0);
+        }
         let pulse = if lit { 0.85 + 0.15 * (w.time as f32 * 3.0).sin() } else { 1.0 };
         let fill = if lit { Color::new(C_RED.r * pulse, C_RED.g, C_RED.b, 1.0) } else { cx.track() };
         rounded_rect(r, cx.radius, fill);

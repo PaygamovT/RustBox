@@ -51,6 +51,9 @@ impl Backend for System {
 
 #[cfg(windows)]
 mod imp {
+    use std::sync::{Mutex, MutexGuard, Once};
+    use std::time::{Duration, Instant};
+
     use anyhow::{anyhow, Context, Result};
     use windows::core::{Interface, PCWSTR, PWSTR};
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
@@ -58,7 +61,7 @@ mod imp {
     use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
     use windows::Win32::Media::Audio::*;
     use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
-    use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL, STGM_READ};
+    use windows::Win32::System::Com::{CoCreateInstance, CoIncrementMTAUsage, CoTaskMemFree, CLSCTX_ALL, STGM_READ};
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
@@ -114,6 +117,123 @@ mod imp {
         }
     }
 
+    /// An audio device with its interfaces open.
+    struct Endpoint {
+        /// Name, direction and roles; the levels are read every time.
+        base: Dev,
+        volume: Option<IAudioEndpointVolume>,
+        meter: Option<IAudioMeterInformation>,
+        stereo: bool,
+    }
+
+    /// What was found at the last look at the devices. Finding and opening them is what makes
+    /// reading expensive (the audio service answers every step), so everything stays open for a
+    /// while.
+    struct Open {
+        endpoints: Vec<Endpoint>,
+        /// Sessions (applications) of the default output.
+        sessions: Option<IAudioSessionManager2>,
+        at: Instant,
+    }
+
+    // SAFETY: created and used only in the multithreaded apartment, which `opened` keeps alive;
+    // these interfaces may be called from any of its threads.
+    unsafe impl Send for Open {}
+
+    /// A device that was plugged in or out, or made the default elsewhere, shows up after this
+    /// time.
+    const LOOK_AGAIN: Duration = Duration::from_secs(5);
+
+    static OPEN: Mutex<Option<Open>> = Mutex::new(None);
+
+    fn lock_open() -> MutexGuard<'static, Option<Open>> {
+        OPEN.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The open devices, looked up again now and then.
+    fn opened() -> Result<MutexGuard<'static, Option<Open>>> {
+        static APARTMENT: Once = Once::new();
+        APARTMENT.call_once(|| {
+            // SAFETY: the count keeps the apartment alive when the thread that opened a device
+            // ends; it is never given back.
+            let _ = unsafe { CoIncrementMTAUsage() };
+        });
+        com_init();
+        let mut open = lock_open();
+        if open.as_ref().is_none_or(|o| o.at.elapsed() >= LOOK_AGAIN) {
+            *open = None;
+            *open = Some(Open { endpoints: find()?, sessions: None, at: Instant::now() });
+        }
+        Ok(open)
+    }
+
+    /// Every active device with its roles.
+    fn find() -> Result<Vec<Endpoint>> {
+        let en = enumerator()?;
+        let mut out = Vec::new();
+        for input in [false, true] {
+            let flow = flow_of(if input { Flow::In } else { Flow::Out });
+            let (c, m, k) = (
+                default_id(&en, flow, eConsole),
+                default_id(&en, flow, eMultimedia),
+                default_id(&en, flow, eCommunications),
+            );
+            // SAFETY: enumeration of active endpoints.
+            unsafe {
+                let coll = en.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
+                for i in 0..coll.GetCount()? {
+                    let Ok(d) = coll.Item(i) else { continue };
+                    let Ok(id) = id_of(&d) else { continue };
+                    out.push(Endpoint::open(
+                        &d,
+                        Dev {
+                            name: name_of(&d),
+                            input,
+                            is_console: c.as_deref() == Some(&id),
+                            is_media: m.as_deref() == Some(&id),
+                            is_comms: k.as_deref() == Some(&id),
+                            id,
+                            ..Dev::default()
+                        },
+                    ));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    impl Endpoint {
+        fn open(d: &IMMDevice, base: Dev) -> Endpoint {
+            let volume = volume_of(d).ok();
+            // SAFETY: getter and activation on live interfaces.
+            unsafe {
+                Endpoint {
+                    base,
+                    stereo: volume.as_ref().is_some_and(|v| v.GetChannelCount().unwrap_or(0) >= 2),
+                    meter: d.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None).ok(),
+                    volume,
+                }
+            }
+        }
+
+        fn read(&self) -> Dev {
+            let mut dev = self.base.clone();
+            // SAFETY: plain getters; a device that just went away answers with an error.
+            unsafe {
+                if let Some(v) = &self.volume {
+                    dev.volume = pct(v.GetMasterVolumeLevelScalar().unwrap_or(0.0));
+                    dev.muted = v.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+                    if self.stereo {
+                        dev.left = v.GetChannelVolumeLevelScalar(0).ok().map(pct);
+                        dev.right = v.GetChannelVolumeLevelScalar(1).ok().map(pct);
+                    }
+                }
+                dev.peak = self.meter.as_ref().and_then(|m| m.GetPeakValue().ok()).map_or(0, pct);
+            }
+            dev
+        }
+    }
+
     fn default_id(en: &IMMDeviceEnumerator, flow: EDataFlow, role: ERole) -> Option<String> {
         // SAFETY: plain lookup; a missing default device is an error we turn into None.
         unsafe { en.GetDefaultAudioEndpoint(flow, role).ok().and_then(|d| id_of(&d).ok()) }
@@ -153,45 +273,8 @@ mod imp {
 
     impl Backend for System {
         fn devices(&self) -> Result<Vec<Dev>> {
-            let en = enumerator()?;
-            let mut out = Vec::new();
-            for input in [false, true] {
-                let flow = flow_of(if input { Flow::In } else { Flow::Out });
-                let (c, m, k) = (
-                    default_id(&en, flow, eConsole),
-                    default_id(&en, flow, eMultimedia),
-                    default_id(&en, flow, eCommunications),
-                );
-                // SAFETY: enumeration of active endpoints and plain getters on them.
-                unsafe {
-                    let coll = en.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
-                    for i in 0..coll.GetCount()? {
-                        let Ok(d) = coll.Item(i) else { continue };
-                        let Ok(id) = id_of(&d) else { continue };
-                        let mut dev = Dev {
-                            name: name_of(&d),
-                            input,
-                            is_console: c.as_deref() == Some(&id),
-                            is_media: m.as_deref() == Some(&id),
-                            is_comms: k.as_deref() == Some(&id),
-                            id,
-                            ..Dev::default()
-                        };
-                        if let Ok(ep) = volume_of(&d) {
-                            dev.volume = pct(ep.GetMasterVolumeLevelScalar().unwrap_or(0.0));
-                            dev.muted = ep.GetMute().map(|b| b.as_bool()).unwrap_or(false);
-                            if ep.GetChannelCount().unwrap_or(0) >= 2 {
-                                dev.left = ep.GetChannelVolumeLevelScalar(0).ok().map(pct);
-                                dev.right = ep.GetChannelVolumeLevelScalar(1).ok().map(pct);
-                            }
-                        }
-                        let (l, r) = peak_pair(&d);
-                        dev.peak = pct(l.max(r));
-                        out.push(dev);
-                    }
-                }
-            }
-            Ok(out)
+            let open = opened()?;
+            Ok(open.iter().flat_map(|o| &o.endpoints).map(Endpoint::read).collect())
         }
 
         fn set_volume(&self, id: &str, level: u8) -> Result<()> {
@@ -226,6 +309,7 @@ mod imp {
             for r in roles {
                 policy::set_default(PCWSTR(wide.as_ptr()), role_of(*r)).context("could not change the default device")?;
             }
+            *lock_open() = None; // the roles have moved
             Ok(())
         }
 
@@ -304,12 +388,22 @@ mod imp {
 
     /// Call `f(app name, session volume, peak)` for every live session of the default output.
     fn for_each_session(mut f: impl FnMut(&str, &ISimpleAudioVolume, f32)) -> Result<()> {
-        let en = enumerator()?;
+        let mut open = opened()?;
         // SAFETY: session enumeration of the default render device; every interface is a COM smart pointer.
         unsafe {
-            let dev = en.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
-            let mgr: IAudioSessionManager2 = dev.Activate(CLSCTX_ALL, None)?;
-            let list = mgr.GetSessionEnumerator()?;
+            let manager = open.as_mut().and_then(|o| o.sessions.take());
+            let manager = match manager {
+                Some(m) => m,
+                None => {
+                    let dev = enumerator()?.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
+                    dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)?
+                }
+            };
+            let list = manager.GetSessionEnumerator()?;
+            if let Some(o) = open.as_mut() {
+                o.sessions = Some(manager);
+            }
+            drop(open);
             for i in 0..list.GetCount()? {
                 let Ok(ctl) = list.GetSession(i) else { continue };
                 let Ok(c2) = ctl.cast::<IAudioSessionControl2>() else { continue };

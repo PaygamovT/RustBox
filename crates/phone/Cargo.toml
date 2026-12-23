@@ -11,7 +11,7 @@ crate-type = ["cdylib", "lib"]
 [features]
 default = ["ui"]
 # Drawing/UI shell (macroquad). The `core` module never depends on it.
-ui = ["dep:macroquad", "dep:image"]
+ui = ["dep:macroquad", "dep:image", "dep:ttf-parser", "dep:ab_glyph_rasterizer", "dep:memmap2"]
 
 [[bin]]
 name = "phone_desktop"
@@ -32,6 +32,10 @@ chrono-tz = { version = "0.10", default-features = false }
 macroquad = { version = "0.4", default-features = false, optional = true }
 # Same major as macroquad's own copy; adds JPEG on top of its PNG/TGA.
 image = { version = "0.24", default-features = false, features = ["png", "jpeg"], optional = true }
+# Big system fonts (`ui/glyphs.rs`): read outlines straight from the mapped file.
+ttf-parser = { version = "0.25", optional = true }
+ab_glyph_rasterizer = { version = "0.1", optional = true }
+memmap2 = { version = "0.9", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "net", "time", "io-util", "sync", "macros", "test-util"] }

@@ -23,12 +23,13 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 use crate::core::backoff::Backoff;
+use crate::core::engine::{Engine, Plan, Ready};
 use crate::core::http::{self, HttpError, Response};
 use crate::core::outbox::Outbox;
 use crate::core::pairlink::PairLink;
 use crate::core::storage::Storage;
 use crate::core::tls::{normalize_fingerprint, pinned_connector, server_name};
-use crate::core::voice;
+use crate::core::{voice, wake};
 
 /// What the UI shows as the link status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +80,8 @@ pub struct ManagerConfig {
     pub timings: Timings,
     /// Look for the paired PC in the local network when its stored addresses do not answer.
     pub search_lan: bool,
+    /// Updates of the app itself (`None` = this build cannot replace itself).
+    pub engine: Option<Arc<Engine>>,
 }
 
 impl Default for ManagerConfig {
@@ -89,6 +92,7 @@ impl Default for ManagerConfig {
             device_name: "RustBox phone".into(),
             timings: Timings::default(),
             search_lan: false,
+            engine: None,
         }
     }
 }
@@ -157,6 +161,8 @@ pub struct Snapshot {
     pub widget_data: HashMap<(String, String), WidgetData>,
     /// The wallpaper image the theme asks for (JPEG bytes), once downloaded.
     pub wallpaper: Option<Wallpaper>,
+    /// A new version of the app is here: the UI picks the moment to switch.
+    pub update: Option<Ready>,
 }
 
 /// A downloaded wallpaper and the revision it was fetched for (`theme.wallpaper`).
@@ -216,6 +222,7 @@ impl Snapshot {
             feeds: HashMap::new(),
             widget_data: HashMap::new(),
             wallpaper: None,
+            update: None,
         }
     }
 }
@@ -449,6 +456,39 @@ impl Endpoint {
         http::request(stream, &req, t.request).await
     }
 
+    /// A big file of exactly `size` bytes; the time allowed grows with it (at least 200 KB/s).
+    async fn download(
+        &self,
+        t: &Timings,
+        path: &str,
+        key: &str,
+        size: usize,
+    ) -> Result<Vec<u8>, HttpError> {
+        let limit = t.request + Duration::from_secs(30 + size as u64 / 200_000);
+        let fut = async {
+            let stream = self.connect(t).await?;
+            let req = http::build_request(
+                "GET",
+                path,
+                &self.host_header(),
+                &Self::headers(Some(key)),
+                None,
+            );
+            let mut resp = http::send(stream, &req).await?;
+            let body = resp.read_at_most(size).await?;
+            match resp.head.status {
+                200 => Ok(body),
+                code => Err(HttpError::Status(
+                    code,
+                    String::from_utf8_lossy(&body).into_owned(),
+                )),
+            }
+        };
+        tokio::time::timeout(limit, fut)
+            .await
+            .map_err(|_| HttpError::Timeout)?
+    }
+
     /// Like [`Endpoint::call`] over a connection of `pool`, which saves the TLS handshake.
     async fn call_pooled(
         &self,
@@ -647,6 +687,8 @@ fn push_toast(toasts: &Toasts, msg: String) {
         q.pop_front();
     }
     q.push_back(msg);
+    drop(q);
+    wake::changed();
 }
 
 /// Update a snapshot shared with a spawned task.
@@ -654,6 +696,8 @@ fn update_shared(shared: &Mutex<Snapshot>, f: impl FnOnce(&mut Snapshot)) {
     let mut s = shared.lock().unwrap();
     f(&mut s);
     s.rev += 1;
+    drop(s);
+    wake::changed();
 }
 
 async fn fetch_feed(ep: &Endpoint, t: &Timings, key: &str, id: &str) -> Option<FeedEvent> {
@@ -667,6 +711,8 @@ impl Manager {
         let mut s = self.shared.lock().unwrap();
         f(&mut s);
         s.rev += 1;
+        drop(s);
+        wake::changed();
     }
 
     fn set_conn(&self, conn: ConnState, streaming: bool) {
@@ -952,6 +998,9 @@ impl Manager {
                     for raw in parser.push(&text) {
                         if let Ok(ev) = raw.parse() {
                             let is_config = matches!(ev, SseEvent::Config(_));
+                            if let SseEvent::Hello(info) = &ev {
+                                self.spawn_update(ep.clone(), key.to_string(), info);
+                            }
                             self.apply(ev);
                             if is_config {
                                 self.spawn_fetch_missing(ep.clone(), key.to_string());
@@ -1106,6 +1155,7 @@ impl Manager {
         let body = serde_json::json!({
             "name": self.cfg.device_name,
             "page": self.last_page,
+            "app": self.cfg.engine.as_ref().map(|e| e.running.clone()),
         })
         .to_string();
         let t = self.cfg.timings.clone();
@@ -1113,6 +1163,48 @@ impl Manager {
             let _ = ep
                 .call(&t, "POST", "/api/phone/report", Some(&key), Some(&body))
                 .await;
+        });
+    }
+
+    /// Fetch the app version the agent offers when it is not the running one. A failed download is
+    /// tried again after the next connect or announcement.
+    fn spawn_update(&self, ep: Endpoint, key: String, info: &Info) {
+        let (Some(engine), Some(offer)) = (self.cfg.engine.clone(), info.phone_app.clone()) else {
+            return;
+        };
+        let plan = engine.plan(&offer);
+        if plan == Plan::Nothing || !engine.start() {
+            return;
+        }
+        let (t, shared) = (self.cfg.timings.clone(), self.shared.clone());
+        tokio::spawn(async move {
+            let (path, size) = match plan {
+                Plan::Library => ("/api/phone-app/lib", offer.lib_size),
+                _ => ("/api/phone-app/apk", offer.apk_size),
+            };
+            let ready = match ep.download(&t, path, &key, size as usize).await {
+                // hashing and writing 10 MB takes a moment: not on the network thread
+                Ok(bytes) => tokio::task::spawn_blocking({
+                    let engine = engine.clone();
+                    move || match plan {
+                        Plan::Library => engine
+                            .store_library(&bytes, &offer.lib_sha256)
+                            .map(|()| Ready::Restart),
+                        _ => engine
+                            .store_package(&bytes, &offer.apk_sha256)
+                            .map(Ready::Install),
+                    }
+                })
+                .await
+                .unwrap_or_else(|e| Err(std::io::Error::other(e)))
+                .map_err(|e| e.to_string()),
+                Err(e) => Err(describe_error(&e)),
+            };
+            engine.done();
+            update_shared(&shared, |s| match ready {
+                Ok(r) => s.update = Some(r),
+                Err(e) => s.last_error = format!("app update: {e}"),
+            });
         });
     }
 

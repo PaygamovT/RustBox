@@ -184,7 +184,7 @@ const ago = (ms, now) => {
 async function loadPhones() {
   try {
     const r = await ctx.api('GET', '/api/phones');
-    phones = { list: r.phones ?? [], now: r.now ?? Date.now(), error: null };
+    phones = { list: r.phones ?? [], now: r.now ?? Date.now(), app: r.app, error: null };
   } catch (e) { phones.error = e.message; }
 }
 
@@ -198,7 +198,7 @@ function phonesTab(body) {
     if (phones.error) { box.replaceChildren(h('p', { class: 'bad', text: phones.error })); return; }
     if (!phones.list.length) { box.replaceChildren(h('p', { class: 'hint', id: 'phones-empty', text: t('e.ph.empty') })); return; }
     box.replaceChildren(h('table', { class: 'phones' },
-      h('thead', {}, h('tr', {}, ['e.ph.name', 'e.ph.link', 'e.ph.page', 'e.ph.seen', ''].map((k) => h('th', { text: k ? t(k) : '' })))),
+      h('thead', {}, h('tr', {}, ['e.ph.name', 'e.ph.link', 'e.ph.page', 'e.ph.app', 'e.ph.seen', ''].map((k) => h('th', { text: k ? t(k) : '' })))),
       h('tbody', {}, phones.list.map((p) => phoneRow(p, (v) => { editing = v; if (!v) draw(); })))));
   };
   loadPhones().then(draw);
@@ -223,6 +223,7 @@ function phoneRow(p, setEditing) {
     h('td', {}, h('i', { class: `dot ${p.online ? 'ok' : ''}`, title: p.online ? t('e.ph.online') : t('e.ph.offline') }), ' ', input),
     h('td', { text: p.via === 'usb' ? t('e.ph.usb') : t('e.ph.wifi') }),
     h('td', { class: 'ph-page', text: p.page ? (pg?.title || p.page) : t('e.ph.unknown') }),
+    h('td', { text: !p.app || !phones.app ? '—' : p.app === phones.app ? t('e.ph.app_ok') : t('e.ph.app_old') }),
     h('td', { text: p.online ? t('e.ph.online') : ago(p.last_seen, phones.now) }),
     h('td', {}, h('button', {
       class: 'btn small danger', type: 'button', text: t('e.ph.revoke'), dataset: { act: 'revoke' },

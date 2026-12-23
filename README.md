@@ -41,6 +41,9 @@ Build the APK (needs Rust + `aarch64-linux-android` target, cargo-ndk, Android S
 android/build.ps1            # add -Install to adb install -r
 ```
 
+The APK has to be installed once. After that the phone gets every new build from the agent over Wi-Fi or USB: `build.ps1` hands it
+over, the phone downloads it, checks it and restarts by itself (see "Phone app updates" in [docs/PROTOCOL.md](docs/PROTOCOL.md)).
+
 Details and troubleshooting: [android/README.md](android/README.md).
 
 ### Connecting
@@ -58,6 +61,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run -p rustbox-editor --bin editor_dev      # editor against a mock agent
 cargo run -p rustbox-agent --example stats_dump   # print real stats as JSON
+cargo test --release -p rustbox-agent --test cost -- --ignored --nocapture   # CPU time of every feed (Windows)
 ```
 
 ## Status

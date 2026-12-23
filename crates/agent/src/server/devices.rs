@@ -65,7 +65,8 @@ pub fn routes() -> Router<Arc<Hub>> {
 }
 
 async fn list_phones(AxState(h): AxState<Arc<Hub>>) -> Json<serde_json::Value> {
-    Json(json!({ "phones": h.store.phones(), "now": h.clock.now_ms() }))
+    let latest = h.phone_app.current().map(|a| a.lib_sha256);
+    Json(json!({ "phones": h.store.phones(), "now": h.clock.now_ms(), "app": latest }))
 }
 
 #[derive(Deserialize)]
@@ -110,6 +111,8 @@ async fn revoke(
 struct ReportBody {
     name: Option<String>,
     page: Option<String>,
+    /// SHA-256 of the program the phone runs.
+    app: Option<String>,
 }
 
 /// `POST /api/phone/report`: the phone says how it is called and which page it shows.
@@ -125,6 +128,9 @@ async fn report(
     h.store
         .report(key, b.name.as_deref(), b.page.as_deref())
         .map_err(io_err)?;
+    if let Some(app) = &b.app {
+        h.store.report_app(key, app);
+    }
     Ok(Json(json!({ "ok": true })))
 }
 

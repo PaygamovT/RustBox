@@ -1,4 +1,8 @@
 {
+  "p.update.done": "Uygulama güncellendi",
+  "e.ph.app": "Uygulama",
+  "e.ph.app_ok": "güncel",
+  "e.ph.app_old": "kendisi güncellenecek",
   "p.volume.master": "Ses",
   "p.volume.system": "Sistem sesleri",
   "p.quota.updated": "{time} önce güncellendi",

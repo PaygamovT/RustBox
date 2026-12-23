@@ -4,6 +4,7 @@
 
 pub mod backoff;
 pub mod demo;
+pub mod engine;
 pub mod format;
 pub mod history;
 pub mod http;
@@ -19,3 +20,4 @@ pub mod storage;
 pub mod tls;
 pub mod toast;
 pub mod voice;
+pub mod wake;

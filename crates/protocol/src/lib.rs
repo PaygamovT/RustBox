@@ -23,7 +23,7 @@ pub use feed::{
     active_feed_ids, resolve_feed_ids, served_feed_ids, split_feed_id, stack_children, FeedEvent,
     FeedInfo, GLOBAL_FEEDS,
 };
-pub use info::{Info, UpdateInfo};
+pub use info::{Info, PhoneApp, UpdateInfo};
 pub use pair::{check_string, PairClaimRequest, PairClaimResponse, PairData, PairStart};
 pub use platform::{ActionRequest, ActionResponse, SecretPut, SecretsList, WidgetDataEvent};
 pub use sse::{parse_sse_event, PageEvent, RawSseEvent, SseError, SseEvent, SseParser, KEEPALIVE};

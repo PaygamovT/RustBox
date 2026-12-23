@@ -1,4 +1,8 @@
 {
+  "p.update.done": "Aplicación actualizada",
+  "e.ph.app": "Aplicación",
+  "e.ph.app_ok": "al día",
+  "e.ph.app_old": "se actualizará sola",
   "p.volume.master": "Volumen",
   "p.volume.system": "Sonidos del sistema",
   "p.quota.updated": "Actualizado hace {time}",

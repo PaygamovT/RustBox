@@ -4,13 +4,14 @@
 //! `sample()` call and the real elapsed time. The first sample reports 0 rates.
 
 pub mod calc;
+mod net;
 pub mod ping;
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rustbox_protocol::{Cpu, Disk, Net, NetIface, Ram, State};
-use sysinfo::{DiskRefreshKind, Disks, InterfaceOperationalState, Networks, System};
+use sysinfo::{DiskRefreshKind, Disks, MemoryRefreshKind, System};
 
 use calc::{DiskInput, NetInput, RateTracker};
 pub use ping::{PingHandle, PingProbe};
@@ -18,10 +19,15 @@ pub use ping::{PingHandle, PingProbe};
 /// Default interval between ping measurements.
 pub const PING_INTERVAL: Duration = Duration::from_secs(3);
 
+/// Disks come and go and fill up slowly; their traffic is read every time.
+const DISKS_EVERY: Duration = Duration::from_secs(5);
+
 pub struct Sampler {
     sys: Option<System>,
     disks: Option<Disks>,
-    nets: Option<Networks>,
+    /// When the list of disks and their free space were last read.
+    disks_listed: Option<Instant>,
+    nets: net::NetReader,
     disk_rates: RateTracker,
     net_rates: RateTracker,
     last: Option<Instant>,
@@ -51,7 +57,8 @@ impl Sampler {
         Sampler {
             sys,
             disks: Disks::new().ok(),
-            nets: Networks::new().ok(),
+            disks_listed: None,
+            nets: net::NetReader::new(),
             disk_rates: RateTracker::new(),
             net_rates: RateTracker::new(),
             last: None,
@@ -93,7 +100,7 @@ impl Sampler {
         };
         sys.refresh_cpu_usage();
         sys.refresh_cpu_frequency();
-        sys.refresh_memory();
+        sys.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
 
         let cores: Vec<f64> = sys
             .cpus()
@@ -133,10 +140,15 @@ impl Sampler {
         let Some(disks) = self.disks.as_mut() else {
             return Vec::new();
         };
-        disks.refresh_specifics(
-            true,
-            DiskRefreshKind::nothing().with_storage().with_io_usage(),
-        );
+        let io = DiskRefreshKind::nothing().with_io_usage();
+        if self.disks_listed.is_some_and(|t| t.elapsed() < DISKS_EVERY) {
+            for d in disks.iter_mut() {
+                d.refresh_specifics(io);
+            }
+        } else {
+            disks.refresh_specifics(true, io.with_storage());
+            self.disks_listed = Some(Instant::now());
+        }
         let inputs: Vec<DiskInput> = disks
             .iter()
             .map(|d| {
@@ -156,24 +168,7 @@ impl Sampler {
     }
 
     fn sample_net(&mut self, elapsed: Duration) -> Net {
-        let Some(nets) = self.nets.as_mut() else {
-            return Net::default();
-        };
-        nets.refresh(true);
-        let inputs: Vec<NetInput> = nets
-            .iter()
-            .map(|(name, d)| NetInput {
-                name: name.to_string_lossy().into_owned(),
-                rx_total: d.total_received(),
-                tx_total: d.total_transmitted(),
-                up: matches!(
-                    d.operational_state(),
-                    InterfaceOperationalState::Up | InterfaceOperationalState::Unknown
-                ),
-                loopback: d.ip_networks().iter().any(|ip| ip.addr.is_loopback()),
-            })
-            .collect();
-        build_net(&inputs, &mut self.net_rates, elapsed)
+        build_net(&self.nets.read(), &mut self.net_rates, elapsed)
     }
 }
 

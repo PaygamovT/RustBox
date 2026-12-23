@@ -12,6 +12,7 @@ use super::logic::*;
 use super::pomo::{self, PomoState, Plan};
 use super::ui::*;
 use crate::core::layout::Rect;
+use crate::ui::pace;
 use crate::ui::shapes::{circle, color, line, polyline, rounded_rect};
 use crate::ui::text::{Align, Weight};
 use crate::widgets::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
@@ -124,6 +125,7 @@ impl WidgetImpl for Pomodoro {
                 } else {
                     "Back to focus"
                 };
+                pace::want(15.0);
                 let pulse = 0.6 + 0.4 * ((w.time * 6.0).sin() as f32);
                 let h = ps * 2.2;
                 rounded_rect(Rect::new(rect.x + 6.0, rect.y + 6.0, rect.w - 12.0, h), h / 2.0, color(crate::core::model::mix(cx.pal.card(), accent, 0.6 + 0.4 * pulse)));
@@ -344,6 +346,9 @@ impl WidgetImpl for StopwatchW {
         let now = now_ms();
         let (ty, ts) = title(cx, r, if crate::core::i18n::lang() == "ru" { "Секундомер" } else { "Stopwatch" });
         let running = sw.start.is_some();
+        if running {
+            pace::want(20.0); // hundredths
+        }
         let big = (r.h * 0.3).clamp(18.0, 64.0);
         let text = fmt_stopwatch(sw.elapsed(now));
         let size = cx.fonts.fit_size(&text, big, r.w, Weight::Bold);
@@ -571,6 +576,7 @@ impl WidgetImpl for WaterW {
         let line_y = by + ts * 2.0 + 2.0;
         if water.reminder_due(now, interval, goal) {
             // the reminder takes the place of the "remaining" line (opaque: no corner double-blend)
+            pace::want(12.0);
             let pulse = 0.5 + 0.5 * ((w.time * 4.0).sin() as f32);
             let h = ts * 2.0;
             let rc = Rect::new(r.x, line_y - ts * 1.4, r.w, h);

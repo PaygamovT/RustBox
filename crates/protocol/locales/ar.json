@@ -1,4 +1,8 @@
 {
+  "p.update.done": "تم تحديث التطبيق",
+  "e.ph.app": "التطبيق",
+  "e.ph.app_ok": "أحدث إصدار",
+  "e.ph.app_old": "سيُحدَّث تلقائيًا",
   "p.volume.master": "مستوى الصوت",
   "p.volume.system": "أصوات النظام",
   "p.quota.updated": "حُدّث قبل {time}",

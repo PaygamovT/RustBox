@@ -7,6 +7,7 @@ use serde_json::json;
 use super::calc::*;
 use super::ui::*;
 use crate::core::layout::Rect;
+use crate::ui::pace;
 use crate::ui::shapes::{circle, rounded_rect};
 use crate::ui::text::Weight;
 use crate::widgets::computer_apps::common::*;
@@ -121,6 +122,9 @@ impl WidgetImpl for Status {
                 let ch = (r.h - GAP * (n - 1.0)) / n;
                 Rect::new(r.x, r.y + i * (ch + GAP), r.w, ch)
             };
+            if *on {
+                pace::want(12.0);
+            }
             let pulse = if *on { 0.88 + 0.12 * (w.time as f32 * 3.0).sin() } else { 1.0 };
             let fill = if *on { Color::new(C_RED.r * pulse, C_RED.g, C_RED.b, 1.0) } else { cx.track() };
             let fg = if *on { C_WHITE } else { cx.muted() };

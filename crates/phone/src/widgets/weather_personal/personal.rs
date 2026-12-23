@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use super::textinput;
 use super::util::{day_key, hex_or, on_color, LocalDoc};
 use crate::core::layout::Rect;
+use crate::ui::pace;
 use crate::ui::shapes::{circle, color, line, polyline, rounded_rect};
 use crate::ui::text::{Align, Weight};
 use crate::widgets::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
@@ -515,6 +516,7 @@ impl WidgetImpl for Breathe {
         let phases = pattern(w.opt_str("pattern").unwrap_or("box"));
         let (word, count, scale) = match self.start {
             Some(s) => {
+                pace::want(30.0);
                 let (n, left, sc) = breathe_at(&phases, w.time - s);
                 (n.to_string(), format!("{}", left.ceil() as i64), sc)
             }

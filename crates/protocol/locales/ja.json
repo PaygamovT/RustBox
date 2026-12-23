@@ -1,4 +1,8 @@
 {
+  "p.update.done": "アプリを更新しました",
+  "e.ph.app": "アプリ",
+  "e.ph.app_ok": "最新",
+  "e.ph.app_old": "自動で更新されます",
   "p.volume.master": "音量",
   "p.volume.system": "システム音",
   "p.quota.updated": "{time}前に更新",

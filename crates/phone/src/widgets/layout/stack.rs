@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 use super::logic::{content_rect, dot_centers, dot_hit, ease, rotation_due, step};
 use crate::core::layout::Rect;
 use crate::core::manager::WidgetData;
+use crate::ui::pace;
 use crate::ui::shapes::circle;
 use crate::ui::text::Weight;
 use crate::widgets::{
@@ -160,6 +161,7 @@ impl WidgetImpl for Stack {
         };
         match self.anim {
             Some((from, start, dir)) if w.time - start < TRANSITION && from < n => {
+                pace::want(60.0);
                 let t = ease(w.time, start, TRANSITION);
                 let (old_y, new_y) = (-dir * area.h * t, dir * area.h * (1.0 - t));
                 let old = Rect::new(area.x, area.y + old_y, area.w, area.h);

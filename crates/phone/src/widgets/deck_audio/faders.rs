@@ -8,6 +8,7 @@ use super::kit::*;
 use super::model::*;
 use crate::core::i18n::t;
 use crate::core::layout::Rect;
+use crate::ui::pace;
 use crate::ui::text::Weight;
 use crate::widgets::media_input::model::SpectrumPlayer;
 use crate::widgets::{Action, DrawCtx, SwipeDir, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
@@ -160,6 +161,9 @@ impl MeterPlay {
             .collect();
         self.player.feed(rev, &frames);
         self.player.step(w.time, d["fps"].as_f64().unwrap_or(20.0), 1.6);
+        if self.player.moving() {
+            pace::want(25.0);
+        }
         let l = &self.player.level;
         (l.len() >= 4).then(|| [l[0], l[1], l[2], l[3]])
     }
@@ -286,6 +290,7 @@ impl WidgetImpl for Microphone {
         self.last = w.time;
         let target = if muted { 0.0 } else { live.unwrap_or(dev["peak"].as_f64().unwrap_or(0.0) as f32 / 100.0) };
         self.lv = smooth(self.lv, target, dt);
+        meter_pace(self.lv, target, 0.0);
         let slider = layout == "big" && r.h > 120.0;
         let area = if slider { Rect::new(r.x, r.y, r.w, r.h - 52.0) } else { r };
         let rad = (area.w.min(area.h) / 2.0 - 8.0).max(18.0);

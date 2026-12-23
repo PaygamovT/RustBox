@@ -39,6 +39,7 @@ pub struct Hub {
     pub lan_port: AtomicU16,
     pub bind_lan: IpAddr,
     /// `AgentOptions::lan_enabled`: forces the LAN listener on regardless of `config.lan.enabled`.
+    pub phone_app: super::phone_app::PhoneAppFiles,
     pub lan_forced: bool,
     /// Widget platform (protocol v2).
     pub registry: Arc<Registry>,
@@ -83,6 +84,7 @@ pub struct HubInit {
     pub secrets: Arc<dyn SecretStore>,
     pub widget_data: Arc<WidgetDataStore>,
     pub feed_opts: FeedHubOptions,
+    pub phone_dir: Option<std::path::PathBuf>,
 }
 
 impl Hub {
@@ -123,6 +125,7 @@ impl Hub {
             usb_port: i.usb_port,
             lan_port: AtomicU16::new(i.lan_port),
             bind_lan: i.bind_lan,
+            phone_app: super::phone_app::PhoneAppFiles::new(i.phone_dir),
             lan_forced: i.lan_forced,
             config: RwLock::new(i.config),
             tx,
@@ -151,6 +154,7 @@ impl Hub {
             usb_port: self.usb_port,
             lan_port: self.lan_port.load(Ordering::SeqCst),
             update: crate::update::status(),
+            phone_app: self.phone_app.current(),
         }
     }
 
@@ -221,6 +225,7 @@ impl Hub {
 
     /// 1 Hz sampler: sleeps while no SSE client is attached.
     pub async fn run_sampler(self: Arc<Self>) {
+        let mut offered = self.phone_app.current();
         loop {
             if self.client_count() == 0 {
                 tokio::select! {
@@ -228,6 +233,12 @@ impl Hub {
                     _ = self.cancel.cancelled() => return,
                 }
                 continue;
+            }
+            // a new build of the phone app: connected phones hear about it at once
+            let app = self.phone_app.current();
+            if app != offered {
+                offered = app;
+                self.publish(SseEvent::Hello(self.info()));
             }
             let s = self.refresh().await;
             self.publish(SseEvent::Stats(s));

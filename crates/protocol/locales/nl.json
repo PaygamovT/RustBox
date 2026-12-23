@@ -1,4 +1,8 @@
 {
+  "p.update.done": "App bijgewerkt",
+  "e.ph.app": "App",
+  "e.ph.app_ok": "actueel",
+  "e.ph.app_old": "werkt zichzelf bij",
   "p.volume.master": "Volume",
   "p.volume.system": "Systeemgeluiden",
   "p.quota.updated": "{time} geleden bijgewerkt",

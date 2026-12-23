@@ -18,6 +18,7 @@ use macroquad::prelude::*;
 
 use super::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 use crate::core::layout::Rect;
+use crate::ui::pace;
 use crate::ui::shapes::rounded_rect;
 use crate::ui::text::{Align, Weight};
 use cells::{Cell, Tone};
@@ -91,6 +92,9 @@ fn draw_cell(cx: &DrawCtx, c: &Cell, armed: bool, time: f64) {
     let state = custom.or_else(|| tone_color(cx, tone));
     let fill = match (state, hue) {
         (Some(col), _) => {
+            if tone == Tone::Running {
+                pace::want(12.0);
+            }
             let a = if tone == Tone::Running { 0.24 + 0.14 * ((time * 4.0).sin() as f32 * 0.5 + 0.5) } else { 0.3 };
             icons::tile_fill(base, col, a)
         }

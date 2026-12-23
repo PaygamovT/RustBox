@@ -75,6 +75,8 @@ pub struct PhoneInfo {
     pub online: bool,
     /// Page the phone showed last (empty = unknown).
     pub page: String,
+    /// SHA-256 of the program the phone runs (empty = unknown).
+    pub app: String,
 }
 
 /// Longest accepted phone name (characters).
@@ -84,6 +86,7 @@ pub const MAX_PHONE_NAME: usize = 40;
 struct Live {
     streams: usize,
     page: String,
+    app: String,
     last_seen: u64,
     dirty: bool,
 }
@@ -264,6 +267,14 @@ impl Store {
         Ok(())
     }
 
+    /// The program version (SHA-256) a phone says it runs.
+    pub fn report_app(&self, key: &str, app: &str) {
+        if let Some(h) = self.find_hash(key) {
+            let mut l = self.live.lock().unwrap();
+            l.entry(h).or_default().app = app.chars().take(64).collect();
+        }
+    }
+
     /// Paired phones, newest first.
     pub fn phones(&self) -> Vec<PhoneInfo> {
         let a = self.agent.lock().unwrap();
@@ -281,6 +292,7 @@ impl Store {
                     last_seen: e.map_or(0, |e| e.last_seen).max(k.last_seen),
                     online: e.is_some_and(|e| e.streams > 0),
                     page: e.map(|e| e.page.clone()).unwrap_or_default(),
+                    app: e.map(|e| e.app.clone()).unwrap_or_default(),
                 }
             })
             .collect();

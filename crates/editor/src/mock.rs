@@ -263,6 +263,7 @@ impl Mock {
             usb_port: 8767,
             lan_port: 8766,
             update: None,
+            phone_app: None,
         }
     }
 

@@ -1,4 +1,8 @@
 {
+  "p.update.done": "App aktualisiert",
+  "e.ph.app": "App",
+  "e.ph.app_ok": "aktuell",
+  "e.ph.app_old": "aktualisiert sich selbst",
   "p.volume.master": "Lautstärke",
   "p.volume.system": "Systemklänge",
   "p.quota.updated": "Stand vor {time}",

@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::core::layout::Rect;
 use crate::core::model::{mix, Rgb};
+use crate::ui::pace;
 use crate::ui::shapes::{arc, circle, color, line, rounded_rect};
 use crate::ui::text::Weight;
 use crate::widgets::{DrawCtx, WidgetView};
@@ -186,6 +187,7 @@ pub fn centered(cx: &DrawCtx, text: &str, x: f32, cy: f32, size: f32, max_w: f32
 
 /// Pulsing full-widget alert ("Time is up"); the whole widget is the tap target.
 pub fn alert_overlay(cx: &DrawCtx, rect: Rect, w: &WidgetView, head: &str, sub: &str, base: Rgb) {
+    pace::want(15.0);
     let pulse = 0.5 + 0.5 * ((w.time * 5.0).sin() as f32);
     // opaque blend: translucent rounded rects double-blend at their corners
     let bg = mix(cx.pal.card(), base, 0.6 + 0.4 * pulse);

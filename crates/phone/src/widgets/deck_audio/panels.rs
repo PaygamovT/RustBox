@@ -119,6 +119,7 @@ impl WidgetImpl for PushToTalk {
         self.last = w.time;
         let target = if muted && !open { 0.0 } else { self.play.levels(w).map(|l| l[1]).unwrap_or(dev["peak"].as_f64().unwrap_or(0.0) as f32 / 100.0) };
         self.lv = smooth(self.lv, target, dt);
+        meter_pace(self.lv, target, 0.0);
         if self.lv > 0.01 {
             circle(bx, by, rad + 6.0 * self.lv + 2.0, Color { a: 0.35, ..level_color(self.lv) });
         }
@@ -156,12 +157,14 @@ impl WidgetImpl for Levels {
             for (i, name) in ["Output left", "Output right", "Microphone left", "Microphone right"].iter().enumerate() {
                 self.smooth[i] = smooth(self.smooth[i], l[i], dt);
                 self.peak[i] = hold(self.peak[i], self.smooth[i], dt);
+                meter_pace(self.smooth[i], l[i], self.peak[i]);
                 rows.push((name.to_string(), self.smooth[i], self.peak[i]));
             }
         } else if let Some(d) = pick_device(&outs, &sel).or_else(|| pick_device(&ins, &sel)) {
             let t = d["peak"].as_f64().unwrap_or(0.0) as f32 / 100.0;
             self.smooth[0] = smooth(self.smooth[0], t, dt);
             self.peak[0] = hold(self.peak[0], self.smooth[0], dt);
+            meter_pace(self.smooth[0], t, self.peak[0]);
             rows.push((d["name"].as_str().unwrap_or("?").to_string(), self.smooth[0], self.peak[0]));
         } else {
             return note(cx, r, &format!("Device \"{sel}\" is not present"));

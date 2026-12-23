@@ -1,4 +1,8 @@
 {
+  "p.update.done": "Застосунок оновлено",
+  "e.ph.app": "Застосунок",
+  "e.ph.app_ok": "остання версія",
+  "e.ph.app_old": "оновиться сам",
   "p.volume.master": "Гучність",
   "p.volume.system": "Системні звуки",
   "p.quota.updated": "Дані {time} тому",

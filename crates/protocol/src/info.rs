@@ -19,6 +19,26 @@ pub struct Info {
     /// Self-update check (absent when the agent has no release feed configured).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update: Option<UpdateInfo>,
+    /// The phone app this agent hands out (absent when it has none).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone_app: Option<PhoneApp>,
+}
+
+/// Files of the phone app an agent offers (`docs/PROTOCOL.md`, "Phone app updates").
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PhoneApp {
+    /// Android ABI of the library, `arm64-v8a`.
+    pub abi: String,
+    /// Version of the Java shell and manifest the library was built for. A phone with this shell
+    /// only swaps the library; one with an older shell needs the APK.
+    pub shell: u32,
+    /// SHA-256 (hex) and size of the program itself, `GET /api/phone-app/lib`.
+    pub lib_sha256: String,
+    pub lib_size: u64,
+    /// The same for the whole package, `GET /api/phone-app/apk`.
+    pub apk_sha256: String,
+    pub apk_size: u64,
 }
 
 /// Result of the agent's release-feed check. The agent never installs anything by itself.
@@ -50,6 +70,7 @@ impl Default for Info {
             usb_port: DEFAULT_USB_PORT,
             lan_port: DEFAULT_LAN_PORT,
             update: None,
+            phone_app: None,
         }
     }
 }
@@ -72,6 +93,11 @@ mod tests {
                 available: true,
                 latest: "0.2.0".into(),
                 ..UpdateInfo::default()
+            }),
+            phone_app: Some(PhoneApp {
+                abi: "arm64-v8a".into(),
+                shell: 1,
+                ..PhoneApp::default()
             }),
         };
         let s = serde_json::to_string(&i).unwrap();

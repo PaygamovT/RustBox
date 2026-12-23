@@ -318,10 +318,15 @@ impl<S: AsyncRead + Unpin> Response<S> {
 
     /// Read the whole body (bounded by [`MAX_BODY`]).
     pub async fn read_all(&mut self) -> Result<Vec<u8>, HttpError> {
+        self.read_at_most(MAX_BODY).await
+    }
+
+    /// Read the whole body, giving up beyond `max` bytes.
+    pub async fn read_at_most(&mut self, max: usize) -> Result<Vec<u8>, HttpError> {
         let mut all = Vec::new();
         while let Some(part) = self.read_body().await? {
             all.extend_from_slice(&part);
-            if all.len() > MAX_BODY {
+            if all.len() > max {
                 return Err(HttpError::Protocol("body too large"));
             }
         }

@@ -35,6 +35,7 @@ All responses `application/json` unless stated. Errors: `{"error": "<message>"}`
 | `GET /api/pair/status` | *local*. `{"claims": n}` |
 | `POST /api/pair/claim` | LAN. Body `{"code": "123456", "device": "Pixel 4a"}`. Returns `{"key": "<hex64>", "name": "<pc>"}`; code is single use, 5 wrong attempts invalidate it |
 | `GET /api/pair` | USB/Local only. Returns `PairData` so a USB-connected phone can store Wi-Fi details |
+| `GET /api/phone-app/lib`, `GET /api/phone-app/apk` | The phone app the agent offers, see "Phone app updates" |
 | `GET /` | *local*. Editor web UI (served by `editor` crate) |
 
 ### Types
@@ -95,7 +96,7 @@ Grid is `cols x rows` (12 x 6); a widget occupies `x,y,w,h` cells, must not over
 
 | Event | Data | When |
 |---|---|---|
-| `hello` | `Info` | on connect |
+| `hello` | `Info` | on connect and when the offered phone app changes |
 | `stats` | `State` | every 1 s (only while at least one client is connected; sampler runs only then) |
 | `config` | `Config` | on connect and whenever the config changes |
 | `page` | `{"page": "<id>"}` | agent asks the phone to switch page |
@@ -247,3 +248,17 @@ connection into a two-way stream of frames: `kind: u8`, `len: u16 LE`, `payload`
   with flag 4 and to `<data_dir>/recordings/phone-<date>.wav` with flag 8. Without any of these it is received and dropped.
 - Both ends play from a jitter buffer (50 to 180 ms, grows after dropouts); a backlog is cut instead of becoming delay.
 - Flag 16 mutes the default output for the time of the call and restores it. An agent that is killed meanwhile leaves it muted.
+
+## Phone app updates
+
+The phone app updates itself from the agent, over the same connection as everything else.
+
+- `android/build.ps1` puts `librustbox_phone.so`, `rustbox-phone.apk` and `phone.json` into the folder `phone` next to the agent's program
+  (`RUSTBOX_PHONE_DIR` names another one). The agent notices a new `phone.json` within a second while a phone is connected.
+- `Info.phone_app` = `{abi, shell, lib_sha256, lib_size, apk_sha256, apk_size}`, absent without that folder. The download routes need the
+  phone's key and answer 404 when the file does not match its checksum.
+- A phone whose library has another checksum downloads `/api/phone-app/lib`, checks it, keeps it in its private folder and restarts as soon as
+  nobody has touched it for 6 s and no call is on. After 4 s of running the new version is confirmed; one that fails to start twice is given up and never
+  fetched again, and the version inside the installed package runs instead.
+- `shell` counts changes of the Java part and the manifest. Only a phone with an older shell downloads the whole APK, and Android asks the user to confirm.
+- `POST /api/phone/report` carries `"app"`, the checksum that runs; `GET /api/phones` returns it for every phone and the offered one as `app`.

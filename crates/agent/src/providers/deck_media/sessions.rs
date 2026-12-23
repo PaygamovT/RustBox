@@ -151,11 +151,12 @@ mod imp {
     use windows::Media::MediaPlaybackAutoRepeatMode as Repeat;
 
     use super::Detail;
-    use crate::providers::media_input::{com, smtc};
+    use crate::providers::media_input::smtc;
 
-    fn manager() -> Result<Manager> {
-        com::init();
-        Ok(Manager::RequestAsync()?.join()?)
+    /// The players Windows knows.
+    fn sessions() -> Result<Vec<Session>> {
+        let all = smtc::ask(Manager::GetSessions)?;
+        Ok(all.map(|l| l.into_iter().collect()).unwrap_or_default())
     }
 
     fn id_of(s: &Session) -> String {
@@ -163,8 +164,7 @@ mod imp {
     }
 
     fn find(id: &str) -> Result<Session> {
-        let mgr = manager()?;
-        for s in mgr.GetSessions()? {
+        for s in sessions()? {
             if id_of(&s).eq_ignore_ascii_case(id) {
                 return Ok(s);
             }
@@ -173,10 +173,9 @@ mod imp {
     }
 
     pub fn list() -> Result<Vec<Detail>> {
-        let mgr = manager()?;
-        let current = mgr.GetCurrentSession().ok().map(|s| id_of(&s));
+        let current = smtc::ask(Manager::GetCurrentSession)?.map(|s| id_of(&s));
         let mut out = Vec::new();
-        for s in mgr.GetSessions()? {
+        for s in sessions()? {
             let Ok(media) = smtc::describe(&s) else { continue };
             let id = id_of(&s);
             let (mut can_seek, mut can_shuffle, mut can_repeat) = (false, false, false);

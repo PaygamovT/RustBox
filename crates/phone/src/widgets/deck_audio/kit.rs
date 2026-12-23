@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use macroquad::prelude::*;
+use crate::ui::pace;
 use crate::ui::screen::{screen_width, mouse_position};
 use serde_json::{json, Value};
 
@@ -209,6 +210,13 @@ pub struct Bank {
     pub hits: Hits,
 }
 
+/// Keep drawing while a level meter moves toward `target` or its peak mark falls.
+pub fn meter_pace(level: f32, target: f32, peak: f32) {
+    if (level - target).abs() > 0.01 || peak - level > 0.01 {
+        pace::want(15.0);
+    }
+}
+
 impl Bank {
     /// Draw `items` into `area` and handle dragging. `editable` = false draws them read only.
     pub fn draw(&mut self, cx: &DrawCtx, outer: Rect, area: Rect, w: &WidgetView, items: &[Fader], vertical: bool, meter_vertical: bool, editable: bool) {
@@ -296,6 +304,7 @@ impl Bank {
             let e = self.meters.entry(it.key.clone()).or_insert((0.0, 0.0));
             e.0 = smooth(e.0, if it.muted { 0.0 } else { target }, dt);
             e.1 = hold(e.1, e.0, dt);
+            meter_pace(e.0, if it.muted { 0.0 } else { target }, if meter_vertical { e.1 } else { e.0 });
             let (lv, pk) = *e;
             meter(cx, c.meter, vertical, lv, meter_vertical.then_some(pk));
         }

@@ -460,24 +460,41 @@ fn newest_rollouts(root: &Path, take: usize) -> Vec<(i64, PathBuf)> {
     v
 }
 
-/// Reads the codex card from the newest session logs; also the latest local session details.
+/// Does this `rate_limits` object say anything? Some answers carry it without a single window
+/// (seen with `limit_id: "premium"`).
+fn has_reading(rl: &Value) -> bool {
+    rl["primary"].is_object()
+        || rl["secondary"].is_object()
+        || rl["credits"]["has_credits"].as_bool() == Some(true)
+        || rl["credits"]["unlimited"].as_bool() == Some(true)
+}
+
+/// Reads the codex card from the newest session log with limits; also the details of the latest
+/// local session.
 fn read_codex(files: &[(i64, PathBuf)], now: i64) -> Result<(Value, Option<Value>)> {
+    let mut latest: Option<Value> = None;
     for (mtime, file) in files {
         let mtime = *mtime;
         // a long answer or a screenshot can push the last reading far from the end of the file
         let text = [512 * 1024, 12 * 1024 * 1024].iter().find_map(|n| tail_text(file, *n).filter(|t| t.contains("\"rate_limits\":{")));
         let Some(text) = text else { continue };
         let mut rate: Option<Value> = None;
+        let mut empty = false;
         let mut tokens: Option<Value> = None;
         let mut model: Option<String> = None;
         for line in text.lines().rev() {
             if rate.is_none() && line.contains("\"rate_limits\"") {
                 if let Ok(v) = serde_json::from_str::<Value>(line) {
-                    if v["payload"]["rate_limits"].is_object() {
-                        if v["payload"]["info"].is_object() {
+                    let rl = &v["payload"]["rate_limits"];
+                    if rl.is_object() {
+                        if tokens.is_none() && v["payload"]["info"].is_object() {
                             tokens = Some(v["payload"]["info"].clone());
                         }
-                        rate = Some(v["payload"]["rate_limits"].clone());
+                        if has_reading(rl) {
+                            rate = Some(rl.clone());
+                        } else {
+                            empty = true;
+                        }
                     }
                 }
             }
@@ -489,6 +506,22 @@ fn read_codex(files: &[(i64, PathBuf)], now: i64) -> Result<(Value, Option<Value
             if rate.is_some() && model.is_some() {
                 break;
             }
+        }
+        if rate.is_none() && !empty {
+            continue;
+        }
+        if latest.is_none() {
+            let cwd = super::util::head_line(file, 64 * 1024)
+                .and_then(|l| serde_json::from_str::<Value>(&l).ok())
+                .and_then(|v| v["payload"]["cwd"].as_str().map(String::from));
+            latest = Some(json!({
+                "model": model,
+                // only the folder name, never the full path
+                "folder": cwd.as_deref().and_then(|c| c.rsplit(['/', '\\']).find(|p| !p.is_empty())),
+                "context_used": tokens.as_ref().and_then(|t| num(&t["last_token_usage"]["total_tokens"])),
+                "context_window": tokens.as_ref().and_then(|t| num(&t["model_context_window"])),
+                "updated_at": mtime,
+            }));
         }
         let Some(rl) = rate else { continue };
         let mut limits = Vec::new();
@@ -526,18 +559,7 @@ fn read_codex(files: &[(i64, PathBuf)], now: i64) -> Result<(Value, Option<Value
             None
         };
         let plan = rl["plan_type"].as_str().map_or_else(|| "Codex".into(), capitalize);
-        let cwd = super::util::head_line(file, 64 * 1024)
-            .and_then(|l| serde_json::from_str::<Value>(&l).ok())
-            .and_then(|v| v["payload"]["cwd"].as_str().map(String::from));
-        let session = json!({
-            "model": model,
-            // only the folder name, never the full path
-            "folder": cwd.as_deref().and_then(|c| c.rsplit(['/', '\\']).find(|p| !p.is_empty())),
-            "context_used": tokens.as_ref().and_then(|t| num(&t["last_token_usage"]["total_tokens"])),
-            "context_window": tokens.as_ref().and_then(|t| num(&t["model_context_window"])),
-            "updated_at": mtime,
-        });
-        return Ok((card("codex", "Codex", &plan, limits, extra, mtime), Some(session)));
+        return Ok((card("codex", "Codex", &plan, limits, extra, mtime), latest));
     }
     anyhow::bail!("No Codex rate-limit data in the recent sessions")
 }
@@ -1056,6 +1078,27 @@ pub(crate) mod tests {
         assert_eq!(d["codex_session"]["model"], "gpt-5-codex");
         assert_eq!(d["codex_session"]["folder"], "my-project");
         assert_eq!(d["codex_session"]["context_window"], 200000.0);
+    }
+
+    #[test]
+    fn codex_answers_without_limits_are_passed_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let line = |primary: &str, tokens: u32| {
+            format!(
+                r#"{{"payload":{{"type":"token_count","info":{{"last_token_usage":{{"total_tokens":{tokens}}}}},"rate_limits":{{"primary":{primary},"secondary":null,"credits":{{"has_credits":false,"balance":"0"}},"plan_type":"plus"}}}}}}"#
+            )
+        };
+        let full = r#"{"used_percent":33.0,"window_minutes":300,"resets_at":4102444800}"#;
+        let (new, old) = (dir.path().join("new.jsonl"), dir.path().join("old.jsonl"));
+        // the newest session has only empty answers: the limits come from the one before
+        write(&new, &(line("null", 7) + "\n"));
+        write(&old, &format!("{}\n{}\n", line(full, 1), line("null", 2)));
+        let files = [(20, new.clone()), (10, old)];
+        let (card, session) = read_codex(&files, 1).unwrap();
+        assert_eq!(card["limits"][0]["percent"], 33.0);
+        assert_eq!(card["updated_at"], 10);
+        assert_eq!(session.unwrap()["context_used"], 7.0);
+        assert!(read_codex(&files[..1], 1).is_err());
     }
 
     #[test]

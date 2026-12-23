@@ -1,6 +1,7 @@
 //! `media`, `volume`, `spectrum` and `lyrics`.
 
 use macroquad::prelude::*;
+use crate::ui::pace;
 use crate::ui::screen::{mouse_position};
 use serde_json::{json, Value};
 
@@ -474,6 +475,9 @@ impl WidgetImpl for Spectrum {
             _ => 1.6,
         };
         self.player.step(w.time, d["fps"].as_f64().unwrap_or(20.0), fall);
+        if self.player.moving() {
+            pace::want(25.0);
+        }
         let mut area = r;
         let title = w.opt_str("title").unwrap_or("");
         if !title.is_empty() {

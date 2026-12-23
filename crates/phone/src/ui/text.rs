@@ -1,8 +1,11 @@
 //! Fonts and text helpers (crisp on high-DPI screens): measure, draw, fit,
 //! align, ellipsize, wrap and icon glyphs.
 
+use crate::ui::glyphs::GlyphFont;
 use crate::ui::screen::screen_dpi_scale;
 use macroquad::prelude::*;
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashSet;
 
 /// Fonts looked up at run time (nothing is bundled): Android system fonts first,
 /// then common desktop ones. Falls back to macroquad's built-in font.
@@ -123,17 +126,19 @@ fn needs_script(text: &str) -> bool {
 pub struct Fonts {
     regular: Option<Font>,
     bold: Option<Font>,
-    symbols: Option<Font>,
-    symbols2: Option<Font>,
+    /// Symbol fonts, opened when a widget shows a symbol without a drawn icon.
+    symbols: [OnceCell<Option<GlyphFont>>; 2],
     /// The system has no real bold face (variable fonts load at regular weight): thicken it.
     fake_bold: bool,
     /// The font the user picked (`None` = system).
     bundled: Option<Font>,
-    /// System font for the language's script (CJK / Arabic).
+    /// System font for Arabic.
     script: Option<Font>,
-    // Device names and track titles can contain CJK regardless of the UI language.
-    cjk: std::cell::OnceCell<Option<Font>>,
-    script_is_cjk: bool,
+    /// Chinese, Japanese and Korean: the language of the UI, or of a device name or track title.
+    cjk: OnceCell<Option<GlyphFont>>,
+    lang: &'static str,
+    /// Characters macroquad has rasterised, by font and size.
+    known: RefCell<HashSet<(usize, u16, char)>>,
 }
 
 /// Horizontal alignment inside a box.
@@ -158,9 +163,14 @@ impl Fonts {
     /// `font`: `system`, `jetbrains`, `sharetech` or `vt323`; `lang` picks the script fallback.
     pub fn load_with(font: &str, lang: &str) -> Self {
         let regular = load_first(FONT_CANDIDATES);
-        let bold = load_first(BOLD_CANDIDATES).or_else(|| regular.clone());
-        let symbols = load_first(SYMBOL_CANDIDATES).or_else(|| regular.clone());
-        let symbols2 = load_first(SYMBOL2_CANDIDATES);
+        // on many phones the bold font is a link to the regular (variable) one
+        let file = |paths: &[&str]| paths.iter().find_map(|p| std::fs::canonicalize(p).ok());
+        let bold = if file(BOLD_CANDIDATES) == file(FONT_CANDIDATES) {
+            None
+        } else {
+            load_first(BOLD_CANDIDATES)
+        }
+        .or_else(|| regular.clone());
         let probe = |f: &Option<Font>| measure_text("Wmag08", f.as_ref(), 64, 1.0).width;
         let fake_bold = regular.is_some() && probe(&regular) == probe(&bold);
         let bytes = match font {
@@ -170,30 +180,71 @@ impl Fonts {
             _ => None,
         };
         let bundled = bytes.and_then(load_font);
-        let script = load_first(script_candidates(lang));
+        let cjk_lang = ["zh", "ja", "ko"].into_iter().find(|l| *l == lang);
+        let script = match cjk_lang {
+            Some(_) => None,
+            None => load_first(script_candidates(lang)),
+        };
         Fonts {
             regular,
             bold,
-            symbols,
-            symbols2,
+            symbols: Default::default(),
             fake_bold,
             bundled,
             script,
-            cjk: std::cell::OnceCell::new(),
-            script_is_cjk: matches!(lang, "zh" | "ja" | "ko"),
+            cjk: OnceCell::new(),
+            lang: cjk_lang.unwrap_or(""),
+            known: RefCell::default(),
+        }
+    }
+
+    /// The font for Chinese, Japanese and Korean text (`None`: other text, or no such font).
+    fn cjk(&self, text: &str) -> Option<&GlyphFont> {
+        let cjk = |c: char| matches!(c as u32, 0x3040..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff);
+        let wanted = if self.lang.is_empty() {
+            text.chars().any(cjk)
+        } else {
+            needs_script(text)
+        };
+        if !wanted {
+            return None;
+        }
+        self.cjk
+            .get_or_init(|| {
+                let lang = if self.lang.is_empty() {
+                    "ko"
+                } else {
+                    self.lang
+                };
+                // the faces inside Noto's collection
+                let index = match lang {
+                    "ko" => 1,
+                    "zh" => 2,
+                    _ => 0,
+                };
+                script_candidates(lang).iter().find_map(|p| {
+                    GlyphFont::open(p, if p.contains("NotoSansCJK") { index } else { 0 })
+                })
+            })
+            .as_ref()
+    }
+
+    /// New characters can make macroquad rearrange its glyph texture, which garbles the text drawn
+    /// earlier in the same frame. Normally that flashes by; here the picture may stay for a
+    /// second, so ask for another frame right away.
+    fn note(&self, font: Option<&Font>, px: u16, text: &str) {
+        let id = font.map_or(0, |f| std::ptr::from_ref(f) as usize);
+        let mut known = self.known.borrow_mut();
+        let mut new = false;
+        for c in text.chars() {
+            new |= known.insert((id, px, c));
+        }
+        if new {
+            crate::ui::pace::want(60.0);
         }
     }
 
     fn font(&self, w: Weight, text: &str) -> Option<&Font> {
-        if !self.script_is_cjk
-            && text
-                .chars()
-                .any(|c| matches!(c as u32, 0x3040..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff))
-        {
-            if let Some(font) = self.cjk.get_or_init(|| load_first(script_candidates("ko"))) {
-                return Some(font);
-            }
-        }
         if self.script.is_some() && needs_script(text) {
             return self.script.as_ref();
         }
@@ -211,13 +262,12 @@ impl Fonts {
         let text = printable(text);
         let text = text.as_ref();
         let k = screen_dpi_scale().max(1.0);
-        measure_text(
-            text,
-            self.font(w, text),
-            (size * k).round().max(1.0) as u16,
-            1.0 / k,
-        )
-        .width
+        if let Some(f) = self.cjk(text) {
+            return f.width(text, (size * k).round().max(1.0) as u16) / k;
+        }
+        let (font, px) = (self.font(w, text), (size * k).round().max(1.0) as u16);
+        self.note(font, px, text);
+        measure_text(text, font, px, 1.0 / k).width
     }
 
     /// Draw with the baseline at `y`.
@@ -227,7 +277,12 @@ impl Fonts {
         let k = screen_dpi_scale().max(1.0);
         // whole device pixels keep the glyphs crisp
         let snap = |v: f32| (v * k).round() / k;
+        if let Some(f) = self.cjk(text) {
+            let px = (size * k).round().max(1.0) as u16;
+            return f.draw(text, snap(x), snap(y), px, k, color);
+        }
         let font = self.font(w, text);
+        self.note(font, (size * k).round().max(1.0) as u16, text);
         let thick = w == Weight::Bold
             && self.fake_bold
             && match (font, self.bold.as_ref()) {
@@ -362,12 +417,26 @@ impl Fonts {
         if cfg!(target_os = "android") && first >= 0x1f000 {
             return;
         }
-        let font = match first {
-            0x26a1 | 0x2744 => self.symbols2.as_ref().or(self.symbols.as_ref()),
-            _ => self.symbols.as_ref(),
-        };
         let k = screen_dpi_scale().max(1.0);
         let px = (size * k).round().max(1.0) as u16;
+        let open = |i: usize, paths: &[&str]| {
+            self.symbols[i]
+                .get_or_init(|| paths.iter().find_map(|p| GlyphFont::open(p, 0)))
+                .as_ref()
+        };
+        let font = match first {
+            0x26a1 | 0x2744 => open(1, SYMBOL2_CANDIDATES),
+            _ => None,
+        }
+        .or_else(|| open(0, SYMBOL_CANDIDATES));
+        if let Some(f) = font {
+            let (x, y) = (
+                cx - f.width(glyph, px) / k / 2.0,
+                cy + f.ascent(glyph, px) / k / 2.0,
+            );
+            return f.draw(glyph, x, y, px, k, color);
+        }
+        let font = self.regular.as_ref();
         let m = measure_text(glyph, font, px, 1.0 / k);
         draw_text_ex(
             glyph,

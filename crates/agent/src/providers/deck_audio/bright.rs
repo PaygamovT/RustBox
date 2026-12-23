@@ -60,12 +60,16 @@ mod imp {
         DestroyPhysicalMonitors, GetMonitorBrightness, GetNumberOfPhysicalMonitorsFromHMONITOR,
         GetPhysicalMonitorsFromHMONITOR, SetMonitorBrightness, PHYSICAL_MONITOR,
     };
-    use windows::Win32::Foundation::{LPARAM, RECT};
+    use windows::Win32::Foundation::{CloseHandle, LPARAM, RECT};
     use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
     use windows::Win32::System::Com::{
         CoCreateInstance, CoSetProxyBlanket, CLSCTX_INPROC_SERVER, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL,
         RPC_C_IMP_LEVEL_IMPERSONATE,
     };
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    use windows::Win32::System::IO::DeviceIoControl;
     use windows::Win32::System::Rpc::{RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE};
     use windows::Win32::System::Variant::VARIANT;
     use windows::Win32::System::Wmi::{
@@ -80,6 +84,9 @@ mod imp {
     /// A connected monitor that stops answering is forgotten after this many readings.
     const DDC_MISSES: u32 = 6;
     const WMI_WAIT_MS: i32 = 4000;
+    /// WMI starts a helper process and searches all displays for every question, so the display
+    /// driver is asked directly and only compared with WMI this often.
+    const LCD_CHECK_EVERY: Duration = Duration::from_secs(120);
 
     /// One physical monitor as last read.
     struct Ddc {
@@ -95,9 +102,11 @@ mod imp {
         read_at: Option<Instant>,
         /// The last complete list and when it was made.
         list: Option<(Instant, Vec<Monitor>)>,
+        /// When WMI last confirmed that [`lcd`] tells the truth on this computer.
+        lcd_checked: Option<Instant>,
     }
 
-    static STATE: Mutex<State> = Mutex::new(State { ddc: Vec::new(), connected: (0, 0), read_at: None, list: None });
+    static STATE: Mutex<State> = Mutex::new(State { ddc: Vec::new(), connected: (0, 0), read_at: None, list: None, lcd_checked: None });
 
     fn state() -> MutexGuard<'static, State> {
         STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -237,13 +246,62 @@ mod imp {
         Ok(v)
     }
 
-    fn panel() -> Result<Option<Monitor>> {
+    /// Brightness of the built-in panel straight from its driver (microseconds instead of WMI's
+    /// 100 ms of work). Not every driver keeps it up to date, see [`State::lcd_checked`].
+    fn lcd() -> Option<u8> {
+        const QUERY_DISPLAY_BRIGHTNESS: u32 = 0x0023_0498; // IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS
+        // SAFETY: the device is opened for reading and closed again; the buffer is a local array
+        // whose size is passed along.
+        unsafe {
+            let read = FILE_GENERIC_READ.0;
+            let share = FILE_SHARE_READ | FILE_SHARE_WRITE;
+            let device =
+                CreateFileW(w!(r"\\.\LCD"), read, share, None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None).ok()?;
+            // DISPLAY_BRIGHTNESS { policy, on mains, on battery }
+            let mut out = [0u8; 3];
+            let mut n = 0u32;
+            let ok = DeviceIoControl(
+                device,
+                QUERY_DISPLAY_BRIGHTNESS,
+                None,
+                0,
+                Some(out.as_mut_ptr().cast()),
+                out.len() as u32,
+                Some(&mut n),
+                None,
+            );
+            let _ = CloseHandle(device);
+            (ok.is_ok() && n == 3).then(|| lcd_level(out))
+        }
+    }
+
+    pub(super) fn lcd_level([policy, mains, battery]: [u8; 3]) -> u8 {
+        if policy == 2 { battery } else { mains }.min(100)
+    }
+
+    fn built_in(level: u8) -> Monitor {
+        Monitor { id: "panel".into(), name: "Built-in display".into(), level }
+    }
+
+    fn panel(s: &mut State) -> Result<Option<Monitor>> {
+        if s.lcd_checked.is_some_and(|t| t.elapsed() < LCD_CHECK_EVERY) {
+            if let Some(level) = lcd() {
+                return Ok(Some(built_in(level)));
+            }
+        }
+        let found = panel_wmi()?;
+        let agrees = found.as_ref().is_some_and(|m| lcd() == Some(m.level));
+        s.lcd_checked = agrees.then(Instant::now);
+        Ok(found)
+    }
+
+    fn panel_wmi() -> Result<Option<Monitor>> {
         let svc = wmi()?;
         let Some(row) = first(&svc, "SELECT CurrentBrightness FROM WmiMonitorBrightness WHERE Active = TRUE")? else {
             return Ok(None);
         };
         let level = u32::try_from(&property(&row, w!("CurrentBrightness"))?)?;
-        Ok(Some(Monitor { id: "panel".into(), name: "Built-in display".into(), level: level.min(100) as u8 }))
+        Ok(Some(built_in(level.min(100) as u8)))
     }
 
     fn set_panel(level: u8) -> Result<()> {
@@ -274,7 +332,7 @@ mod imp {
             read_ddc(&mut s);
         }
         let mut out: Vec<Monitor> = Vec::new();
-        match panel() {
+        match panel(&mut s) {
             // first, so that it is there in narrow widgets too
             Ok(p) => out.extend(p),
             // a hiccup of WMI: keep what we knew
@@ -365,6 +423,14 @@ mod tests {
         assert_eq!(from_pct(50, 100, 200), 150);
         assert_eq!(from_pct(200, 0, 100), 100, "over 100 % is clamped");
         assert_eq!(from_pct(0, 16, 80), 16);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn panel_level_follows_the_power_source() {
+        assert_eq!(imp::lcd_level([1, 80, 30]), 80, "on mains");
+        assert_eq!(imp::lcd_level([2, 80, 30]), 30, "on battery");
+        assert_eq!(imp::lcd_level([3, 80, 80]), 80);
     }
 
     #[test]

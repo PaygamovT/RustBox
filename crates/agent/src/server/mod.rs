@@ -4,6 +4,7 @@ mod clock;
 mod devices;
 mod hub;
 mod listen;
+mod phone_app;
 mod plugin_routes;
 mod routes;
 mod voice_route;
@@ -80,6 +81,8 @@ pub struct AgentOptions {
     pub registry: Option<crate::platform::Registry>,
     /// Feed scheduling override (tests). Default: 1 s minimum interval, 10 s timeout.
     pub feed_options: Option<crate::platform::FeedHubOptions>,
+    /// Folder with the phone app to hand out. Default: `phone` next to the program.
+    pub phone_dir: Option<PathBuf>,
 }
 
 impl AgentOptions {
@@ -98,6 +101,7 @@ impl AgentOptions {
             extra_local_router: None,
             registry: None,
             feed_options: None,
+            phone_dir: None,
         }
     }
 }
@@ -203,6 +207,7 @@ pub async fn start(opts: AgentOptions, stats: Arc<dyn StatsSource>) -> Result<Ru
         usb_port: usb_addr.port(),
         lan_port: opts.lan_port,
         bind_lan: opts.bind_lan,
+        phone_dir: opts.phone_dir,
         lan_forced: opts.lan_enabled,
         config,
     });

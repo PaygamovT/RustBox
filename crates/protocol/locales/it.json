@@ -1,4 +1,8 @@
 {
+  "p.update.done": "App aggiornata",
+  "e.ph.app": "App",
+  "e.ph.app_ok": "aggiornata",
+  "e.ph.app_old": "si aggiornerà da sola",
   "p.volume.master": "Volume",
   "p.volume.system": "Suoni di sistema",
   "p.quota.updated": "Aggiornato {time} fa",

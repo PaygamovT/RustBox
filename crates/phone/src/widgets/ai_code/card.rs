@@ -54,7 +54,30 @@ pub struct Options<'a> {
     pub rings: bool,
 }
 
-/// Claude: a burst of rays. Others: a prompt.
+/// The knot of the Codex app: one strand (an arc, a straight piece, a bend to the middle) turned
+/// six times by 60 degrees. `size` is its diameter; the numbers are fractions of it.
+fn knot(x: f32, y: f32, size: f32, col: Color) {
+    const SIDE: f32 = -0.2914; // the straight piece, left of the centre
+    const TOP: f32 = -0.2422; // where the arc begins
+    const BEND: f32 = -0.002; // where the strand turns to the middle
+    const END: f32 = 0.1663; // where it meets the next strand, below the centre
+    const RADIUS: f32 = 0.2176;
+    const WIDTH: f32 = 0.0578;
+    const OPEN: f32 = -0.7221; // angle at which the arc disappears under the next strand
+    let width = (size * WIDTH).max(1.0);
+    for i in 0..6 {
+        let turn = std::f32::consts::FRAC_PI_3 * i as f32;
+        let (sin, cos) = turn.sin_cos();
+        let at = |px: f32, py: f32| (x + (px * cos - py * sin) * size, y + (px * sin + py * cos) * size);
+        let (a, b, end) = (at(SIDE, TOP), at(SIDE, BEND), at(0.0, END));
+        let c = at(SIDE + RADIUS, TOP);
+        style::fill_arc(c.0, c.1, RADIUS * size, width, turn - std::f32::consts::PI, turn + OPEN, col);
+        style::fill_capsule(a.0, a.1, b.0, b.1, width, col);
+        style::fill_capsule(b.0, b.1, end.0, end.1, width, col);
+    }
+}
+
+/// Claude: a burst of rays. Codex: its knot. Others: a bolt.
 fn mark(id: &str, x: f32, y: f32, size: f32, b: Brand) {
     if id == "claude" {
         const RAYS: usize = 11;
@@ -66,8 +89,10 @@ fn mark(id: &str, x: f32, y: f32, size: f32, b: Brand) {
             style::fill_capsule(x + cos * start, y + sin * start, x + cos * len, y + sin * len, size * 0.105, col);
         }
         circle(x, y, size * 0.13, color(mix(b.from, b.to, 0.4)));
+    } else if id == "codex" {
+        knot(x, y, size, color(mix(b.to, [0xff; 3], 0.75)));
     } else {
-        icons::draw(if id == "codex" { "terminal" } else { "bolt" }, x, y, size, color(mix(b.from, b.to, 0.55)));
+        icons::draw("bolt", x, y, size, color(mix(b.from, b.to, 0.55)));
     }
 }
 

@@ -79,6 +79,7 @@ pub fn router_with(hub: Arc<Hub>, kind: Kind, extra: Option<Router>) -> Router {
         .route("/api/pair/status", get(pair_status))
         .route("/api/pair/claim", post(pair_claim))
         .merge(super::devices::routes())
+        .merge(super::phone_app::routes())
         .route(
             rustbox_protocol::voice::VOICE_PATH,
             get(move |st: AxState<Arc<Hub>>, req: Request| super::voice_route::open(st, kind, req)),

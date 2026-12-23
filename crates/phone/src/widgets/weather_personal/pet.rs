@@ -6,6 +6,7 @@ use macroquad::prelude::{draw_ellipse, draw_triangle, vec2, Color, Vec2};
 
 use super::util::hex_or;
 use crate::core::layout::Rect;
+use crate::ui::pace;
 use crate::ui::shapes::{arc, circle, line, rounded_rect};
 use crate::ui::text::{Align, Weight};
 use crate::widgets::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
@@ -57,6 +58,7 @@ impl WidgetImpl for Pet {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let r = cx.inner(rect);
         let t = w.time;
+        pace::want(12.0);
         let since = self.tapped_at.map_or(f64::MAX, |x| t - x);
         let quiet = (t - self.tapped_at.unwrap_or(0.0)) / 60.0;
         let cpu = w.state.map(|s| s.cpu.total);

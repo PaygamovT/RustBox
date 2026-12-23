@@ -1,4 +1,8 @@
 {
+  "p.update.done": "Приложение обновлено",
+  "e.ph.app": "Приложение",
+  "e.ph.app_ok": "последняя версия",
+  "e.ph.app_old": "обновится само",
   "p.volume.master": "Громкость",
   "p.volume.system": "Системные звуки",
   "p.quota.updated": "Данные {time} назад",

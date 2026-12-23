@@ -148,6 +148,12 @@ impl SpectrumPlayer {
         }
     }
 
+    /// Is there anything to see: bars that stand or fall, or sound still to come?
+    pub fn moving(&self) -> bool {
+        self.level.iter().chain(&self.peak).any(|v| *v > 0.004)
+            || self.queue.iter().any(|f| f.iter().any(|v| *v > 1))
+    }
+
     /// Advance to `time` (seconds) at `fps`; `fall` = how much a bar may drop per second.
     pub fn step(&mut self, time: f64, fps: f64, fall: f32) {
         let dt = (time - self.last_time).clamp(0.0, 0.2);

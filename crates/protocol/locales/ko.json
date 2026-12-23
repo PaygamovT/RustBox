@@ -1,4 +1,8 @@
 {
+  "p.update.done": "앱이 업데이트되었습니다",
+  "e.ph.app": "앱",
+  "e.ph.app_ok": "최신",
+  "e.ph.app_old": "자동으로 업데이트됨",
   "p.volume.master": "볼륨",
   "p.volume.system": "시스템 소리",
   "p.quota.updated": "{time} 전 업데이트",

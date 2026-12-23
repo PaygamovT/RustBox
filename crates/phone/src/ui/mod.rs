@@ -107,6 +107,9 @@ pub fn window_conf(opts: &AppOptions) -> macroquad::conf::Conf {
             specific_key: None,
             touch: true,
         }),
+        // every draw call keeps buffers of this size; ours are small and there are many of them
+        draw_call_vertex_capacity: 3000,
+        draw_call_index_capacity: 5000,
         ..Default::default()
     }
 }

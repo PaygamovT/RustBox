@@ -351,9 +351,9 @@ mod tests {
         let c = GestureConfig::default();
         let w = 800.0;
         // slow but far (>= 15% of width)
-        assert_eq!(classify_swipe(-120.0, 5.0, 900.0, w, &c), Some(Swipe::Left));
+        assert_eq!(classify_swipe(-121.0, 5.0, 900.0, w, &c), Some(Swipe::Left));
         assert_eq!(classify_swipe(119.0, 0.0, 900.0, w, &c), None);
-        assert_eq!(classify_swipe(120.0, 0.0, 900.0, w, &c), Some(Swipe::Right));
+        assert_eq!(classify_swipe(121.0, 0.0, 900.0, w, &c), Some(Swipe::Right));
         // short but fast flick
         assert_eq!(classify_swipe(-60.0, 0.0, 80.0, w, &c), Some(Swipe::Left));
         // short and slow

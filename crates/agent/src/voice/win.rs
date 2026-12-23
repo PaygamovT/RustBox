@@ -86,7 +86,7 @@ fn cable() -> Option<IMMDevice> {
             let p: PWSTR = PropVariantToStringAlloc(&value).ok()?;
             let name = p.to_string().unwrap_or_default();
             CoTaskMemFree(Some(p.0 as *const _));
-            name.starts_with("CABLE Input").then_some(d)
+            is_cable(&name).then_some(d)
         })
     }
 }
@@ -267,4 +267,25 @@ pub fn play(target: Target, buf: &Mutex<JitterBuf>, stop: &AtomicBool) -> Result
         let _ = client.Stop();
     }
     Ok(())
+}
+
+/// The playback side of VB-CABLE. New versions leave the name to Windows ("Speakers (VB-Audio
+/// Virtual Cable)", translated); the 16 channel twin is another way into the same cable.
+fn is_cable(name: &str) -> bool {
+    name.starts_with("CABLE Input")
+        || name.contains("(VB-Audio Virtual Cable)") && !name.starts_with("CABLE In 16")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_cable;
+
+    #[test]
+    fn finds_the_cable_under_its_old_and_new_name() {
+        assert!(is_cable("CABLE Input (VB-Audio Virtual Cable)"));
+        assert!(is_cable("Speakers (VB-Audio Virtual Cable)"));
+        assert!(!is_cable("CABLE In 16 Ch (VB-Audio Virtual Cable)"));
+        assert!(!is_cable("CABLE In 16ch (VB-Audio Virtual Cable)"));
+        assert!(!is_cable("Speakers (Realtek(R) Audio)"));
+    }
 }

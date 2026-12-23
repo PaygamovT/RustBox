@@ -103,7 +103,7 @@ async fn sse_hello_config_stats_and_config_push() {
     let h = Harness::new(false).await;
     let resp = h.http.get(h.local("/api/stream")).send().await.unwrap();
     assert_eq!(resp.headers()["content-type"], "text/event-stream");
-    let evs = read_events(resp, 4).await;
+    let evs = read_events(resp, 6).await;
     assert!(matches!(&evs[0], SseEvent::Hello(i) if i.pc == "TEST-PC"));
     assert!(matches!(&evs[1], SseEvent::Config(c) if c.config_rev == 1));
     // the always-on `attention` feed may arrive before the first stats frame

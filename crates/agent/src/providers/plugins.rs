@@ -221,7 +221,9 @@ pub fn check_command(c: &[String]) -> Result<()> {
         bail!("a command has at most 12 words of 300 characters");
     }
     let prog = &c[0];
-    let p = Path::new(prog);
+    // Windows separators count everywhere: a plugin must mean the same on every system
+    let unified = prog.replace('\\', "/");
+    let p = Path::new(&unified);
     let plain = !prog.contains(['/', '\\']);
     if plain && INTERPRETERS.contains(&prog.to_ascii_lowercase().trim_end_matches(".exe")) {
         return Ok(());

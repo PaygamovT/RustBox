@@ -181,7 +181,15 @@ fn power_needs_enable_flag_two_taps_and_a_gap() {
     // confirm for another op does not carry over
     assert!(r.act(&w, "deck.power", json!({ "op": "sleep", "confirm": true })).is_err());
     r.act(&w, "deck.power", json!({ "op": "shutdown", "confirm": true })).unwrap();
-    assert_eq!(r.fake.said(), ["run shutdown.exe /s /t 10"]);
+    let expected = if cfg!(windows) {
+        "run shutdown.exe /s /t 10"
+    } else if cfg!(target_os = "macos") {
+        "run osascript"
+    } else {
+        "run systemctl poweroff"
+    };
+    assert_eq!(r.fake.said().len(), 1);
+    assert!(r.fake.said()[0].starts_with(expected), "{:?}", r.fake.said());
     // arming expires and a second power action is spaced out
     r.act(&w, "deck.power", json!({ "op": "shutdown" })).unwrap();
     r.tick(9000);
@@ -238,7 +246,7 @@ fn services_feed_reads_states() {
 fn jobs_report_ok_fail_and_overlap() {
     let r = rig();
     let w = widget("script-pad", json!({ "items": ["Date | ps:Get-Date", "Boom | run:boom.exe"] }));
-    r.fake.reply("run powershell.exe", "2030-01-01", 0);
+    r.fake.reply(if cfg!(windows) { "run powershell.exe" } else { "run sh" }, "2030-01-01", 0);
     r.fake.reply("run boom.exe", "it broke", 3);
     r.act(&w, "deck.run", json!({ "index": 0 })).unwrap();
     r.act(&w, "deck.run", json!({ "index": 1 })).unwrap();

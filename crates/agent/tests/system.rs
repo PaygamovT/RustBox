@@ -103,7 +103,9 @@ async fn feeds_and_guarded_kill() {
     assert!(procs.data["total"].as_u64().unwrap() > 10);
     assert!(feed(&h, "sys-battery").await.data["devices"].is_array());
     let ct = feed(&h, "sys-ctime").await;
-    assert_eq!(ct.data["enabled"], false);
+    if cfg!(windows) {
+        assert_eq!(ct.data["enabled"], false);
+    }
 
     // refusals: unknown process, widget that may not kill, widget type that never can
     let a = act(

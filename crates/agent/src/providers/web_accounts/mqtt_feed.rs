@@ -294,7 +294,7 @@ mod tests {
                             }
                             3 => {
                                 let tl = u16::from_be_bytes([buf[2], buf[3]]) as usize;
-                                got.lock().unwrap().push((String::from_utf8_lossy(&buf[4..4 + tl]).into(), String::from_utf8_lossy(&buf[4 + tl..n]).into()));
+                                got.lock().unwrap().push((String::from_utf8_lossy(&buf[4..4 + tl]).into(), String::from_utf8_lossy(&buf[4 + tl..n.min(2 + buf[1] as usize)]).into()));
                             }
                             14 => return,
                             _ => {}

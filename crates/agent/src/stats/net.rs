@@ -59,8 +59,8 @@ impl NetReader {
                 loopback: d.ip_networks().iter().any(|ip| ip.addr.is_loopback()),
             };
             if keep_iface(&input) {
-                let id = counters::find(&input.name);
-                self.known.push((input, id));
+                self.known
+                    .push((input.clone(), counters::find(&input.name)));
             }
         }
     }
@@ -106,9 +106,11 @@ mod counters {
 /// Elsewhere listing is cheap.
 #[cfg(not(windows))]
 mod counters {
-    pub type Id = ();
+    pub struct Id;
 
-    pub fn find(_: &str) -> Id {}
+    pub fn find(_: &str) -> Id {
+        Id
+    }
 
     pub fn read(_: &Id, _: &mut super::NetInput) -> Option<()> {
         None

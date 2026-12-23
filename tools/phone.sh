@@ -6,7 +6,7 @@
 # - tap   : input tap in main-display pixels (the screenshot's pixel coordinates).
 # - clear : `pm clear` the app (forget pairing) - use before testing the pairing flow.
 set -e
-ADB="${ADB:-/c/Users/guest/AppData/Local/Android/Sdk/platform-tools/adb.exe}"
+ADB="${ADB:-$HOME/AppData/Local/Android/Sdk/platform-tools/adb.exe}"
 MAIN_DISPLAY="${MAIN_DISPLAY:-4630947232161729154}"
 PKG=com.rustbox.phone
 case "$1" in

@@ -2,3 +2,5 @@ reference-phonebox/
 target/
 *.apk
 reference-style/
+
+tmp/

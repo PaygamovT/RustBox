@@ -1,59 +1,110 @@
+<div align="center">
+
+<img src="assets/icon.svg" width="96" alt="RustBox icon">
+
 # RustBox
 
-A Rust clone of [PhoneBox](https://github.com/ersinkoc/phonebox): turn an old Android phone into a desk panel that shows
-live PC statistics. Everything is Rust: the desktop agent, the web editor server and the Android app.
+**Your old Android phone is the desk display you were about to buy.**
 
-Scope (MVP): CPU, RAM, disks, network and ping widgets, a clock, multiple pages on a 12x6 grid, a browser layout editor,
-USB (`adb reverse`) and paired Wi-Fi connections. See [docs/PROTOCOL.md](docs/PROTOCOL.md) for the wire contract.
+PC stats, volume mixer, media controls, Claude and Codex limits, timers and 170+ other widgets,
+on the phone from your drawer. Written in Rust. No cloud, no account.
 
-## Layout
+[Quick start](#quick-start) · [Widgets](#what-it-can-show) · [How it works](#how-it-works) · [Contribute](#contribute)
 
-| Crate | What |
+<img src="docs/images/desk.png" width="860" alt="RustBox panel: clock, Claude and Codex limits, CPU, RAM, network, brightness">
+
+</div>
+
+## Why RustBox
+
+- **Touch it, and the PC reacts.** Turn the volume, change the monitor brightness, switch the audio device, skip a track, press deck buttons.
+- **See your AI limits before you hit them.** Claude and Codex gauges show what is left of the 5-hour and weekly windows, and when it resets.
+- **Wi-Fi or USB.** Pair once with a code. The connection is encrypted and the certificate is pinned.
+- **The phone updates itself.** Install the app once. New builds arrive from your PC over Wi-Fi, and a version that does not start is rolled back.
+- **Light enough to forget.** The screen is redrawn only when something changes.
+- **Yours.** Everything runs between your PC and your phone. Only widgets that show online data, such as weather, go to the internet.
+
+| Measured on | CPU | Memory |
+|---|---|---|
+| Phone app, Redmi Note 9S | 5 to 12 % of one core | about 140 MB |
+| Windows agent, Ryzen 5 5500U | about 1.4 % of one core | about 45 MB |
+
+## What it can show
+
+<img src="docs/images/daily.png" width="49%" alt="World clock, pet, calendar, checklist, timer, stopwatch"> <img src="docs/images/system.png" width="49%" alt="CPU, RAM and disk gauges with a history chart">
+
+| Group | Examples |
 |---|---|
-| `crates/protocol` | shared types, config validation, SSE parser |
-| `crates/agent` | desktop agent: stats sampler (sysinfo), HTTP/SSE server, pairing + pinned TLS, adb tunnel |
-| `crates/editor` | browser layout editor (embedded assets, mock agent for development) |
-| `crates/phone` | phone app (macroquad): connection manager, layout engine, widgets; desktop preview binary |
-| `crates/sim` | headless phone simulator and end-to-end tests |
-| `android/` | APK packaging scripts (cargo-ndk + aapt2/apksigner, no Gradle) |
+| **PC** | CPU, RAM, GPU, disks, network, ping, processes, batteries |
+| **Sound and screen** | mixer per app, output and input devices, push to talk, brightness |
+| **AI and code** | Claude and Codex limits, coding sessions, permission prompts, GitHub |
+| **Decks** | buttons for apps, hotkeys and scripts, OBS, meetings, soundboard |
+| **Media** | now playing with cover art, Spotify, Plex, radio, lyrics |
+| **Everyday** | clocks, timers, calendar, checklist, notes, weather, a small pet |
+| **Home and web** | Home Assistant, mail, feeds, prices, printers, NAS |
 
-## Run the agent
+The phone can also be a wireless speaker and microphone for the PC. Panels speak 15 languages. You can add widgets with [plugins](docs/PLUGINS.md).
 
-```powershell
-cargo run -p rustbox-agent --release -- --lan
-```
+## Quick start
 
-Open the editor at <http://127.0.0.1:8765>. Options: `--data-dir`, `--local-port`, `--usb-port`, `--lan-port`, `--lan`.
-If `adb` is found (PATH or the Android SDK) the agent keeps `adb reverse` active for every authorised USB device.
+There are no ready-made downloads yet, so you build it from source. You need [Rust](https://rustup.rs) and, for the phone app,
+the Android SDK and NDK, `cargo-ndk`, JDK 17+ and `rustup target add aarch64-linux-android`.
 
-## Phone app
-
-Preview on the desktop (no phone needed):
+**1. Look at it without a phone**
 
 ```powershell
-cargo run -p rustbox-phone --bin phone_desktop -- --agent 127.0.0.1:8767
-cargo run -p rustbox-phone --bin phone_desktop -- --demo --portrait
+git clone https://github.com/PaygamovT/RustBox
+cd RustBox
+cargo run --release -p rustbox-phone --bin phone_desktop -- --demo
 ```
 
-Build the APK (needs Rust + `aarch64-linux-android` target, cargo-ndk, Android SDK/NDK, JDK 17+):
+**2. Start the agent on the PC**
 
 ```powershell
-android/build.ps1            # add -Install to adb install -r
+cargo run --release -p rustbox-agent -- --lan
 ```
 
-The APK has to be installed once. After that the phone gets every new build from the agent over Wi-Fi or USB: `build.ps1` hands it
-over, the phone downloads it, checks it and restarts by itself (see "Phone app updates" in [docs/PROTOCOL.md](docs/PROTOCOL.md)).
+Open <http://127.0.0.1:8765> and arrange your pages in the editor.
 
-Details and troubleshooting: [android/README.md](android/README.md).
+**3. Put the app on the phone** (USB debugging on, only this once)
 
-### Connecting
+```powershell
+android/build.ps1 -Install
+```
 
-- **USB:** enable USB debugging, connect, accept the prompt, start the agent, open the app. The app reaches the agent
-  through `adb reverse` and gets its key from `GET /api/pair`.
-- **Wi-Fi:** in the editor enable Wi-Fi, save, press "Pair a phone", then enter the code (or paste the `rustbox://pair` link)
-  in the app and confirm the check string matches. The certificate is pinned by SHA-256 fingerprint.
+**4. Connect.** Over USB it connects by itself. For Wi-Fi press "Pair a phone" in the editor and type the code on the phone.
 
-## Develop
+Stuck? See [android/README.md](android/README.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+    E[Browser editor] -->|pages and settings| A
+    A[Agent on the PC] -->|live data over Wi-Fi or USB| P[Phone panel]
+    P -->|taps and sliders| A
+    A -->|new app builds| P
+```
+
+| Folder | What |
+|---|---|
+| `crates/agent` | collects data, runs actions, talks to phones |
+| `crates/phone` | the panel, drawn with macroquad; also runs on the desktop |
+| `crates/editor` | the layout editor in the browser |
+| `crates/protocol` | shared types and the widget catalogue |
+| `crates/sim` | a simulated phone for end-to-end tests |
+| `android/` | builds the APK without Gradle |
+
+More: [protocol](docs/PROTOCOL.md) · [platforms](docs/PLATFORM.md) · [hooks](docs/HOOKS.md) · [plugins](docs/PLUGINS.md)
+
+## Status
+
+Used daily on Windows 11 with a real phone (arm64, Android 12 and newer tested). The agent has Linux and macOS code, but nobody has
+tried it on real machines yet, and some widgets are Windows only. [docs/PARITY.md](docs/PARITY.md) lists what is done and what is missing.
+
+## Contribute
+
+Reports from other phones, Linux and macOS help the most. So do new widgets: [start here](crates/phone/src/widgets/README.md).
 
 ```powershell
 cargo fmt --all
@@ -64,12 +115,13 @@ cargo run -p rustbox-agent --example stats_dump   # print real stats as JSON
 cargo test --release -p rustbox-agent --test cost -- --ignored --nocapture   # CPU time of every feed (Windows)
 ```
 
-## Status
 
-Verified on Windows with a real phone (Samsung SM-F721N, Android 16, arm64-v8a):
-- the APK builds, installs and runs; live CPU/RAM/disk/network/ping/clock over USB (`adb reverse`);
-- pairing over Wi-Fi with the on-screen keypad (pinned certificate, check string shown), then live data over Wi-Fi;
-- connection drop and recovery on both transports; layout/theme changes made through the editor API reach the phone live.
+If RustBox gave an old phone a second life, a star helps other people find it.
 
-Not verified: Linux/macOS agents, Ctrl-C shutdown of the agent, resize/palette drag in the editor (browser), Tailscale.
-Bandwidth fields (`*_bps`) are bytes per second.
+## Credits
+
+A Rust take on [PhoneBox](https://github.com/ersinkoc/phonebox) by Ersin KOÇ, whose display design RustBox adapts
+(see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Drawing by [macroquad](https://github.com/not-fl3/macroquad).
+Claude and Codex are trademarks of their owners; RustBox is not affiliated with them.
+
+[MIT](LICENSE)

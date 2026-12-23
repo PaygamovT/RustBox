@@ -26,3 +26,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+
+miniquad 0.4.11 is included in `vendor/miniquad` with small changes (MIT or Apache-2.0, see the license files there).
+Upstream: https://github.com/not-fl3/miniquad

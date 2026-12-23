@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["vendor"]
 members = ["crates/protocol", "crates/agent", "crates/phone", "crates/editor", "crates/sim"]
 
 [workspace.package]
@@ -12,3 +13,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 rustbox-protocol = { path = "crates/protocol" }
+
+# miniquad 0.4.11 with fixes for drawing on demand on Android (marked "RustBox" in the source)
+[patch.crates-io]
+miniquad = { path = "vendor/miniquad" }

@@ -4,10 +4,10 @@
 
 # RustBox
 
-**Your old Android phone is the desk display you were about to buy.**
+**Give your old Android phone a second life: a live control panel for your computer.**
 
-PC stats, volume mixer, media controls, Claude and Codex limits, timers and 170+ other widgets,
-on the phone from your drawer. Written in Rust. No cloud, no account.
+Do not throw it away and do not buy a desk display. The phone from your drawer shows PC stats, a volume mixer,
+media controls, Claude and Codex limits, timers and 170+ other widgets. Written in Rust. No cloud, no account.
 
 [Quick start](#quick-start) · [Widgets](#what-it-can-show) · [How it works](#how-it-works) · [Contribute](#contribute)
 
@@ -17,6 +17,8 @@ on the phone from your drawer. Written in Rust. No cloud, no account.
 
 ## Why RustBox
 
+- **Less e-waste, more desk.** A phone too old for daily use still has a good touch screen, Wi-Fi and a speaker. That is all RustBox needs
+  (64-bit ARM, Android 8 or newer).
 - **Touch it, and the PC reacts.** Turn the volume, change the monitor brightness, switch the audio device, skip a track, press deck buttons.
 - **See your AI limits before you hit them.** Claude and Codex gauges show what is left of the 5-hour and weekly windows, and when it resets.
 - **Wi-Fi or USB.** Pair once with a code. The connection is encrypted and the certificate is pinned.
@@ -47,10 +49,30 @@ The phone can also be a wireless speaker and microphone for the PC. Panels speak
 
 ## Quick start
 
-There are no ready-made downloads yet, so you build it from source. You need [Rust](https://rustup.rs) and, for the phone app,
-the Android SDK and NDK, `cargo-ndk`, JDK 17+ and `rustup target add aarch64-linux-android`.
+**1. On the computer** download the archive for your system from the [latest release](https://github.com/PaygamovT/RustBox/releases/latest),
+unpack it and start the agent:
 
-**1. Look at it without a phone**
+| System | File | Start |
+|---|---|---|
+| Windows 10, 11 | `rustbox-windows-x64.zip` | `rustbox-agent.exe --lan` |
+| Linux x64, ARM | `rustbox-linux-x64.tar.gz`, `rustbox-linux-arm64.tar.gz` | `./rustbox-agent --lan` |
+| macOS, Apple silicon or Intel | `rustbox-macos-arm64.tar.gz`, `rustbox-macos-x64.tar.gz` | `./rustbox-agent --lan` |
+
+The programs are not signed. Windows SmartScreen asks once ("More info", "Run anyway"); on macOS run
+`xattr -d com.apple.quarantine rustbox-agent` first. `SHA256SUMS.txt` lets you check the files.
+
+**2. On the phone** install `rustbox-phone.apk` from the same page. Later versions reach the phone through the agent.
+
+**3. Pair them.** Open <http://127.0.0.1:8765>, press "Pair a phone" and type the code on the phone. Both must be in the same Wi-Fi.
+Then arrange your pages in the editor.
+
+To install the agent for good and start it at login: `tools/setup.sh --binary FILE --autostart` or `tools/setup.ps1 -Binary FILE -Autostart`.
+
+### Build it yourself
+
+You need [Rust](https://rustup.rs) and, for the phone app, the Android SDK and NDK, `cargo-ndk`, JDK 17+ and `rustup target add aarch64-linux-android`.
+
+**Look at it without a phone**
 
 ```powershell
 git clone https://github.com/PaygamovT/RustBox
@@ -58,21 +80,19 @@ cd RustBox
 cargo run --release -p rustbox-phone --bin phone_desktop -- --demo
 ```
 
-**2. Start the agent on the PC**
+**Agent**
 
 ```powershell
 cargo run --release -p rustbox-agent -- --lan
 ```
 
-Open <http://127.0.0.1:8765> and arrange your pages in the editor.
-
-**3. Put the app on the phone** (USB debugging on, only this once)
+**Phone app** (USB debugging on, only this once)
 
 ```powershell
 android/build.ps1 -Install
 ```
 
-**4. Connect.** Over USB it connects by itself. For Wi-Fi press "Pair a phone" in the editor and type the code on the phone.
+Over USB the phone connects by itself, without a code.
 
 Stuck? See [android/README.md](android/README.md).
 

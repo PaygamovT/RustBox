@@ -61,6 +61,9 @@ if [ "$dry" = 0 ] && [ ! -f "$binary" ]; then echo "binary not found: $binary" >
 
 step "create $prefix" mkdir -p "$prefix"
 step "copy $binary -> $dest" install -m 755 "$binary" "$dest"
+# the phone app the agent hands out over Wi-Fi, when it came with the program
+phone="$(dirname "$binary")/phone"
+if [ -f "$phone/phone.json" ]; then step "copy $phone -> $prefix/phone" sh -c "mkdir -p '$prefix/phone' && cp '$phone'/* '$prefix/phone/'"; fi
 step "link $bin_link_dir/rustbox-agent -> $dest" sh -c "mkdir -p '$bin_link_dir' && ln -sf '$dest' '$bin_link_dir/rustbox-agent'"
 step "create data folder $data_dir" mkdir -p "$data_dir"
 

@@ -57,6 +57,14 @@ if (-not $DryRun -and -not (Test-Path $Binary)) { throw "binary not found: $Bina
 
 Step "create $Prefix" { New-Item -ItemType Directory -Force -Path $Prefix | Out-Null }
 Step "copy $Binary -> $dest" { Copy-Item -Force $Binary $dest }
+# the phone app the agent hands out over Wi-Fi, when it came with the program
+$phone = Join-Path (Split-Path -Parent $Binary) 'phone'
+if (Test-Path (Join-Path $phone 'phone.json')) {
+  Step "copy $phone -> $Prefix\phone" {
+    New-Item -ItemType Directory -Force -Path (Join-Path $Prefix 'phone') | Out-Null
+    Copy-Item -Force (Join-Path $phone '*') (Join-Path $Prefix 'phone')
+  }
+}
 Step "create data folder $DataDir" { New-Item -ItemType Directory -Force -Path $DataDir | Out-Null }
 
 if ($Autostart) {

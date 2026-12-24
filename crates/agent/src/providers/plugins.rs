@@ -578,17 +578,21 @@ mod tests {
     #[cfg(not(windows))]
     const ECHO: &str = "sh";
 
-    fn script(json: &str) -> Vec<String> {
+    /// A command that prints `json`, and the plugin files it needs. On Windows a `.cmd` file:
+    /// PowerShell's first `Write-Output` takes up to half a minute on a fresh machine (CI).
+    fn script(json: &str) -> (Vec<String>, Vec<(&'static str, String)>) {
         #[cfg(windows)]
-        return vec![ECHO.into(), "-NoProfile".into(), "-Command".into(), format!("Write-Output '{json}'")];
+        return (vec!["say.cmd".into()], vec![("say.cmd", format!("@echo {json}\r\n"))]);
         #[cfg(not(windows))]
-        return vec![ECHO.into(), "-c".into(), format!("echo '{json}'")];
+        return (vec![ECHO.into(), "-c".into(), format!("echo '{json}'")], vec![]);
     }
 
     #[test]
     fn feed_runs_an_approved_command_and_reads_json() {
         let d = tempfile::tempdir().unwrap();
-        make(d.path(), "demo", &manifest(json!(script(r#"{"value":"42","label":"Answer"}"#))), &[]);
+        let (cmd, files) = script(r#"{"value":"42","label":"Answer"}"#);
+        let files: Vec<_> = files.iter().map(|(n, c)| (*n, c.as_str())).collect();
+        make(d.path(), "demo", &manifest(json!(cmd)), &files);
         let p = load(d.path(), "demo").unwrap();
         approve(d.path(), "demo", &p.hash).unwrap();
         let v = sample_feed(d.path(), "demo", "main").unwrap();

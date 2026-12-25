@@ -70,18 +70,16 @@ impl Paths {
         if dirs::home_dir().as_ref() != Some(&self.home) {
             return vec![self.home.join("Claude")]; // tests, `RUSTBOX_AI_HOME`
         }
-        let mut found: Vec<PathBuf> = dirs::config_dir().into_iter().map(|d| d.join("Claude")).collect();
         // Windows may redirect the folder of an app from a package
-        #[cfg(windows)]
-        if let Some(packages) = dirs::data_local_dir().map(|d| d.join("Packages")) {
-            let claude = std::fs::read_dir(packages).into_iter().flatten().flatten();
-            found.extend(
-                claude
-                    .filter(|e| e.file_name().to_string_lossy().starts_with("Claude_"))
-                    .map(|e| e.path().join("LocalCache").join("Roaming").join("Claude")),
-            );
-        }
-        found
+        let packages = dirs::data_local_dir().filter(|_| cfg!(windows)).map(|d| d.join("Packages"));
+        let redirected = packages
+            .and_then(|p| std::fs::read_dir(p).ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("Claude_"))
+            .map(|e| e.path().join("LocalCache").join("Roaming").join("Claude"));
+        dirs::config_dir().into_iter().map(|d| d.join("Claude")).chain(redirected).collect()
     }
 
     /// Codex's folder (`CODEX_HOME` or `~/.codex`).

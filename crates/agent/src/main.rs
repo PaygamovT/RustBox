@@ -29,6 +29,9 @@ struct Cli {
     /// HTTPS port for the Wi-Fi/LAN listener.
     #[arg(long, default_value_t = DEFAULT_LAN_PORT)]
     lan_port: u16,
+    /// Loopback port of MCP over HTTP (used once `mcp-key` made a key).
+    #[arg(long, default_value_t = rustbox_agent::server::DEFAULT_MCP_PORT)]
+    mcp_port: u16,
     /// Enable the LAN listener regardless of config.json.
     #[arg(long)]
     lan: bool,
@@ -50,6 +53,16 @@ struct Cli {
     /// Check the configured release feed once, print the result, then exit.
     #[arg(long)]
     check_update: bool,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(clap::Subcommand)]
+enum Command {
+    /// MCP server on stdin/stdout for AI agents: tasks and the note shown on the phone.
+    Mcp,
+    /// Print the key of MCP over HTTP (made on first use); restart the agent afterwards.
+    McpKey,
 }
 
 /// `--autostart` and `--check-update`: one-shot commands that do not start the agent.
@@ -116,7 +129,17 @@ fn one_shot(cli: &Cli, data_dir: &std::path::Path) -> Option<Result<()>> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    if let Some(Command::Mcp) = cli.command {
+        return rustbox_agent::mcp::serve(cli.local_port);
+    }
     let data_dir = cli.data_dir.clone().unwrap_or_else(default_data_dir);
+    if let Some(Command::McpKey) = cli.command {
+        println!(
+            "{}",
+            rustbox_agent::server::mcp_http::key_or_new(&data_dir)?
+        );
+        return Ok(());
+    }
     if let Some(r) = one_shot(&cli, &data_dir) {
         return r;
     }
@@ -124,6 +147,7 @@ async fn main() -> Result<()> {
     opts.local_port = cli.local_port;
     opts.usb_port = cli.usb_port;
     opts.lan_port = cli.lan_port;
+    opts.mcp_port = cli.mcp_port;
     opts.lan_enabled = cli.lan;
     opts.extra_local_router = Some(rustbox_editor::router());
     let agent = start(opts, Arc::new(SystemStats::new())).await?;

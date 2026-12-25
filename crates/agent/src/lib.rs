@@ -6,6 +6,7 @@
 pub mod adb;
 pub mod hook_snippets;
 pub mod hostos;
+pub mod mcp;
 pub mod pairing;
 pub mod platform;
 pub mod providers;

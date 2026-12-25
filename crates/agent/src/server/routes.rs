@@ -73,6 +73,7 @@ pub fn router_with(hub: Arc<Hub>, kind: Kind, extra: Option<Router>) -> Router {
         .route("/api/hook/{tool}", post(post_hook))
         .route("/api/prompt/{id}", post(post_prompt))
         .merge(super::plugin_routes::routes())
+        .merge(super::tasks_routes::routes())
         .route("/api/pair", get(pair_usb))
         .route("/api/pair/start", post(pair_start))
         .route("/api/pair/cancel", post(pair_cancel))
@@ -116,7 +117,7 @@ fn local_only(method: &Method, path: &str) -> bool {
     if !path.starts_with("/api/") {
         return true; // `/` (editor UI) and everything else outside the API
     }
-    if path.starts_with("/api/hook/") || path.starts_with("/api/plugins/") {
+    if path == "/api/tasks" || path.starts_with("/api/hook/") || path.starts_with("/api/plugins/") {
         return true;
     }
     if path == "/api/phones" || path.starts_with("/api/phones/") {

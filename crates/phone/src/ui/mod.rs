@@ -892,7 +892,17 @@ impl App {
                     }
                     None => (page, widget, data),
                 };
-                h.put_widget_data(&page, &widget, data);
+                // some editors (tasks) ask the agent for a change instead of storing a document
+                match data["$action"].as_str() {
+                    Some(action) => h.action(rustbox_protocol::ActionRequest {
+                        page,
+                        widget,
+                        action: action.to_string(),
+                        args: data["args"].clone(),
+                    }),
+                    None if !data.is_null() => h.put_widget_data(&page, &widget, data),
+                    None => {}
+                }
             }
         }
     }

@@ -4,9 +4,11 @@ mod clock;
 mod devices;
 mod hub;
 mod listen;
+pub mod mcp_http;
 mod phone_app;
 mod plugin_routes;
 mod routes;
+mod tasks_routes;
 mod voice_route;
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -58,12 +60,17 @@ impl StatsSource for FakeStats {
     }
 }
 
+/// Loopback port of MCP over HTTP.
+pub const DEFAULT_MCP_PORT: u16 = 8768;
+
 /// Everything `start` needs. Port 0 means "pick an ephemeral port".
 pub struct AgentOptions {
     pub data_dir: PathBuf,
     pub local_port: u16,
     pub usb_port: u16,
     pub lan_port: u16,
+    /// Loopback port of the MCP-over-HTTP listener (only started once a key exists).
+    pub mcp_port: u16,
     /// Force the LAN listener on even if `config.lan.enabled` is false. The listener also
     /// follows `config.lan.enabled` at runtime (PUT /api/config starts/stops it).
     pub lan_enabled: bool,
@@ -93,6 +100,7 @@ impl AgentOptions {
             local_port: DEFAULT_LOCAL_PORT,
             usb_port: DEFAULT_USB_PORT,
             lan_port: DEFAULT_LAN_PORT,
+            mcp_port: DEFAULT_MCP_PORT,
             lan_enabled: false,
             bind_local: IpAddr::V4(Ipv4Addr::LOCALHOST),
             bind_lan: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
@@ -110,6 +118,7 @@ impl AgentOptions {
 pub struct RunningAgent {
     pub local_addr: SocketAddr,
     pub usb_addr: SocketAddr,
+    pub mcp_addr: Option<SocketAddr>,
     /// LAN address if the listener was running at start; see [`RunningAgent::current_lan_addr`].
     pub lan_addr: Option<SocketAddr>,
     /// SHA-256 hex of the LAN certificate.
@@ -212,7 +221,7 @@ pub async fn start(opts: AgentOptions, stats: Arc<dyn StatsSource>) -> Result<Ru
         config,
     });
 
-    let tasks = vec![
+    let mut tasks = vec![
         tokio::spawn(listen::serve(
             local,
             routes::router_with(hub.clone(), Kind::Local, opts.extra_local_router),
@@ -227,12 +236,29 @@ pub async fn start(opts: AgentOptions, stats: Arc<dyn StatsSource>) -> Result<Ru
         )),
         tokio::spawn(hub.clone().run_sampler()),
     ];
+    let mut mcp_addr = None;
+    if let Some(key) = mcp_http::key(&opts.data_dir) {
+        // a taken port must not stop the panel
+        match TcpListener::bind((opts.bind_local, opts.mcp_port)).await {
+            Ok(l) => {
+                mcp_addr = l.local_addr().ok();
+                tasks.push(tokio::spawn(listen::serve(
+                    l,
+                    mcp_http::router(hub.clone(), key),
+                    None,
+                    hub.cancel.child_token(),
+                )));
+            }
+            Err(e) => eprintln!("warning: no MCP over HTTP on port {}: {e}", opts.mcp_port),
+        }
+    }
     if hub.lan_effective() {
         hub.set_lan(true).await.context("start LAN listener")?;
     }
     Ok(RunningAgent {
         local_addr,
         usb_addr,
+        mcp_addr,
         lan_addr: hub.lan_addr(),
         fingerprint,
         hub,

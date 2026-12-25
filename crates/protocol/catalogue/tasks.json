@@ -1,0 +1,37 @@
+[
+ {
+  "type": "tasks",
+  "name": "Tasks",
+  "category": "Personal",
+  "icon": "✅",
+  "desc": "Today's tasks with subtasks; your AI agent can fill them in over MCP.",
+  "w": 7,
+  "h": 6,
+  "min_w": 3,
+  "min_h": 2,
+  "options": [
+   {
+    "key": "title",
+    "label": "Title",
+    "kind": "string",
+    "default": ""
+   }
+  ],
+  "feeds": ["tasks"],
+  "actions": ["tasks.add", "tasks.toggle", "tasks.edit", "tasks.delete", "tasks.note"]
+ },
+ {
+  "type": "tasknote",
+  "name": "Agent note",
+  "category": "Personal",
+  "icon": "📝",
+  "desc": "A note shared with your AI agent.",
+  "w": 5,
+  "h": 6,
+  "min_w": 2,
+  "min_h": 2,
+  "options": [],
+  "feeds": ["tasks"],
+  "actions": ["tasks.note"]
+ }
+]

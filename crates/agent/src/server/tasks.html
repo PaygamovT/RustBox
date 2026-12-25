@@ -1,0 +1,65 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RustBox — задачи</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px;background:#0e1116;color:#e8eaed}
+input,textarea,button{font:inherit;color:inherit;background:#171b22;border:1px solid #313845;border-radius:8px;padding:6px 10px;box-sizing:border-box}
+button{cursor:pointer}
+input[type=text],textarea{width:100%}
+.row{display:flex;gap:10px;align-items:center;padding:4px 0}
+.row span{flex:1}
+.row input{accent-color:#4ade80;width:18px;height:18px}
+.done span{color:#7b8494;text-decoration:line-through}
+.sub{margin-left:9px;padding-left:18px;border-left:2px solid #313845}
+.x{border:0;background:none;color:#8b93a1}
+#err{color:#f87171}
+</style>
+<h2>Задачи</h2>
+<div id="list"></div>
+<form id="add">
+<p><input type="text" id="title" placeholder="Новая задача" required></p>
+<p><textarea id="subs" rows="3" placeholder="Подзадачи, по одной в строке (необязательно)"></textarea></p>
+<p><label><input type="checkbox" id="daily"> повторять каждый день</label> <button>Добавить</button></p>
+</form>
+<h2>Заметка</h2>
+<p><textarea id="note" rows="4"></textarea></p>
+<p><button id="save">Сохранить заметку</button> <span id="err"></span></p>
+<script>
+const $ = id => document.getElementById(id);
+async function call(body) {
+  const r = await fetch('/api/tasks', body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {});
+  const d = await r.json();
+  $('err').textContent = r.ok ? '' : d.error;
+  if (r.ok) show(d);
+}
+function row(t, id, sub) {
+  const d = document.createElement('div');
+  d.className = 'row' + (sub ? ' sub' : '') + (t.done ? ' done' : '');
+  const c = document.createElement('input');
+  c.type = 'checkbox';
+  c.checked = t.done;
+  c.onchange = () => call({op: 'toggle', id, sub, done: c.checked});
+  const s = document.createElement('span');
+  s.textContent = t.title + (t.daily ? ' · каждый день' : '');
+  const x = document.createElement('button');
+  x.className = 'x';
+  x.textContent = '✕';
+  x.title = 'Удалить';
+  x.onclick = () => call({op: 'delete', id, sub});
+  d.append(c, s, x);
+  return d;
+}
+function show(d) {
+  $('list').replaceChildren(...d.tasks.flatMap(t => [row(t, t.id), ...t.subs.map(s => row(s, t.id, s.id))]));
+  if (document.activeElement !== $('note')) $('note').value = d.note.text;
+}
+$('add').onsubmit = async e => {
+  e.preventDefault();
+  await call({op: 'add', title: $('title').value, subtasks: $('subs').value.split('\n'), daily: $('daily').checked});
+  e.target.reset();
+};
+$('save').onclick = () => call({op: 'note', text: $('note').value});
+call();
+setInterval(() => { if (document.activeElement !== $('note')) call(); }, 3000);
+</script>

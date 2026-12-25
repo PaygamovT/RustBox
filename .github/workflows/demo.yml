@@ -1,0 +1,47 @@
+# The live demo (demo/): the phone's own program with an invented computer, on GitHub Pages.
+# Needs one switch in the repository's settings: Pages -> Source -> GitHub Actions.
+name: demo
+on:
+  push:
+    branches: [main]
+    paths:
+      - demo/**
+      - assets/icon.svg
+      - docs/images/desk.png
+      - crates/phone/**
+      - crates/protocol/**
+      - crates/editor/assets/panel/**
+      - vendor/**
+      - tools/build-panel.sh
+      - tools/build-demo.sh
+      - .github/workflows/demo.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  demo:
+    runs-on: ubuntu-22.04
+    environment:
+      name: github-pages
+      url: ${{ steps.page.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.95.0
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with: { key: panel }
+      - run: sh tools/build-panel.sh
+      - run: sh tools/build-demo.sh
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: target/demo
+      - id: page
+        uses: actions/deploy-pages@v4

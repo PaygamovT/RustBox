@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RustBox: live demo</title>
+<meta name="description" content="An old Android phone as a live control panel for your computer. Try the phone's own program in your browser.">
+<meta name="color-scheme" content="dark">
+<meta property="og:title" content="RustBox: an old Android phone as a control panel for your computer">
+<meta property="og:description" content="Try the phone's own program in your browser. Free, open source, no cloud.">
+<meta property="og:image" content="https://paygamovt.github.io/RustBox/desk.png">
+<meta property="og:url" content="https://paygamovt.github.io/RustBox/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg">
+<style>
+  :root { --bg: #0b0d12; --fg: #e8ecf4; --muted: #9aa3b2; --line: #232836; --accent: #4da3ff; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--fg); font: 16px/1.5 system-ui, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(60% 50% at 78% 8%, #8b5cf622, transparent), radial-gradient(50% 45% at 12% 90%, #4da3ff18, transparent), var(--bg);
+  }
+  a { color: var(--accent); }
+  header, main, footer { width: min(1120px, 100% - 32px); margin-inline: auto; }
+  header { display: flex; align-items: center; gap: 14px; padding: 22px 0 6px; }
+  header img { width: 44px; height: 44px; }
+  h1 { margin: 0; font-size: 22px; line-height: 1.2; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 15px; }
+  .btn {
+    margin-left: auto; padding: 9px 16px; border-radius: 10px; background: var(--accent); color: #06101d;
+    font-weight: 600; text-decoration: none; white-space: nowrap;
+  }
+  .btn:hover { filter: brightness(1.1); }
+  /* a phone lying on its side; on a narrow screen it can be moved left and right */
+  .desk { overflow-x: auto; margin: 22px 0 14px; padding: 6px 0 26px; }
+  .phone {
+    min-width: 660px; padding: 13px 16px; border-radius: 40px; background: #05060a; border: 1px solid #2c3242;
+    box-shadow: 0 0 0 5px #11141c, 0 30px 60px -20px #000, 0 0 90px -30px #4da3ff55;
+  }
+  .phone iframe { display: block; width: 100%; aspect-ratio: 873 / 393; border: 0; border-radius: 27px; background: var(--bg); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 12px 0; }
+  .row > b { min-width: 92px; font-weight: 600; font-size: 14px; color: var(--muted); }
+  button, select {
+    min-height: 38px; padding: 7px 14px; border-radius: 10px; border: 1px solid var(--line); background: #141824; color: var(--fg);
+    font: inherit; font-size: 15px; cursor: pointer;
+  }
+  .film { padding: 7px 14px; border-radius: 10px; border: 1px solid var(--line); background: #141824; color: var(--fg); text-decoration: none; }
+  .film:hover, button:hover, select:hover { border-color: #3a4357; }
+  button:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .dot { width: 38px; padding: 0; border-radius: 50%; background: var(--c); border: 3px solid var(--bg); box-shadow: 0 0 0 1px var(--line); }
+  .dot[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--c); }
+  #log { font: 14px/1.5 ui-monospace, Consolas, monospace; color: var(--muted); min-height: 21px; overflow-wrap: anywhere; }
+  #log b { color: #6cdc5a; font-weight: 500; }
+  .note { max-width: 74ch; color: var(--muted); font-size: 15px; }
+  footer { padding: 14px 0 34px; color: var(--muted); font-size: 14px; }
+  #broken { padding: 20px; border: 1px solid var(--line); border-radius: 14px; }
+  [hidden] { display: none !important; }
+</style>
+
+<header>
+  <img src="icon.svg" alt="">
+  <div>
+    <h1>RustBox</h1>
+    <p data-t="tagline">Your old Android phone as a live control panel for your computer</p>
+  </div>
+  <a class="btn" href="https://github.com/PaygamovT/RustBox">GitHub</a>
+</header>
+
+<main>
+  <div class="desk"><div class="phone"><iframe id="panel" src="panel/" title="RustBox"></iframe></div></div>
+  <p id="broken" hidden data-t="broken">This browser cannot show the demo: it needs WebGL and WebAssembly.</p>
+  <div class="row">
+    <b data-t="try">Try it</b>
+    <button data-do="weather" data-t="weather">Open the weather</button>
+    <button data-do="cpu" data-t="cpu">What loads the CPU?</button>
+    <button data-do="next" data-t="next">Next page</button>
+    <button data-do="track" data-t="track">Next track</button>
+  </div>
+  <div class="row">
+    <b data-t="look">Look</b>
+    <span class="row" id="colours" style="margin:0"></span>
+    <select id="lang" aria-label="Language of the panel"></select>
+  </div>
+  <div class="row">
+    <b data-t="film">Film, 40 s</b>
+    <a class="film" href="film-en.mp4" lang="en">English</a>
+    <a class="film" href="film-ru.mp4" lang="ru">Русский</a>
+  </div>
+  <div class="row"><b data-t="sent">Phone to PC</b><span id="log" aria-live="polite" data-t="nothing">nothing yet: tap something on the phone</span></div>
+  <p class="note" data-t="note">This is the phone's own program, compiled for the browser: tap, drag and swipe as you would on the phone. The computer behind it is invented, so nothing here is real data. On your desk the numbers come from your PC, over Wi-Fi or USB, without a cloud.</p>
+</main>
+
+<footer data-t="foot">Open source, written in Rust.</footer>
+<script type="module" src="demo.js"></script>
+</html>

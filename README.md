@@ -9,9 +9,11 @@
 Do not throw it away and do not buy a desk display. The phone from your drawer shows PC stats, a volume mixer,
 media controls, Claude and Codex limits, timers and 170+ other widgets. Written in Rust. No cloud, no account.
 
-[Quick start](#quick-start) · [Widgets](#what-it-can-show) · [How it works](#how-it-works) · [Contribute](#contribute)
+**[Try it in your browser](https://paygamovt.github.io/RustBox/)** · [Quick start](#quick-start) · [Widgets](#what-it-can-show) · [How it works](#how-it-works) · [Contribute](#contribute)
 
-<img src="docs/images/desk.png" width="860" alt="RustBox panel: clock, Claude and Codex limits, CPU, RAM, network, brightness">
+<a href="https://paygamovt.github.io/RustBox/"><img src="docs/images/film.webp" width="860" alt="An old phone wakes up beside a monitor. A finger on it changes the music, the volume and the brightness of the PC, finds the program that slows it down, and swipes through the pages"></a>
+
+The film with sound, 40 seconds: [English](https://paygamovt.github.io/RustBox/film-en.mp4) · [Русский](https://paygamovt.github.io/RustBox/film-ru.mp4)
 
 </div>
 
@@ -20,7 +22,9 @@ media controls, Claude and Codex limits, timers and 170+ other widgets. Written 
 - **Less e-waste, more desk.** A phone too old for daily use still has a good touch screen, Wi-Fi and a speaker. That is all RustBox needs
   (64-bit ARM, Android 8 or newer).
 - **Touch it, and the PC reacts.** Turn the volume, change the monitor brightness, switch the audio device, skip a track, press deck buttons.
+- **Tap a number to see why.** The CPU and memory tiles open the list of programs behind the load, the weather opens the whole forecast.
 - **See your AI limits before you hit them.** Claude and Codex gauges show what is left of the 5-hour and weekly windows, and when it resets.
+- **What you see is what you get.** The editor in the browser previews your pages with the phone's own program, so they look on the phone exactly as there.
 - **Wi-Fi or USB.** Pair once with a code. The connection is encrypted and the certificate is pinned.
 - **The phone updates itself.** Install the app once. New builds arrive from your PC over Wi-Fi, and a version that does not start is rolled back.
 - **Light enough to forget.** The screen is redrawn only when something changes.
@@ -33,7 +37,10 @@ media controls, Claude and Codex limits, timers and 170+ other widgets. Written 
 
 ## What it can show
 
-<img src="docs/images/daily.png" width="49%" alt="World clock, pet, calendar, checklist, timer, stopwatch"> <img src="docs/images/system.png" width="49%" alt="CPU, RAM and disk gauges with a history chart">
+<img src="docs/images/desk.png" width="49%" alt="Clock, Claude and Codex limits, music, weather, CPU, RAM, network, mixer, brightness"> <img src="docs/images/work.png" width="49%" alt="Tasks with subtasks, coding sessions, calendar, a note, world clock">
+<img src="docs/images/system.png" width="49%" alt="CPU, RAM and temperature gauges, the busiest programs, a history chart, disks"> <img src="docs/images/home.png" width="49%" alt="Lights and locks at home, the week's weather, a small pet, sun and moon, air quality">
+
+The computer in these pictures is invented.
 
 | Group | Examples |
 |---|---|
@@ -113,6 +120,7 @@ flowchart LR
 | `crates/editor` | the layout editor in the browser |
 | `crates/protocol` | shared types and the widget catalogue |
 | `crates/sim` | a simulated phone for end-to-end tests |
+| `demo/` | the [live demo](https://paygamovt.github.io/RustBox/): the panel in a browser with an invented computer |
 | `android/` | builds the APK without Gradle |
 
 More: [protocol](docs/PROTOCOL.md) · [platforms](docs/PLATFORM.md) · [hooks](docs/HOOKS.md) · [plugins](docs/PLUGINS.md)
@@ -132,6 +140,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run -p rustbox-editor --bin editor_dev      # editor against a mock agent
 cargo run -p rustbox-agent --example stats_dump   # print real stats as JSON
+tools/build-panel.ps1                             # the phone's program for the browser: exact preview in the editor
+sh tools/build-demo.sh                            # then: the live demo in target/demo
 cargo test --release -p rustbox-agent --test cost -- --ignored --nocapture   # CPU time of every feed (Windows)
 ```
 

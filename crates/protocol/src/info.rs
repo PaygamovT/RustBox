@@ -30,9 +30,12 @@ pub struct Info {
 pub struct PhoneApp {
     /// Android ABI of the library, `arm64-v8a`.
     pub abi: String,
-    /// Version of the Java shell and manifest the library was built for. A phone with this shell
-    /// only swaps the library; one with an older shell needs the APK.
+    /// Version of the Java shell and manifest the library needs. A phone with this shell or a
+    /// newer one only swaps the library; one with an older shell needs the APK.
     pub shell: u32,
+    /// Version of the shell inside the APK. When it is newer than the phone's, some widgets offer
+    /// to install it; nothing else asks for it.
+    pub apk_shell: u32,
     /// SHA-256 (hex) and size of the program itself, `GET /api/phone-app/lib`.
     pub lib_sha256: String,
     pub lib_size: u64,

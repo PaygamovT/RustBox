@@ -30,8 +30,22 @@ impl Phase {
         self.age < SYNODIC / 2.0
     }
 
-    /// One of the eight classic names.
+    /// One of the eight classic names, in the panel's language.
     pub fn name(&self) -> &'static str {
+        self.name_in(crate::core::i18n::is_ru())
+    }
+
+    pub fn name_in(&self, ru: bool) -> &'static str {
+        const RU: [&str; 8] = [
+            "Новолуние",
+            "Растущий серп",
+            "Первая четверть",
+            "Растущая луна",
+            "Полнолуние",
+            "Убывающая луна",
+            "Последняя четверть",
+            "Убывающий серп",
+        ];
         const NAMES: [&str; 8] = [
             "New moon",
             "Waxing crescent",
@@ -43,7 +57,7 @@ impl Phase {
             "Waning crescent",
         ];
         let i = (((self.age + SYNODIC / 16.0) % SYNODIC) / (SYNODIC / 8.0)) as usize;
-        NAMES[i.min(7)]
+        (if ru { RU } else { NAMES })[i.min(7)]
     }
 
     /// Days until the next full moon and the next new moon.
@@ -54,7 +68,20 @@ impl Phase {
 }
 
 /// "Full moon tonight" / "... tomorrow" / "... in N days".
-pub fn next_text(which: &str, days: f64) -> String {
+pub fn next_text(full: bool, days: f64, ru: bool) -> String {
+    let which = match (full, ru) {
+        (true, true) => "Полнолуние",
+        (false, true) => "Новолуние",
+        (true, false) => "Full moon",
+        (false, false) => "New moon",
+    };
+    if ru {
+        return match days {
+            d if d < 0.5 => format!("{which} сегодня"),
+            d if d < 1.5 => format!("{which} завтра"),
+            d => format!("{which} через {} дн.", d.round() as i64),
+        };
+    }
     if days < 0.5 {
         format!("{which} tonight")
     } else if days < 1.5 {
@@ -92,7 +119,8 @@ mod tests {
     fn reference_new_moon_has_age_zero() {
         let p = phase(NEW);
         assert!(p.age < 1e-6 && p.illum < 1e-9);
-        assert_eq!(p.name(), "New moon");
+        assert_eq!(p.name_in(false), "New moon");
+        assert_eq!(p.name_in(true), "Новолуние");
     }
 
     #[test]
@@ -101,7 +129,8 @@ mod tests {
         for ms in [1_706_205_240_000.0, 1_741_935_300_000.0] {
             let p = phase(ms);
             assert!(p.illum > 0.96, "illum {} age {}", p.illum, p.age);
-            assert!(p.name() == "Full moon" || p.name().ends_with("gibbous"), "{}", p.name());
+            let name = p.name_in(false);
+            assert!(name == "Full moon" || name.ends_with("gibbous"), "{name}");
         }
     }
 
@@ -118,7 +147,7 @@ mod tests {
     fn phases_cycle_and_name_all_eight() {
         let mut seen = std::collections::BTreeSet::new();
         for d in 0..30 {
-            seen.insert(phase(NEW + d as f64 * 86_400_000.0).name());
+            seen.insert(phase(NEW + d as f64 * 86_400_000.0).name_in(false));
         }
         assert_eq!(seen.len(), 8);
         let p = phase(NEW + SYNODIC * 86_400_000.0 * 3.0 + 1000.0);
@@ -131,9 +160,10 @@ mod tests {
         let (full, new) = p.days_to_full_and_new();
         assert!((full - (SYNODIC / 2.0 - 10.0)).abs() < 1e-9);
         assert!((new - (SYNODIC - 10.0)).abs() < 1e-9);
-        assert_eq!(next_text("Full moon", 0.2), "Full moon tonight");
-        assert_eq!(next_text("Full moon", 1.0), "Full moon tomorrow");
-        assert_eq!(next_text("New moon", 4.6), "New moon in 5 days");
+        assert_eq!(next_text(true, 0.2, false), "Full moon tonight");
+        assert_eq!(next_text(true, 1.0, false), "Full moon tomorrow");
+        assert_eq!(next_text(false, 4.6, false), "New moon in 5 days");
+        assert_eq!(next_text(false, 4.6, true), "Новолуние через 5 дн.");
     }
 
     #[test]

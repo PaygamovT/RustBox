@@ -446,7 +446,8 @@ pub(crate) fn check_option(od: &OptionDef, v: &Value) -> Result<(), String> {
         | OptionKind::Secret
         | OptionKind::Url
         | OptionKind::Time
-        | OptionKind::Page => {
+        | OptionKind::Page
+        | OptionKind::Place => {
             if !v.is_string() {
                 return Err("expected a string".into());
             }
@@ -702,6 +703,7 @@ mod tests {
             OptionKind::Url,
             OptionKind::Time,
             OptionKind::Page,
+            OptionKind::Place,
         ] {
             let d = mk(k, None, None);
             assert!(check_option(&d, &json!("x")).is_ok());

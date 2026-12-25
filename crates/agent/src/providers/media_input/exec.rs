@@ -121,10 +121,16 @@ fn quiet(cmd: &mut Command) {
 #[cfg(not(windows))]
 fn quiet(_: &mut Command) {}
 
+/// Windows PowerShell answers in the system's old code page, which turns every letter it lacks into
+/// `?`. Ask for UTF-8 first.
+pub fn utf8_script(script: &str) -> String {
+    format!("try {{ [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false }} catch {{}}; {script}")
+}
+
 fn shell_command(script: &str) -> Command {
     if cfg!(windows) {
         let mut c = Command::new("powershell.exe");
-        c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
+        c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"]).arg(utf8_script(script));
         c
     } else {
         let mut c = Command::new("sh");

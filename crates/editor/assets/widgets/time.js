@@ -3,6 +3,7 @@
 // water-intake). Clock-like previews tick with the editor's 1 s event; widgets whose state lives
 // in the widget-data document show their idle state here (the phone is the live view).
 import { registerPreview, esc } from '/editor/render.js';
+import { currentLang } from '/editor/i18n.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -227,20 +228,38 @@ export function prayerTimes(date, lat, lon, o = {}) {
   const f = (x, d) => Number.isFinite(x) ? x / 24 : d;
   t = pass({ fajr: f(t.fajr, 5 / 24), sunrise: f(t.sunrise, 6 / 24), dhuhr: f(t.dhuhr, .5), asr: f(t.asr, 13 / 24), sunset: f(t.sunset, 18 / 24), isha: f(t.isha, 18 / 24) });
   const off = -date.getTimezoneOffset() / 60 - lon / 15;
-  const out = {};
-  for (const k of ['fajr', 'sunrise', 'dhuhr', 'asr', 'sunset', 'isha']) out[k] = Number.isFinite(t[k]) ? t[k] + off : NaN;
-  const hmT = (x) => Number.isFinite(x) ? `${pad(Math.floor(fixH(x)))}:${pad(Math.round((fixH(x) % 1) * 60) % 60)}` : '--:--';
-  return { fajr: hmT(out.fajr), sunrise: hmT(out.sunrise), dhuhr: hmT(out.dhuhr), asr: hmT(out.asr), maghrib: hmT(out.sunset), isha: hmT(out.isha) };
+  const plus = (k) => (o.adjust && Number(o[k]) || 0) / 60;
+  const out = { fajr: t.fajr + plus('adjFajr'), sunrise: t.sunrise, dhuhr: t.dhuhr + plus('adjDhuhr'), asr: t.asr + plus('adjAsr'), maghrib: t.sunset + plus('adjMaghrib'), isha: t.isha + plus('adjIsha') };
+  for (const k of Object.keys(out)) out[k] = fixH(Math.round((out[k] + off) * 60) / 60);
+  return out; // hours of the local day
 }
+const PRAYER = { fajr: ['Fajr', 'Фаджр'], sunrise: ['Sunrise', 'Восход'], dhuhr: ['Dhuhr', 'Зухр'], asr: ['Asr', 'Аср'], maghrib: ['Maghrib', 'Магриб'], isha: ['Isha', 'Иша'] };
 registerPreview('prayer-times', (w, ctx) => {
-  const o = w.options || {};
-  let lat = parseFloat(o.lat), lon = parseFloat(o.lon), label = '';
+  const o = w.options || {}, ru = currentLang() === 'ru';
+  let lat = parseFloat(o.lat), lon = parseFloat(o.lon);
   if (!(Number.isFinite(lat) && Number.isFinite(lon))) {
-    const d = ctx.feed(ctx.feedIds[0])?.data;
-    if (d && Number.isFinite(d.lat)) { lat = d.lat; lon = d.lon; label = d.city || ''; } else return '<div class="pv-center pv-sub">Set latitude/longitude or a weather location</div>';
+    const place = /@(-?[\d.]+),(-?[\d.]+)$/.exec(o.location || ''), d = ctx.feed(ctx.feedIds[0])?.data;
+    if (place) { lat = Number(place[1]); lon = Number(place[2]); }
+    else if (d && Number.isFinite(d.lat)) { lat = d.lat; lon = d.lon; }
+    else return `<div class="pv-center pv-sub">${ru ? 'Выберите город в настройках виджета' : 'Choose a location in the options'}</div>`;
   }
-  const t = prayerTimes(new Date(), lat, lon, o);
-  const keys = [['fajr', 'Fajr'], ...(o.sunrise ? [['sunrise', 'Sunrise']] : []), ['dhuhr', 'Dhuhr'], ['asr', 'Asr'], ['maghrib', 'Maghrib'], ['isha', 'Isha']];
-  return `<div style="flex:1;min-width:0"><div class="pv-label" style="display:flex;justify-content:space-between"><span>Prayer times</span><span>${esc(label)}</span></div>` +
-    keys.map(([k, n]) => `<div style="display:flex;justify-content:space-between;font-size:min(11cqh,5.5cqw)"><span ${muted}>${n}</span><b>${t[k]}</b></div>`).join('') + '</div>';
+  const t = prayerTimes(new Date(), lat, lon, o), five = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+  const hm = (x) => (Number.isFinite(x) ? `${pad(Math.floor(x))}:${pad(Math.round((x % 1) * 60) % 60)}` : '--:--');
+  const d = new Date(), now = d.getHours() + d.getMinutes() / 60;
+  const next = five.find((k) => t[k] > now) ?? 'fajr', last = [...five].reverse().find((k) => t[k] <= now) ?? 'isha';
+  const mins = Math.max(0, Math.round(fixH(t[next] - now) * 60));
+  const keys = o.sunrise ? ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'] : five;
+  const name = (k) => PRAYER[k][ru ? 1 : 0];
+  const list = `<div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center">${keys.map((k) =>
+    `<div style="display:flex;justify-content:space-between;gap:.5em;font-size:min(${o.sunrise ? 11 : 13}cqh,6cqw);${k === next ? 'color:#fac750;font-weight:700' : t[k] <= now || k === 'sunrise' ? 'opacity:.6' : ''}"><span>${name(k)}</span><span>${hm(t[k])}</span></div>`).join('')}</div>`;
+  if (o.style === 'list') return list;
+  // the day as a ring: noon at the top
+  const at = (h, r = 40) => { const a = (h / 24 - .75) * 2 * Math.PI; return [50 + r * Math.cos(a), 50 + r * Math.sin(a)].map((v) => v.toFixed(2)); };
+  const arc = (from, to, col) => `<path d="M${at(from)}A40 40 0 ${fixH(to - from) > 12 ? 1 : 0} 1 ${at(to)}" fill="none" stroke="${col}" stroke-width="7.5" stroke-linecap="round"/>`;
+  const dot = (h, r, col) => { const [x, y] = at(h); return `<circle cx="${x}" cy="${y}" r="${r}" fill="${col}"/>`; };
+  const ring = `<svg viewBox="0 0 100 100" style="height:100%;max-width:100%;flex:none;aspect-ratio:1"><circle cx="50" cy="50" r="40" fill="none" stroke="#ffffff1c" stroke-width="7.5"/>${arc(t[last], t[next], '#1f5f58')}${arc(t[last], now, '#2dd4bf')}` +
+    five.map((k) => dot(t[k], k === next ? 5.5 : 3.2, k === next ? '#fac750' : '#2dd4bf')).join('') + dot(now, 3, '#fff') +
+    `<text x="50" y="39" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fac750">${name(next)}</text><text x="50" y="59" text-anchor="middle" font-size="22" font-weight="700" fill="currentColor">${Math.floor(mins / 60)}:${pad(mins % 60)}</text>` +
+    `<text x="50" y="72" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".6">${ru ? 'в' : 'at'} ${hm(t[next])}</text></svg>`;
+  return `<div style="flex:1;display:flex;align-items:center;justify-content:center;gap:4cqw;min-width:0;height:100%">${ring}${w.w >= w.h * 1.4 ? list : ''}</div>`;
 });

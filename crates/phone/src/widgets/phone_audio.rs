@@ -1,6 +1,8 @@
 //! `phone-audio`: the phone as the PC's speaker and microphone. The switches live in
 //! [`crate::core::voice`], so the call goes on when another page is shown.
 
+use std::sync::Mutex;
+
 use macroquad::prelude::{Color, Vec2};
 use rustbox_protocol::voice::flag;
 use rustbox_protocol::Config;
@@ -17,6 +19,11 @@ use crate::ui::text::{Align, Weight};
 pub const KIND: &str = "phone-audio";
 const RED: Color = Color::new(0.90, 0.24, 0.24, 1.0);
 const GAP: f32 = 6.0;
+const AMBER: u32 = 0xfbbf24;
+
+/// The problem last shown as a toast: small tiles have no room for text, and several of them share
+/// one call.
+static TOLD: Mutex<String> = Mutex::new(String::new());
 
 pub fn register(reg: &mut WidgetRegistry) {
     reg.register(KIND, || Box::new(PhoneAudio::default()));
@@ -36,6 +43,34 @@ pub fn auto_flags(config: &Config) -> u8 {
     (if on("autoSpeaker") { flag::SPEAKER } else { 0 }) | (if on("autoMic") { flag::MIC } else { 0 })
 }
 
+/// Which switches a widget has: `(speaker, microphone)`.
+fn buttons(kind: &str, option: Option<&str>) -> (bool, bool) {
+    match (kind, option) {
+        (KIND, Some("mic")) => (false, true),
+        (KIND, Some("speaker")) => (true, false),
+        (KIND, _) => (true, true),
+        _ => (true, false),
+    }
+}
+
+/// Is the tile too small for anything but the buttons themselves?
+fn is_tiny(r: Rect) -> bool {
+    r.w.min(r.h) < 72.0
+}
+
+/// Room for one button or two: side by side, or one above the other in a tall tile.
+fn places(r: Rect, two: bool) -> (Rect, Option<Rect>) {
+    if !two {
+        return (r, None);
+    }
+    if r.h > r.w {
+        let h = (r.h - GAP) / 2.0;
+        return (Rect::new(r.x, r.y, r.w, h), Some(Rect::new(r.x, r.y + h + GAP, r.w, h)));
+    }
+    let w = (r.w - GAP) / 2.0;
+    (Rect::new(r.x, r.y, w, r.h), Some(Rect::new(r.x + w + GAP, r.y, w, r.h)))
+}
+
 #[derive(Default)]
 struct PhoneAudio {
     hits: Vec<(Rect, u8)>,
@@ -52,7 +87,7 @@ fn status(v: &Voice) -> (String, bool) {
         return (e, true);
     }
     if !v.wanted() {
-        return (if ru {"Выберите, как использовать телефон для звука на ПК"} else {"Tap to use this phone as the PC's speaker or microphone"}.into(), false);
+        return (if ru {"Нажмите, чтобы включить"} else {"Tap to switch on"}.into(), false);
     }
     if !v.is_connected() {
         return (if ru {"Подключение к ПК…"} else {"Connecting to the PC..."}.into(), false);
@@ -81,7 +116,8 @@ impl PhoneAudio {
     fn big(&mut self, cx: &DrawCtx, r: Rect, icon: &str, label: &str, bit: u8, on_col: Color, level: f32) {
         let on = voice().has(bit);
         let fill = icons::tile_fill(crate::ui::shapes::color(cx.pal.card()), on_col, if on { 0.58 } else { 0.075 });
-        rounded_rect(r, (r.h * 0.16).min(16.0), fill);
+        let side = r.h >= 54.0;
+        rounded_rect(r, if side { (r.h * 0.16).min(16.0) } else { (cx.radius - 2.0).clamp(6.0, r.h / 2.0) }, fill);
         let white = Color::new(1.0, 1.0, 1.0, 1.0);
         let col = if on { white } else { on_col };
         if r.w > 110.0 && r.h > 95.0 {
@@ -89,8 +125,7 @@ impl PhoneAudio {
             rounded_rect(rail, 9.5, if on {white} else {cx.track()});
             crate::ui::shapes::circle(rail.x + if on {24.5} else {9.5}, rail.y + 9.5, 6.7, if on {on_col} else {cx.muted()});
         }
-        let side = r.h >= 54.0;
-        let size = (r.h * 0.4).clamp(16.0, 52.0);
+        let size = (r.h.min(r.w) * if side { 0.4 } else { 0.56 }).clamp(16.0, 52.0);
         let mid = r.x + r.w / 2.0;
         icons::draw(icon, mid, r.y + r.h * if side { 0.41 } else { 0.5 }, size, col);
         if side {
@@ -133,7 +168,14 @@ impl WidgetImpl for PhoneAudio {
         if v.wanted() {
             pace::want(20.0);
         }
-        let mut r = cx.inner(rect);
+        let tiny = is_tiny(rect);
+        let (has_speaker, has_mic) = buttons(&w.widget.kind, w.opt_str("buttons"));
+        // a small tile with one button is the button
+        let mut r = match (tiny, has_speaker && has_mic) {
+            (true, true) => rect.inset(4.0),
+            (true, false) => rect.inset(1.0),
+            _ => cx.inner(rect),
+        };
         self.hits.clear();
         let fall = ((w.time - self.last).clamp(0.0, 0.2) * 2.5) as f32;
         self.last = w.time;
@@ -145,10 +187,17 @@ impl WidgetImpl for PhoneAudio {
             cx.fonts.draw_aligned(title, r.x, r.y + 12.0, r.w, 14.0, Align::Left, Weight::Bold, cx.muted());
             r = Rect::new(r.x, r.y + 22.0, r.w, r.h - 22.0);
         }
-        let both = w.widget.kind == KIND;
         let (text, bad) = status(v);
-        if r.h >= 80.0 {
-            let col = if bad { Color::from_hex(0xfbbf24) } else { cx.muted() };
+        if tiny {
+            let mut told = TOLD.lock().unwrap();
+            if bad && *told != text {
+                cx.toast(text.clone());
+                *told = text;
+            } else if !bad {
+                told.clear();
+            }
+        } else if r.h >= 80.0 {
+            let col = if bad { Color::from_hex(AMBER) } else { cx.muted() };
             let ts = cx.fonts.fit_size(&text, 12.0, r.w, Weight::Regular).max(10.0);
             cx.fonts.draw_aligned(&text, r.x, r.bottom() - 2.0, r.w, ts, Align::Center, Weight::Regular, col);
             r.h -= 20.0;
@@ -159,7 +208,7 @@ impl WidgetImpl for PhoneAudio {
             ("record", if lang() == "ru" {"Запись"} else {"Record"}, flag::RECORD, flag::MIC),
         ]
         .into_iter()
-        .filter(|e| v.has(e.3) && (both || e.3 == flag::SPEAKER))
+        .filter(|e| v.has(e.3) && if e.3 == flag::MIC { has_mic } else { has_speaker })
         .map(|e| (e.0, e.1, e.2))
         .collect();
         if !extras.is_empty() && r.h >= 104.0 {
@@ -170,15 +219,24 @@ impl WidgetImpl for PhoneAudio {
             }
             r.h -= h + GAP;
         }
-        let half = if both { (r.w - GAP) / 2.0 } else { r.w };
+        let (first, second) = places(r, has_speaker && has_mic);
         let teal = icons::tint("volume").unwrap_or(cx.accent());
         let [speaker, mic] = self.levels;
-        self.big(cx, Rect::new(r.x, r.y, half, r.h), "volume", t("p.speaker"), flag::SPEAKER, teal, speaker);
-        if !both {
-            return;
+        if has_speaker {
+            self.big(cx, first, "volume", t("p.speaker"), flag::SPEAKER, teal, speaker);
         }
-        let icon = if v.has(flag::MIC) { "mic" } else { "mic-off" };
-        self.big(cx, Rect::new(r.x + half + GAP, r.y, half, r.h), icon, t("p.mic"), flag::MIC, RED, mic);
+        if has_mic {
+            let icon = if v.has(flag::MIC) { "mic" } else { "mic-off" };
+            self.big(cx, second.unwrap_or(first), icon, t("p.mic"), flag::MIC, RED, mic);
+        }
+        // without the line of text a dot says that a switched-on button does not work (yet)
+        if tiny && (bad || (v.wanted() && !v.is_connected())) {
+            for (r, bit) in &self.hits {
+                if v.has(*bit) {
+                    crate::ui::shapes::circle(r.right() - 8.0, r.y + 8.0, 3.5, Color::from_hex(AMBER));
+                }
+            }
+        }
     }
 
     fn on_tap(&mut self, _cx: &mut TapCtx, _rect: Rect, pos: Vec2) -> Option<Action> {
@@ -194,6 +252,22 @@ mod tests {
     use super::*;
     use rustbox_protocol::{Page, Widget};
     use serde_json::json;
+
+    #[test]
+    fn small_tiles_hold_one_button_or_two() {
+        assert_eq!(buttons(KIND, None), (true, true));
+        assert_eq!(buttons(KIND, Some("mic")), (false, true));
+        assert_eq!(buttons(KIND, Some("speaker")), (true, false));
+        assert_eq!(buttons("pc-listen", None), (true, false));
+        // 1x1, 2x1 and 1x2 cells of a phone, and the usual 4x2
+        let (one, wide, tall) = (Rect::new(0.0, 0.0, 61.0, 52.0), Rect::new(0.0, 0.0, 128.0, 52.0), Rect::new(0.0, 0.0, 61.0, 110.0));
+        assert!(is_tiny(one) && is_tiny(wide) && is_tiny(tall) && !is_tiny(Rect::new(0.0, 0.0, 262.0, 110.0)));
+        assert_eq!(places(one, false), (one, None));
+        let (a, b) = places(wide, true);
+        assert!(a.right() < b.unwrap().x && a.h == wide.h);
+        let (a, b) = places(tall, true);
+        assert!(a.bottom() < b.unwrap().y && a.w == tall.w);
+    }
 
     #[test]
     fn auto_start_reads_the_options() {

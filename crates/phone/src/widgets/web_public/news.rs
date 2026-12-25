@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::util::{age, draw_entries, draw_feed_state, feed_of, Entry, Feed, Pager};
 use crate::core::layout::Rect;
-use crate::ui::text::{Align, Weight};
+use crate::ui::text::Weight;
 use crate::widgets::{Action, DrawCtx, SwipeDir, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 
 pub fn register(reg: &mut WidgetRegistry) {
@@ -20,8 +20,7 @@ fn head(cx: &DrawCtx, r: Rect, title: &str, note: &str) -> f32 {
     if title.is_empty() && note.is_empty() {
         return 0.0;
     }
-    cx.fonts.draw_aligned(title, r.x, r.y + 11.0, r.w, 12.0, Align::Left, Weight::Bold, cx.muted());
-    cx.fonts.draw_aligned(note, r.x, r.y + 11.0, r.w, 10.0, Align::Right, Weight::Regular, cx.muted());
+    cx.fonts.draw_pair((title, 12.0, cx.muted()), (note, 10.0, Weight::Regular, cx.muted()), r.x, r.y + 11.0, r.w);
     18.0
 }
 
@@ -84,7 +83,7 @@ impl WidgetImpl for Feeds {
                 if !a.is_empty() {
                     meta.push(a);
                 }
-                Entry { lead: String::new(), text: h.title.clone(), meta: meta.join(" - ") }
+                Entry { lead: String::new(), text: h.title.clone(), meta: meta.join(" · ") }
             })
             .collect();
         if entries.is_empty() {
@@ -137,7 +136,7 @@ pub fn hn_entries(d: &Value, now: i64) -> Vec<Entry> {
                     if !a.is_empty() {
                         meta.push(a);
                     }
-                    Entry { lead: (i + 1).to_string(), text: s["title"].as_str().unwrap_or("").to_string(), meta: meta.join(" - ") }
+                    Entry { lead: (i + 1).to_string(), text: s["title"].as_str().unwrap_or("").to_string(), meta: meta.join(" · ") }
                 })
                 .collect()
         })
@@ -190,7 +189,7 @@ pub fn guba_entries(d: &Value) -> Vec<Entry> {
                     if let Some(t) = p["time"].as_str().filter(|t| t.len() >= 16) {
                         meta.push(t[5..16].to_string());
                     }
-                    Entry { lead: String::new(), text: p["title"].as_str().unwrap_or("").to_string(), meta: meta.join(" - ") }
+                    Entry { lead: String::new(), text: p["title"].as_str().unwrap_or("").to_string(), meta: meta.join(" · ") }
                 })
                 .collect()
         })
@@ -243,8 +242,8 @@ mod tests {
     fn hn_and_guba_entries() {
         let now = 10_000_000;
         let e = hn_entries(&json!({"stories": [{"title": "T", "score": 42, "comments": 7, "domain": "x.org", "t": now - 120_000}]}), now);
-        assert_eq!((e[0].lead.as_str(), e[0].meta.as_str()), ("1", "42 pts - 7 comments - x.org - 2m"));
+        assert_eq!((e[0].lead.as_str(), e[0].meta.as_str()), ("1", "42 pts · 7 comments · x.org · 2m"));
         let g = guba_entries(&json!({"posts": [{"title": "hi", "author": "u", "reads": 9, "comments": 2, "time": "2026-01-01 10:00:00"}]}));
-        assert_eq!(g[0].meta, "u - 9 reads - 2 replies - 01-01 10:00");
+        assert_eq!(g[0].meta, "u · 9 reads · 2 replies · 01-01 10:00");
     }
 }

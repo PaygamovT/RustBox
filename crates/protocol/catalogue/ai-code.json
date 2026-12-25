@@ -132,12 +132,6 @@
     ]
    },
    {
-    "key": "showOverview",
-    "label": "Include cost overview card",
-    "kind": "bool",
-    "default": false
-   },
-   {
     "key": "sessionDetails",
     "label": "Show Codex's latest local session",
     "kind": "bool",
@@ -467,17 +461,6 @@
      "cards"
     ],
     "help": "auto = Adapt to size"
-   },
-   {
-    "key": "tasks",
-    "label": "Kanban tasks",
-    "kind": "enum",
-    "default": "auto",
-    "values": [
-     "auto",
-     "counts",
-     "titles"
-    ]
    },
    {
     "key": "boards",

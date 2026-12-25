@@ -1,11 +1,10 @@
-//! `calendar`, `agenda`, `nextup`, `progress`, `countdown` and `prayer-times`.
+//! `calendar`, `agenda`, `nextup`, `progress` and `countdown`.
 
-use chrono::{Datelike, Duration, NaiveDate, NaiveDateTime, Timelike};
+use chrono::{Datelike, Duration, NaiveDate};
 use macroquad::prelude::Vec2;
 use serde_json::Value;
 
 use super::clockmath::*;
-use super::prayer::{self, Key};
 use super::ui::{centered, glyph, title, Glyph, Hits};
 use crate::core::layout::Rect;
 use crate::core::model::parse_hex_color;
@@ -19,7 +18,6 @@ pub fn register(reg: &mut WidgetRegistry) {
     reg.register("nextup", || Box::new(NextUp));
     reg.register("progress", || Box::new(Progress));
     reg.register("countdown", || Box::new(Countdown));
-    reg.register("prayer-times", || Box::new(Prayer));
 }
 
 // ------------------------------------------------------------------ events
@@ -212,12 +210,28 @@ impl WidgetImpl for Calendar {
 
 struct Agenda;
 
+/// The events of the agenda: running ones and those of the next `days` days.
+fn upcoming<'a>(events: &'a [Event], only: &[String], now: i64, days: f64) -> Vec<&'a Event> {
+    let today = local_civil(now).date();
+    let until = local_to_ms((today + Duration::days(days.floor() as i64)).and_hms_opt(0, 0, 0).unwrap_or_default()) + ((days - days.floor()) * 86_400_000.0) as i64;
+    events.iter().filter(|e| e.end > now && e.start < until && visible(e, only)).collect()
+}
+
+fn agenda_days(w: &WidgetView) -> f64 {
+    w.opt_f64("days", 7.0).clamp(1.0, 14.0)
+}
+
 impl WidgetImpl for Agenda {
+    fn hidden(&mut self, w: &WidgetView) -> bool {
+        let (events, only) = events_of(w);
+        events.is_some_and(|e| upcoming(&e, &only, now_ms(), agenda_days(w)).is_empty())
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let r = cx.inner(rect);
         let (events, only) = events_of(w);
         let now = now_ms();
-        let days = w.opt_f64("days", 7.0).clamp(1.0, 14.0);
+        let days = agenda_days(w);
         let (show_loc, show_cd, show_end) = (
             w.opt_bool("location", true),
             w.opt_bool("showCountdown", true),
@@ -229,15 +243,7 @@ impl WidgetImpl for Agenda {
             crate::ui::empty::draw(cx, Rect::new(r.x, r.y + 28.0, r.w, (r.h - 28.0).max(20.0)), feed_note(w));
             return;
         };
-        let today = local_civil(now).date();
-        let until = local_to_ms((today + Duration::days(days.floor() as i64)).and_hms_opt(0, 0, 0).unwrap_or_default()) + ((days - days.floor()) * 86_400_000.0) as i64;
-        let list: Vec<&Event> = events
-            .iter()
-            .filter(|e| e.end > now && e.start < until && visible(e, &only))
-            .collect();
-        if w.opt_bool("autoHide", false) && list.is_empty() {
-            return;
-        }
+        let list = upcoming(&events, &only, now, days);
         let timed: Vec<&&Event> = list.iter().filter(|e| !e.all_day).collect();
         let cur = timed.iter().find(|e| e.start <= now).map(|e| **e);
         let next = timed.iter().find(|e| e.start > now).map(|e| **e);
@@ -332,6 +338,12 @@ impl WidgetImpl for Agenda {
 struct NextUp;
 
 impl WidgetImpl for NextUp {
+    fn hidden(&mut self, w: &WidgetView) -> bool {
+        let (events, only) = events_of(w);
+        let now = now_ms();
+        events.is_some_and(|l| !l.iter().any(|e| !e.all_day && e.end > now && visible(e, &only)))
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let r = cx.inner(rect);
         let (events, only) = events_of(w);
@@ -349,9 +361,6 @@ impl WidgetImpl for NextUp {
         let cur = evs.iter().find(|e| e.start <= now).copied();
         let next = evs.iter().find(|e| e.start > now).copied();
         let Some(ev) = cur.or(next) else {
-            if w.opt_bool("autoHide", false) {
-                return;
-            }
             title(cx, r, ttl);
             cx.fonts.draw_fit("No events", r.x, r.y + r.h * 0.6, 22.0, r.w, 0.0, Weight::Bold, cx.fg());
             return;
@@ -450,81 +459,6 @@ impl WidgetImpl for Countdown {
         cx.fonts.draw(&text, r.x, r.y + r.h * 0.5 + size * 0.45, size, Weight::Bold, col);
         let sub = format!("{}, {}", fmt_short_date(t.date()), fmt_clock(t, false));
         cx.fonts.draw_fit(&sub, r.x, r.bottom(), ts * 0.9, r.w, 0.0, Weight::Regular, cx.muted());
-    }
-}
-
-// ------------------------------------------------------------------ prayer times
-
-struct Prayer;
-
-/// Latitude/longitude from the options, else from the weather feed.
-pub fn prayer_location(w: &WidgetView) -> Result<(f64, f64, String), &'static str> {
-    let (lat_s, lon_s) = (w.opt_str("lat").unwrap_or("").trim(), w.opt_str("lon").unwrap_or("").trim());
-    if !lat_s.is_empty() || !lon_s.is_empty() {
-        return match (prayer::parse_coord(lat_s, -90.0, 90.0), prayer::parse_coord(lon_s, -180.0, 180.0)) {
-            (Some(a), Some(b)) => Ok((a, b, format!("{a:.2}, {b:.2}"))),
-            _ => Err("Invalid coordinates"),
-        };
-    }
-    let d = w.first_feed_data().ok_or("Set a location or latitude/longitude")?;
-    match (d["lat"].as_f64(), d["lon"].as_f64()) {
-        (Some(a), Some(b)) => Ok((a, b, d["city"].as_str().unwrap_or("").to_string())),
-        _ => Err("Set a location or latitude/longitude"),
-    }
-}
-
-impl WidgetImpl for Prayer {
-    fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
-        let r = cx.inner(rect);
-        let (ty, ts) = title(cx, r, "Prayer times");
-        let (lat, lon, label) = match prayer_location(w) {
-            Ok(v) => v,
-            Err(msg) => {
-                cx.fonts.draw_fit(msg, r.x, r.y + r.h / 2.0 + 6.0, 13.0, r.w, 0.0, Weight::Regular, cx.muted());
-                return;
-            }
-        };
-        let title_w = cx.fonts.width("Prayer times", ts, Weight::Regular);
-        if !label.is_empty() && r.w > title_w + 50.0 {
-            let lw = r.w - title_w - 10.0;
-            cx.fonts.draw_aligned(&label, r.right() - lw, ty, lw, ts, Align::Right, Weight::Regular, cx.muted());
-        }
-        let opts = prayer::Options {
-            method: w.opt_str("method").unwrap_or("mwl").to_string(),
-            hanafi: w.opt_str("asr") == Some("hanafi"),
-            midnight_rule: w.opt_str("highLat") == Some("midnight"),
-        };
-        let ms = now_ms();
-        let today = local_civil(ms).date();
-        let next = prayer::next_prayer(today, ms, lat, lon, &opts);
-        let keys: &[Key] = if w.opt_bool("sunrise", false) { &prayer::WITH_SUNRISE } else { &prayer::PRAYERS };
-        // "next" line
-        let big = (r.h * 0.16).clamp(13.0, 26.0);
-        let y = ty + big * 1.5;
-        let count = prayer::fmt_countdown(next.at - ms);
-        let big = cx.fonts.fit_size(&format!("{}  {count}", next.key.name()), big, r.w, Weight::Bold);
-        cx.fonts.draw(next.key.name(), r.x, y, big, Weight::Bold, cx.accent());
-        cx.fonts.draw_aligned(&count, r.x, y, r.w, big, Align::Right, Weight::Bold, cx.fg());
-        let mut top = y + 6.0;
-        if next.today.estimated {
-            let es = ts * 0.85;
-            cx.fonts.draw("Estimated (polar day/night)", r.x, top + es, es, Weight::Regular, cx.muted());
-            top += es * 1.4;
-        }
-        let row_h = ((r.bottom() - top) / keys.len() as f32).max(8.0);
-        let fs = (row_h * 0.62).clamp(9.0, 15.0);
-        for (i, k) in keys.iter().enumerate() {
-            let ry = top + row_h * i as f32;
-            let hot = !next.tomorrow && *k == next.key;
-            if hot {
-                rounded_rect(Rect::new(r.x - 3.0, ry, r.w + 6.0, row_h), 5.0, color(crate::core::model::mix(cx.pal.card(), cx.pal.accent, 0.25)));
-            }
-            let t: NaiveDateTime = local_civil(next.today.get(*k));
-            let prefix = if next.today.estimated { "~" } else { "" };
-            let col = if *k == Key::Sunrise { cx.muted() } else { cx.fg() };
-            cx.fonts.draw(k.name(), r.x, ry + row_h * 0.5 + fs * 0.35, fs, if hot { Weight::Bold } else { Weight::Regular }, col);
-            cx.fonts.draw_aligned(&format!("{prefix}{:02}:{:02}", t.hour(), t.minute()), r.x, ry + row_h * 0.5 + fs * 0.35, r.w, fs, Align::Right, if hot { Weight::Bold } else { Weight::Regular }, col);
-        }
     }
 }
 

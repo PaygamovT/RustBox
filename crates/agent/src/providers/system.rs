@@ -35,8 +35,13 @@ mod ctime;
 mod docker;
 #[path = "system/gpu.rs"]
 mod gpu;
+#[path = "system/names.rs"]
+mod names;
 #[path = "system/procs.rs"]
 mod procs;
+#[cfg(windows)]
+#[path = "system/winprocs.rs"]
+mod winprocs;
 
 /// Samples kept per metric (`hist`): 90 s at the 1 s feed interval.
 pub const HIST_LEN: usize = 90;
@@ -193,6 +198,10 @@ impl Provider for Procs {
     }
     fn interval(&self, _p: Option<&str>) -> Duration {
         Duration::from_secs(2)
+    }
+    /// For the page behind the CPU and memory widgets.
+    fn on_request(&self) -> bool {
+        true
     }
     fn sample(&self, _ctx: &ProviderCtx, _p: Option<&str>) -> Result<Value> {
         self.0.lock().unwrap().sample()

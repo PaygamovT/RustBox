@@ -11,6 +11,7 @@ use std::cell::RefCell;
 use macroquad::prelude::Color;
 
 use crate::core::layout::Rect;
+use crate::core::phrases;
 use crate::ui::icons;
 use crate::ui::shapes::circle;
 use crate::ui::text::{Align, Weight};
@@ -28,18 +29,22 @@ thread_local! {
 }
 
 /// Restores the previous widget (a stack draws its children inside its own draw).
-pub struct Scope((String, Rect));
+pub struct Scope((String, Rect), phrases::Scope);
 
 impl Drop for Scope {
     fn drop(&mut self) {
         CURRENT.with(|c| std::mem::swap(&mut *c.borrow_mut(), &mut self.0));
+        phrases::enter(self.1);
     }
 }
 
 /// Announce the widget of this `kind` that is about to draw into `rect`.
 #[must_use]
 pub fn enter(kind: &str, rect: Rect) -> Scope {
-    Scope(CURRENT.with(|c| c.replace((kind.to_string(), rect))))
+    Scope(
+        CURRENT.with(|c| c.replace((kind.to_string(), rect))),
+        phrases::enter(phrases::scope_of(kind)),
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -189,6 +194,12 @@ fn face(kind: &str) -> (String, &'static str) {
         "water-intake" => "drop",
         _ => "app",
     };
+    let russian = crate::core::i18n::is_ru()
+        .then(|| rustbox_protocol::catalogue_ru::widget_name(kind))
+        .flatten();
+    if let Some(name) = russian {
+        return (name.to_string(), icon);
+    }
     let name = match kind {
         "obs" => "OBS".into(),
         "ha" => "Home Assistant".into(),
@@ -233,7 +244,13 @@ fn face(kind: &str) -> (String, &'static str) {
 pub fn draw(cx: &DrawCtx, r: Rect, text: &str) {
     let (kind, outer) = CURRENT.with(|c| c.borrow().clone());
     let (name, icon) = face(&kind);
-    let (state, text) = explain(text);
+    let (state, plain) = explain(text);
+    // the widget's own messages, never what somebody typed: as they came, else in plain words
+    let raw = text.trim().replace('`', "");
+    let text = match phrases::tr(&raw) {
+        t if *t == raw => phrases::tr(&plain).into_owned(),
+        t => t.into_owned(),
+    };
     let tint = match state {
         State::Setup => icons::tint(icon).unwrap_or(cx.accent()),
         State::Problem => Color::from_hex(0xfbbf24),

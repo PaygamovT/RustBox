@@ -279,14 +279,18 @@ impl Water {
     pub fn undo(&mut self) -> Option<u32> {
         self.log.pop()
     }
-    /// A reminder is due: reminders on, the goal is not reached and the time came.
+    /// When the next reminder comes: reminders are on and the goal is not reached. The first one of
+    /// a day comes at nine, or an interval after the first glass.
+    pub fn due_at(&self, now: i64, interval_min: u32, goal: u32) -> Option<i64> {
+        if interval_min == 0 || self.total() >= goal {
+            return None;
+        }
+        let nine = || super::clockmath::local_civil(now).date().and_hms_opt(9, 0, 0).map(super::clockmath::local_to_ms);
+        self.due.or_else(nine)
+    }
+    /// A reminder is due.
     pub fn reminder_due(&self, now: i64, interval_min: u32, goal: u32) -> bool {
-        interval_min > 0
-            && self.total() < goal
-            && match self.due {
-                Some(d) => now >= d,
-                None => false,
-            }
+        self.due_at(now, interval_min, goal).is_some_and(|t| now >= t)
     }
 }
 
@@ -398,6 +402,12 @@ mod tests {
         assert!(w.reminder_due(1000 + 3_600_000, 60, 2000));
         assert!(!w.reminder_due(1000 + 3_600_000, 60, 700), "goal reached: no reminder");
         assert!(!w.reminder_due(1000 + 3_600_000, 0, 2000), "reminders off");
+        // before the first glass of a day: from nine in the morning
+        use super::super::clockmath::local_to_ms;
+        let day = |h| local_to_ms(NaiveDate::from_ymd_opt(2026, 12, 17).unwrap().and_hms_opt(h, 0, 0).unwrap());
+        let dry = Water::load(None, "2026-12-17");
+        assert!(!dry.reminder_due(day(8), 60, 2000) && dry.reminder_due(day(10), 60, 2000));
+        assert!(!dry.reminder_due(day(10), 0, 2000));
         assert_eq!(w.undo(), Some(500));
         assert_eq!(w.total(), 250);
         // same day keeps the log, a new day starts over

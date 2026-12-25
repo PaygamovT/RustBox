@@ -3,7 +3,7 @@
 //! ```text
 //! phone_desktop [--agent host:port] [--key KEY] [--demo | --demo-counter] [--portrait]
 //!               [--size WxH] [--data-dir DIR]
-//!               [--screenshot out.png] [--after-secs N]
+//!               [--screenshot out.png] [--after-secs N] [--tap SECS,X,Y]
 //! ```
 
 use std::path::PathBuf;
@@ -58,6 +58,14 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<AppOptions, String> 
             "--pages" => {
                 opts.demo = true;
                 opts.demo_pages = value("--pages")?.split(',').map(str::to_string).collect();
+            }
+            "--tap" => {
+                let v = value("--tap")?;
+                let n: Vec<f64> = v.split(',').filter_map(|p| p.parse().ok()).collect();
+                let [at, x, y] = n[..] else {
+                    return Err("--tap must be seconds,x,y".into());
+                };
+                opts.tap = Some((at, x as f32, y as f32));
             }
             "--overview" => opts.overview = true,
             "--start-page" => opts.start_page = value("--start-page")?.parse().ok(),
@@ -123,5 +131,7 @@ mod tests {
         assert!(parse("--key").is_err());
         assert!(parse("--wat").is_err());
         assert!(parse("--size 10").is_err());
+        assert!(parse("--tap 1,2").is_err());
+        assert_eq!(parse("--tap 2,30,40").unwrap().tap, Some((2.0, 30.0, 40.0)));
     }
 }

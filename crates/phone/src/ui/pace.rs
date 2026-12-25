@@ -64,9 +64,21 @@ fn data_changed() {
     }
 }
 
+/// In a browser the page wakes the loop: tell it when.
+#[cfg(target_arch = "wasm32")]
+pub fn start() {
+    crate::core::wake::on_change(|| crate::core::web::frame_in(0.0));
+}
+
 /// End of a frame: decide when the next one is due. `since_touch` in seconds.
 pub fn frame_done(since_touch: f64) {
     let wanted = f32::from_bits(WANTED.swap(0, Ordering::Relaxed));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let now = crate::core::clock::now_ms().max(0) as u64;
+        let wait = pause(wanted, since_touch, now).unwrap_or_default();
+        crate::core::web::frame_in(wait.as_secs_f64() * 1000.0);
+    }
     let mut plan = PLAN.lock().unwrap();
     let Some(p) = plan.as_mut() else {
         return; // not drawing on demand

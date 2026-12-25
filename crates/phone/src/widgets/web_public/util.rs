@@ -183,6 +183,7 @@ pub fn draw_entries(cx: &DrawCtx, r: Rect, entries: &[Entry], lines: usize, page
     let tx = r.x + if lead_w > 0.0 { lead_w + 6.0 } else { 0.0 };
     let tw = (r.right() - tx).max(10.0);
     let mut y = r.y;
+    let count_w = cx.fonts.width(&format!("00-00 / {}", entries.len()), 9.5, Weight::Regular) + 8.0;
     for (i, e) in entries.iter().enumerate().skip(pager.offset) {
         let mut wrapped = cx.fonts.wrap(&e.text, size, tw, Weight::Regular);
         wrapped.truncate(lines.max(1));
@@ -211,7 +212,9 @@ pub fn draw_entries(cx: &DrawCtx, r: Rect, entries: &[Entry], lines: usize, page
         }
         y += wrapped.len() as f32 * (size + 3.0);
         if has_meta {
-            cx.fonts.draw_aligned(&e.meta, tx, y + meta_size, tw, meta_size, Align::Left, Weight::Regular, cx.muted());
+            // the last line leaves the corner to the count
+            let room = if y + meta_size > r.bottom() - 11.0 { tw - count_w } else { tw };
+            cx.fonts.draw_aligned(&e.meta, tx, y + meta_size, room, meta_size, Align::Left, Weight::Regular, cx.muted());
             y += meta_size + 3.0;
         }
         pager.hits.push((top, y + gap, i));

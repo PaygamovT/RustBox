@@ -734,6 +734,36 @@ async fn feeds_are_polled_while_the_stream_is_down() {
     assert_eq!(s.feeds["demo"].data["n"], 42);
 }
 
+#[tokio::test]
+async fn a_page_asks_for_a_feed_no_widget_shows() {
+    let agent = start_agent(Mode::Silent, false).await;
+    let st = agent.st.clone();
+    let h = spawn(
+        Arc::new(MemStorage::new(Some(creds(1, "")))),
+        cfg(agent.port),
+    );
+    wait_for(&h, "connection", |s| s.config.is_some()).await;
+    h.ask_feed("sys-procs");
+    let s = wait_for(&h, "an answer", |s| s.feeds.contains_key("sys-procs")).await;
+    assert!(!s.feeds["sys-procs"].ok, "an older agent does not have it");
+    let put = |rev, n| {
+        let event = feed_json("sys-procs", rev, n);
+        st.feeds.lock().unwrap().insert("sys-procs".into(), event);
+    };
+    put(1, 10);
+    h.ask_feed("sys-procs");
+    wait_for(&h, "the list", |s| s.feeds["sys-procs"].data["n"] == 10).await;
+    // one lost request does not hide what is there
+    st.feeds.lock().unwrap().clear();
+    h.ask_feed("sys-procs");
+    put(2, 20);
+    h.ask_feed("sys-procs");
+    let s = wait_for(&h, "the next list", |s| {
+        s.feeds["sys-procs"].data["n"] == 20
+    });
+    assert!(s.await.feeds["sys-procs"].ok);
+}
+
 #[test]
 fn merge_feed_ignores_stale_and_duplicates_but_accepts_restarts() {
     use rustbox_protocol::FeedEvent;

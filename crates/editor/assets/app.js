@@ -2,10 +2,12 @@
 import {
   clone, validate, sameConfig, canPlace, clampRect, findFreeSlot, nextId, uniquePageId,
   defaultOptions, pageFromTemplate, minSize, groupDefs, optionVisible, checkOption, resolveFeedIds,
+  placeLabel, placeValue,
 } from '/editor/model.js';
 import { renderPage, optionControlFor } from '/editor/render.js';
-import { t, loadLang, currentLang } from '/editor/i18n.js';
+import { t, loadLang, currentLang, widgetText, labelText, hintText, choiceText } from '/editor/i18n.js';
 import { initSettings, refreshSettings, closePair } from '/editor/settings.js';
+import { live, startLive } from '/editor/live.js';
 
 const $ = (sel) => document.querySelector(sel);
 const DEV = new URLSearchParams(location.search).get('dev') === '1';
@@ -277,23 +279,17 @@ function widgetName(w) {
       return currentLang() === 'ru' ? `Лимиты ${name}` : `${name} limits`;
     }
   }
-  const key = { 'audio-inputs': 'p.audio.in', 'audio-outputs': 'p.audio.out', 'audio-mixer': 'p.mixer', brightness: 'p.light' }[w.type];
-  if (key) return t(key);
   if (w.type === 'stat' && w.options?.metric) {
-    if (w.options.metric === 'net' && currentLang() === 'ru') return 'Сеть';
+    if (currentLang() === 'ru' && w.options.metric === 'net') return 'Сеть';
     return String(w.options.metric).toUpperCase();
   }
-  if (currentLang() === 'ru') {
-    const name = { clock: 'Часы', stat: 'Показатель', media: 'Медиаплеер', chart: 'График', gauge: 'Индикатор',
-      meters: 'Память и диски', net: 'Сеть', quotas: 'Лимиты ИИ', codexbar: 'CodexBar', quotaring: 'Кольцо лимита',
-      'codex-quota': 'Лимиты Codex', 'claude-quota': 'Лимиты Claude',
-      sessions: 'Сессии ИИ', note: 'Заметка', timer: 'Таймер', calendar: 'Календарь', worldclock: 'Мировое время',
-      stopwatch: 'Секундомер', checklist: 'Список дел', counter: 'Счётчик', progress: 'Ход времени', 'phone-audio': 'Звук телефона',
-    }[w.type];
-    if (name) return name;
-  }
+  if (widgetText(w.type)) return widgetText(w.type)[0];
+  const key = { 'audio-inputs': 'p.audio.in', 'audio-outputs': 'p.audio.out', 'audio-mixer': 'p.mixer', brightness: 'p.light' }[w.type];
+  if (key) return t(key);
   return defOf(w.type)?.name ?? w.type;
 }
+/** Description of a widget type in the editor's language. */
+const widgetDesc = (def) => widgetText(def?.type)?.[1] || def?.desc || '';
 const iconPaths = {
   stat: 'M4 20V11M12 20V4M20 20v-6',
   gauge: 'M3 18a10 10 0 1 1 18 0M12 14l5-6',
@@ -321,7 +317,7 @@ function widgetIcon(type) {
 const expanded = new Set(['Computer']);
 function renderPalette() {
   const pal = $('#palette');
-  const defs = S.defs.map((d) => ({ ...d, name: widgetName({ type: d.type }) }));
+  const defs = S.defs.map((d) => ({ ...d, name: widgetName({ type: d.type }), desc: widgetDesc(d) }));
   const groups = groupDefs(defs, { dev: DEV, q: S.search });
   const featured = ['stat', 'gauge', 'chart', 'meters', 'clock', 'media', 'codex-quota', 'claude-quota', 'quotas', 'audio-mixer'];
   const rank = d => featured.includes(d.type) ? featured.indexOf(d.type) : featured.length;
@@ -397,7 +393,7 @@ function renderCanvas() {
   $('#grid-size').textContent = `${grid.cols} × ${grid.rows}`;
   cv.style.setProperty('--cols', grid.cols);
   cv.style.setProperty('--rows', grid.rows);
-  cv.style.aspectRatio = `${grid.cols} / ${grid.rows}`;
+  if (!live.on) cv.style.aspectRatio = `${grid.cols} / ${grid.rows}`;
   cv.replaceChildren();
   for (const w of p?.widgets ?? []) {
     const el = h('button', { type: 'button', 'aria-label': widgetName(w), class: `cw ${w.id === S.selId ? 'sel' : ''}`, dataset: { id: w.id, type: w.type } },
@@ -427,6 +423,7 @@ function setPreview(on) {
   $('#center').classList.toggle('viewing', on);
   $('#btn-preview').setAttribute('aria-pressed', String(on));
   $('#canvas').hidden = on;
+  renderPreview();
 }
 
 function setGrid(on) {
@@ -604,6 +601,65 @@ function listControl(cur, set, od) {
   return box;
 }
 
+/** City search. The chosen match is stored as `<label>@<lat>,<lon>` (see protocol::place); text that
+ *  was only typed stays a plain name, which the agent looks up. */
+function placeControl(cur, set, od) {
+  const ru = currentLang() === 'ru';
+  const note = h('small', { class: 'help' });
+  const list = h('div', { class: 'places', role: 'listbox', hidden: true });
+  const input = h('input', { type: 'text', value: placeLabel(cur), dataset: { opt: od.key }, spellcheck: false, autocomplete: 'off',
+    placeholder: ru ? 'Начните вводить город' : 'Start typing a city', role: 'combobox', 'aria-expanded': 'false', 'aria-label': labelText(od.label) || od.label });
+  let value = cur || '', found = [], active = -1, timer = 0, asked = 0;
+  const tell = () => {
+    const at = value.lastIndexOf('@');
+    note.textContent = !value ? (ru ? 'Город не выбран' : 'No city chosen')
+      : placeLabel(value) !== value ? `${ru ? 'Выбрано' : 'Chosen'}: ${value.slice(at + 1).replace(',', ', ')}`
+        : ru ? 'Лучше выбрать город из списка: одинаковых названий бывает несколько' : 'Better pick the city from the list: names can repeat';
+  };
+  const close = () => { list.hidden = true; active = -1; input.setAttribute('aria-expanded', 'false'); };
+  const mark = (i) => {
+    active = i;
+    [...list.children].forEach((el, k) => el.setAttribute('aria-selected', String(k === i)));
+    list.children[i]?.scrollIntoView({ block: 'nearest' });
+  };
+  const choose = (p) => {
+    value = placeValue(p);
+    input.value = placeLabel(value);
+    set(value); tell(); close();
+  };
+  const show = (nodes) => { list.replaceChildren(...nodes); list.hidden = false; input.setAttribute('aria-expanded', 'true'); };
+  const search = async () => {
+    const q = input.value.trim(), mine = ++asked;
+    if (q.length < 2) return close();
+    try {
+      const hits = await api('GET', `/api/places?q=${encodeURIComponent(q)}&lang=${currentLang()}`);
+      if (mine !== asked) return; // a newer search is on its way
+      found = hits; active = -1;
+      if (!found.length) return show([h('p', { class: 'hint', text: ru ? 'Ничего не найдено' : 'Nothing found' })]);
+      // mousedown comes before the field loses the focus
+      show(found.map((p) => h('button', { type: 'button', class: 'place', role: 'option', tabIndex: -1, onmousedown: (e) => { e.preventDefault(); choose(p); } },
+        h('b', { text: p.name }), h('small', { text: [p.region, p.country].filter(Boolean).join(', ') }))));
+    } catch (e) {
+      if (mine === asked) show([h('p', { class: 'hint', text: `${ru ? 'Поиск не удался' : 'The search failed'}: ${e.message}` })]);
+    }
+  };
+  input.addEventListener('input', () => {
+    value = input.value.trim();
+    set(value); tell();
+    clearTimeout(timer);
+    timer = setTimeout(search, 300);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (list.hidden || !found.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mark((active + (e.key === 'ArrowDown' ? 1 : found.length - 1 + (active < 0))) % found.length); }
+    else if (e.key === 'Enter') { e.preventDefault(); choose(found[Math.max(active, 0)]); }
+    else if (e.key === 'Escape') { e.stopPropagation(); close(); }
+  });
+  input.addEventListener('blur', () => { clearTimeout(timer); asked++; close(); });
+  tell();
+  return h('div', { class: 'placebox' }, input, list, note);
+}
+
 /** `secret` option: dropdown of existing names + inline "New secret..." form. Values never come back. */
 function secretControl(cur, set, od, redraw) {
   const wrap = h('div', { class: 'secret', dataset: { opt: od.key } });
@@ -649,14 +705,18 @@ function secretControl(cur, set, od, redraw) {
   return wrap;
 }
 
-const optionNames = {
-  providers: 'Сервисы', layout: 'Вид', sessionDetails: 'Сведения о сессии', rotate: 'Чередовать', pageSize: 'Карточек на экране',
-  rotateInterval: 'Интервал, с', metric: 'Показатель', details: 'Подробности', netMinKBps: 'Шкала, КБ/с',
-  show_date: 'Дата', show_seconds: 'Секунды', hour24: '24 часа', status: 'Строка состояния', weather: 'Погода',
-  blinkColon: 'Мигание двоеточия', align: 'Выравнивание', location: 'Место', showVolume: 'Громкость', skipButtons: 'Перемотка',
-  artworkFit: 'Обложка', application: 'Приложение', devices: 'Устройства', device: 'Устройство', title: 'Заголовок',
-};
-Object.assign(optionNames, { showReset: 'Время сброса', showExtra: 'Другие лимиты', gaugeStyle: 'Индикаторы' });
+/** Name of a choice of an `enum` / `multi` option. */
+function choiceName(type, key, value) {
+  return choiceText(type, key, value) ?? (value === 'rings' ? 'PhoneBox rings' : value);
+}
+
+/** An error of checkOption for people. */
+function optionError(e) {
+  if (!e || currentLang() !== 'ru') return e;
+  const limit = /^expected a number (>=|<=) (.+)$/.exec(e);
+  if (limit) return `Нужно число ${limit[1] === '>=' ? 'не меньше' : 'не больше'} ${limit[2]}`;
+  return e === 'expected a number' ? 'Нужно число' : e;
+}
 
 function updateMonitorChoices() {
   const list = $('#brightness-monitors');
@@ -682,14 +742,14 @@ function optionControl(w, def, od, cur, set, redraw) {
   switch (od.kind) {
     case 'enum':
       return h('select', { dataset: { opt: k }, onchange: (e) => set(e.target.value) },
-        od.values.map((v) => h('option', { value: v, text: currentLang() === 'ru' ? ({ cards: 'Карточки', list: 'Список', paired: 'Две полудуги', rings: 'Кольца PhoneBox' }[v] || v) : v === 'rings' ? 'PhoneBox rings' : v, selected: v === cur })));
+        od.values.map((v) => h('option', { value: v, text: choiceName(w.type, k, v), selected: v === cur })));
     case 'bool':
       return h('input', { type: 'checkbox', checked: !!cur, dataset: { opt: k }, onchange: (e) => set(e.target.checked) });
     case 'multi': {
       const chosen = new Set(Array.isArray(cur) ? cur : []);
       return h('div', { class: 'multi', dataset: { opt: k } }, od.values.map((v) => h('label', {},
         h('input', { type: 'checkbox', checked: chosen.has(v), value: v,
-          onchange: (e) => { if (e.target.checked) chosen.add(v); else chosen.delete(v); set(od.values.filter((x) => chosen.has(x))); } }), v)));
+          onchange: (e) => { if (e.target.checked) chosen.add(v); else chosen.delete(v); set(od.values.filter((x) => chosen.has(x))); } }), choiceName(w.type, k, v))));
     }
     case 'number':
       return h('input', { type: 'number', value: cur ?? '', min: od.min ?? undefined, max: od.max ?? undefined, step: od.step ?? 'any', dataset: { opt: k },
@@ -705,6 +765,7 @@ function optionControl(w, def, od, cur, set, redraw) {
       return h('div', { class: 'row' }, color, text);
     }
     case 'secret': return secretControl(cur, set, od, redraw);
+    case 'place': return placeControl(cur, set, od);
     case 'list': return listControl(cur, set, od);
     case 'time':
       return h('input', { type: 'time', value: cur ?? '', dataset: { opt: k }, onchange: (e) => set(e.target.value) });
@@ -718,7 +779,7 @@ function optionControl(w, def, od, cur, set, redraw) {
       return h('input', { type: 'text', value: cur ?? '', dataset: { opt: k }, oninput: (e) => set(e.target.value) });
     default: {
       const custom = optionControlFor(od.kind);
-      if (custom) return custom({ h, od, cur, set, redraw, pages: S.draft.pages, defs: S.defs, widget: w });
+      if (custom) return custom({ h, od, cur, set, redraw, pages: S.draft.pages, defs: S.defs, widget: w, optionRows, nameOf: (type) => widgetName({ type }), iconOf: widgetIcon });
       return h('p', { class: 'hint', text: t('e.widget.unsupported') });
     }
   }
@@ -748,6 +809,39 @@ function splitQuotaWidget(w) {
   changed(); renderAll();
 }
 
+/** The settings of a widget (`{ type, options }`, also one inside a stack) as form rows.
+ *  `changed` runs after every accepted change, `redraw` rebuilds the form. `id` prefixes the ids. */
+function optionRows(w, def, changedHere, redraw, id = 'opt') {
+  const rows = [];
+  const refreshWhen = () => { for (const r of rows) r.el.hidden = !optionVisible(def, r.od, w.options); };
+  for (const od of def.options) {
+    const cur = w.options?.[od.key] ?? od.default;
+    const err = h('small', { class: 'err', hidden: true });
+    const showErr = (e) => { err.textContent = optionError(e) ?? ''; err.hidden = !e; };
+    const set = (v) => {
+      const e = checkOption(od, v);
+      showErr(e);
+      if (e) return false;
+      w.options = w.options || {};
+      w.options[od.key] = v;
+      changedHere(); refreshWhen();
+      return true;
+    };
+    const ctl = optionControl(w, def, od, cur, set, redraw);
+    const label = labelText(od.label) || od.label || humanize(od.key);
+    const control = ctl.matches('input,select,textarea') ? ctl : ctl.querySelector('.placebox > input') || null;
+    if (control) control.id = `${id}-${od.key}`;
+    const help = hintText(od.help) ?? od.help;
+    const row = h('div', { class: 'field opt', dataset: { optrow: od.key } },
+      h('label', { text: label, htmlFor: control?.id }),
+      h('div', { class: 'ctl' }, ctl, help ? h('small', { class: 'help', text: help }) : null, err));
+    showErr(w.options && od.key in w.options ? checkOption(od, w.options[od.key]) : null);
+    rows.push({ od, el: row });
+  }
+  refreshWhen();
+  return rows.map((r) => r.el);
+}
+
 function renderWidgetPanel() {
   const panel = $('#widget-panel');
   const w = sel();
@@ -770,7 +864,7 @@ function renderWidgetPanel() {
   const singleQuota = ['codex-quota', 'claude-quota'].includes(w.type);
   const quotaWidget = singleQuota || ['quotas', 'codexbar'].includes(w.type);
   const desc = ru && (singleQuota || ['quotas', 'codexbar'].includes(w.type)) ? 'Дуги показывают остаток на 5 часов и неделю. Белая метка показывает, сколько времени осталось до сброса.'
-    : ru && w.type === 'stat' ? 'Текущее значение и график за последнюю минуту.' : def?.desc;
+    : widgetDesc(def);
   if (desc) panel.append(h('p', { class: 'hint', text: desc }));
   const ms = minSize(def);
   const rect = h('div', { class: 'rect' });
@@ -811,37 +905,7 @@ function renderWidgetPanel() {
   if (!def) { panel.append(h('p', { class: 'hint', text: t('e.widget.no_def') })); return; }
   if (!def.options.length) panel.append(h('p', { class: 'hint', text: t('e.widget.no_options') }));
 
-  const rows = [];
-  const refreshWhen = () => { for (const r of rows) r.el.hidden = !optionVisible(def, r.od, w.options); };
-  for (const od of def.options) {
-    const cur = w.options?.[od.key] ?? od.default;
-    const err = h('small', { class: 'err', hidden: true });
-    const showErr = (e) => { err.textContent = e ?? ''; err.hidden = !e; };
-    const set = (v) => {
-      const e = checkOption(od, v);
-      showErr(e);
-      if (e) return false;
-      w.options = w.options || {};
-      w.options[od.key] = v;
-      changed(); refreshWhen(); renderFeedStatus();
-      return true;
-    };
-    const ctl = optionControl(w, def, od, cur, set, renderWidgetPanel);
-    const label = (ru && optionNames[od.key]) || od.label || humanize(od.key);
-    const control = ctl.matches('input,select,textarea') ? ctl : null;
-    if (control) control.id = `opt-${od.key}`;
-    let help = od.help;
-    if (ru && od.key === 'details' && w.type === 'stat') help = 'Для процессора и видеокарты.';
-    if (ru && od.key === 'providers' && ['quotas','codexbar'].includes(w.type)) help = 'Поддерживаются Claude, Codex, Ollama и Z.ai.';
-    if (ru && od.key === 'device' && w.type === 'brightness') help = 'Выберите ID экрана из списка или введите часть имени. Пустое поле показывает все экраны.';
-    const row = h('div', { class: 'field opt', dataset: { optrow: od.key } },
-      h('label', { text: label, htmlFor: control?.id }),
-      h('div', { class: 'ctl' }, ctl, help ? h('small', { class: 'help', text: help }) : null, err));
-    showErr(w.options && od.key in w.options ? checkOption(od, w.options[od.key]) : null);
-    rows.push({ od, el: row });
-    panel.append(row);
-  }
-  refreshWhen();
+  panel.append(...optionRows(w, def, () => { changed(); renderFeedStatus(); }, renderWidgetPanel));
 
   panel.append(h('div', { id: 'wfeeds', class: 'wfeeds' }));
   renderFeedStatus();
@@ -896,6 +960,7 @@ function dataBox(w) {
 }
 
 function onWidgetData(ev) {
+  live.document(ev);
   const d = S.wdata;
   if (!d || d.page !== ev.page || d.widget !== ev.widget || d.isDirty()) return;
   d.set(ev.data);
@@ -963,6 +1028,7 @@ function renderPageLookPanel() {
 // ---------------------------------------------------------------- preview + change tracking
 function renderPreview() {
   if (!S.draft) return;
+  if (live.on) { live.update(S.draft, S.pageId, $('#canvas').hidden); return; }
   $('#canvas-wrap').style.setProperty('--gap', `${S.draft.theme.gap}px`);
   $('#canvas-wrap').style.setProperty('--radius', `${S.draft.theme.radius}px`);
   renderPage($('#preview'), S.draft, page(), {
@@ -1077,17 +1143,11 @@ function connectStream() {
     const st = JSON.parse(e.data);
     L.state = st; L.lastEvent = Date.now(); L.connected = true; S.online = true;
     L.history.push(st);
+    live.state(st);
     if (L.history.length > 60) L.history.shift();
     renderHeader(); renderPreview();
   });
-  es.addEventListener('feed', (e) => {
-    const f = JSON.parse(e.data);
-    const old = L.feeds[f.id];
-    if (old && f.rev < old.rev) return;
-    L.feeds[f.id] = f; L.lastEvent = Date.now();
-    if (f.id === 'audio-brightness') updateMonitorChoices();
-    renderPreview(); renderFeedStatus();
-  });
+  es.addEventListener('feed', (e) => { L.lastEvent = Date.now(); onFeed(JSON.parse(e.data)); });
   es.addEventListener('widget_data', (e) => onWidgetData(JSON.parse(e.data)));
   es.addEventListener('config', (e) => {
     const cfg = JSON.parse(e.data);
@@ -1144,6 +1204,34 @@ async function boot() {
     return;
   }
   connectStream();
+  await openLive();
+}
+
+function onFeed(f) {
+  const old = S.live.feeds[f.id];
+  if (old && f.rev < old.rev) return;
+  S.live.feeds[f.id] = f;
+  live.feed(f);
+  if (f.id === 'audio-brightness') updateMonitorChoices();
+  renderPreview(); renderFeedStatus();
+}
+
+/** Show the page with the phone's own program where that is possible. */
+async function openLive() {
+  const on = await startLive({
+    api, toast,
+    viewing: () => $('#canvas').hidden,
+    leave: () => setPreview(false),
+    dirty: isDirty,
+    feed: onFeed,
+    showPage: (id) => { if (id !== S.pageId && S.draft.pages.some((p) => p.id === id)) selectPage(id); },
+    radius: () => S.draft.theme.radius,
+  });
+  if (!on) return;
+  live.pc(S.info?.pc ?? '');
+  if (S.live.state) live.state(S.live.state);
+  for (const f of Object.values(S.live.feeds)) live.feed(f);
+  renderAll();
 }
 
 boot();

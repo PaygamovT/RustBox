@@ -106,6 +106,7 @@ The phone must treat a stream stall > 5 s as a drop, reconnect with backoff 1s, 
 
 ## 4. Auth and pairing
 
+- The Local listener asks for no key, so it must not answer websites that are open in the PC's browser. Local and USB refuse (403) a request whose `Host` is not `127.0.0.1`, `localhost` or `[::1]` (a site that points its own name at this machine), whose `Origin` is not that host, or that a page of another site sent (`Sec-Fetch-Site`). Programs that send none of these headers are not affected.
 - Phone keys: random 32 bytes, hex, stored by the agent (hashed with SHA-256) in `agent.json`; any number of phones.
 - USB: the key is exchanged on the first `GET /api/pair` over the tunnel (trusted because USB debugging is authorised).
 - Wi-Fi: user clicks "Pair a phone" on the editor -> `POST /api/pair/start` -> QR/code + check string; the phone claims
@@ -148,7 +149,7 @@ Everything above stays valid. v2 only adds. `PROTOCOL_VERSION` becomes 2; `Info`
   "when": {"key":"mode","eq":"custom"} }   // optional: show only when another option equals a value
 ```
 
-Option kinds: `enum`, `bool`, `multi`, `number`, `string`, `text` (multi-line), `color`, `secret`, `url`, `list` (array of strings), `time` (`HH:MM`), `page` (a page id). `secret` options store the NAME of a secret (section 11), never the value, in `Widget.options`.
+Option kinds: `enum`, `bool`, `multi`, `number`, `string`, `text` (multi-line), `color`, `secret`, `url`, `list` (array of strings), `time` (`HH:MM`), `page` (a page id), `place` (a city name, `lat,lon`, or `<label>@<lat>,<lon>` picked from `GET /api/places?q=<text>&lang=<code>`, a local-only city search). `secret` options store the NAME of a secret (section 11), never the value, in `Widget.options`.
 Categories (exact strings, same as the original): `Web & data`, `Time`, `Personal`, `Weather & sky`, `Computer`, `AI & code`, `Layout`, `Control Deck`.
 A widget type is valid in `Config` iff it exists in the catalogue returned by `builtin_widget_defs()` (replaces the fixed `KNOWN_WIDGET_TYPES`). Unknown types are rejected by `Config::validate` as before.
 Widget `Widget.options` is a JSON object; values are validated against `OptionDef` kind (type only, no range enforcement beyond number min/max). Unknown option keys are kept (forward compatible).
@@ -165,6 +166,8 @@ A *feed* is a named JSON document produced by an agent-side *provider* and pushe
   ```
   `rev` increases per feed on every change (identical consecutive data does not bump rev and is not re-sent). On connect the agent sends the cached latest event of every active feed right after `config`. When the config changes, feeds leaving the active set stop; entering ones start at once.
 - `GET /api/feed/<id>` (URL-encoded) returns the latest `FeedEvent` or 404 (poll fallback, also used by the editor).
+- A provider may allow its feed to be asked for while no widget shows it (`Provider::on_request`; today only `sys-procs`). This is for a page of the panel that opens on a tap: it polls `GET /api/feed/<id>` once per interval while it is open. Each request takes at most one sample; nothing is sampled in between, and the result is not sent to the other listeners.
+- `GET /api/draft-feed/<id>` (*local*) does the same for any feed: the editor shows a widget with real data before it is saved.
 - `GET /api/feeds` (local) lists `[ {id, provider, interval_ms, last_t, ok, error} ]` for diagnostics.
 - Built-in demo provider `demo` (feed `demo`): `{ "n": <counter incremented by action demo.bump>, "t": <unix ms> }`, interval 1 s. Widget type `demo-counter` (category `Layout`, hidden from the editor palette unless `?dev=1`) uses it. These exist only to test the platform end to end.
 
@@ -210,7 +213,7 @@ All feeds are demand driven (section 8) and need no `State` change. Memory sizes
 | Feed | Interval | `data` |
 |---|---|---|
 | `sys-x` | 1 s | `{ swap: {used,total}\|null, cpu: {name, temp, power}, gpus: [Gpu], hist: { gpu, vram, swap, gputemp, hotspot, gpupower, gpuclock, cputemp, cpupower: [number] (<= 90 samples, oldest first, absent when the PC has no reading) } }` |
-| `sys-procs` | 2 s | `{ total, group_count, groups: [ {name, title, cpu, mem_mb, count, locked, inst: [ {pid, start, cpu, mem_mb} ]} ] }` (top groups by CPU and by memory, CPU 0..100 of the whole machine) |
+| `sys-procs` | 2 s | `{ total, group_count, groups: [ {name, title, cpu, mem_mb, count, locked, inst: [ {pid, start, cpu, mem_mb} ]} ] }` (top 24 groups by CPU and top 24 by memory, CPU 0..100 of the whole machine; `title` is the name the maker gave the file on Windows; memory there is the private working set, as in the task manager). May be asked for without a widget (section 8): the page behind `stat`, `gauge`, `chart` and `meters` |
 | `sys-docker` | 4 s | `{ available, error, containers: [ {id, name, image, project, state, health, status, cpu, mem, mem_bytes} ] }` |
 | `sys-battery` | 20 s | `{ devices: [ {name, kind, level, charging} ] }` |
 | `sys-apps` | 60 s | `{ supported, can_open, apps: [ {id, name} ] }` |
@@ -255,10 +258,13 @@ The phone app updates itself from the agent, over the same connection as everyth
 
 - `android/build.ps1` puts `librustbox_phone.so`, `rustbox-phone.apk` and `phone.json` into the folder `phone` next to the agent's program
   (`RUSTBOX_PHONE_DIR` names another one). The agent notices a new `phone.json` within a second while a phone is connected.
-- `Info.phone_app` = `{abi, shell, lib_sha256, lib_size, apk_sha256, apk_size}`, absent without that folder. The download routes need the
+- `Info.phone_app` = `{abi, shell, apk_shell, lib_sha256, lib_size, apk_sha256, apk_size}`, absent without that folder. The download routes need the
   phone's key and answer 404 when the file does not match its checksum.
 - A phone whose library has another checksum downloads `/api/phone-app/lib`, checks it, keeps it in its private folder and restarts as soon as
   nobody has touched it for 6 s and no call is on. After 4 s of running the new version is confirmed; one that fails to start twice is given up and never
   fetched again, and the version inside the installed package runs instead.
-- `shell` counts changes of the Java part and the manifest. Only a phone with an older shell downloads the whole APK, and Android asks the user to confirm.
+- `shell` counts changes of the Java part and the manifest: the oldest one the library runs in (`NEEDS_SHELL` in `core/engine.rs`). Only a phone with
+  an older shell downloads the whole APK by itself, and Android asks the user to confirm. `apk_shell` is the one inside the APK (`Engine.SHELL`); when it
+  is newer than the phone's, the widgets that need it offer to install it.
 - `POST /api/phone/report` carries `"app"`, the checksum that runs; `GET /api/phones` returns it for every phone and the offered one as `app`.
+- The report also carries `"screen": [w, h]` (size in the panel's own units) and `"lang"` (the language it shows); the editor previews the panel with them.

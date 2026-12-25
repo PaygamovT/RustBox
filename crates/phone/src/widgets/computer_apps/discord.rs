@@ -214,6 +214,14 @@ struct Bar {
 }
 
 impl WidgetImpl for Bar {
+    /// Outside a voice channel or without Discord; a missing set-up is said.
+    fn hidden(&mut self, w: &WidgetView) -> bool {
+        feed_data(w, "discord").is_some_and(|d| match d["state"].as_str() {
+            Some("ok") => !d["channel"]["name"].is_string(),
+            state => state == Some("no_app"),
+        })
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         self.hits.clear();
         let bg = match w.opt_str("backgroundMode").unwrap_or("discord") {
@@ -223,10 +231,6 @@ impl WidgetImpl for Bar {
         };
         let d = feed_data(w, "discord");
         let ok = d.filter(|d| d["state"] == "ok");
-        let in_channel = ok.is_some_and(|d| d["channel"]["name"].is_string());
-        if w.opt_bool("autoHide", true) && !in_channel {
-            return;
-        }
         if let Some(c) = bg {
             rounded_rect(rect, cx.radius, c);
         }
@@ -345,13 +349,14 @@ struct Pings {
 }
 
 impl WidgetImpl for Pings {
+    fn hidden(&mut self, w: &WidgetView) -> bool {
+        feed_data(w, "discord").is_some_and(|d| d["state"] == "ok" && d["notifications"].as_array().is_none_or(Vec::is_empty))
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         self.hits.clear();
         let d = feed_data(w, "discord").filter(|d| d["state"] == "ok");
         let notes = d.and_then(|d| d["notifications"].as_array().cloned()).unwrap_or_default();
-        if notes.is_empty() && w.opt_bool("autoHide", false) {
-            return;
-        }
         let r = rect.inset(6.0);
         let btn = (r.h * 1.9).clamp(44.0, 90.0);
         if r.h > r.w * 1.4 && !notes.is_empty() {

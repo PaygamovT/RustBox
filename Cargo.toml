@@ -14,6 +14,17 @@ serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 rustbox-protocol = { path = "crates/protocol" }
 
-# miniquad 0.4.11 with fixes for drawing on demand on Android (marked "RustBox" in the source)
+# miniquad 0.4.11 with fixes for drawing on demand on Android, macroquad 0.4.16 with a fix for the
+# texture of its letters (both marked "RustBox" in the source)
 [patch.crates-io]
 miniquad = { path = "vendor/miniquad" }
+macroquad = { path = "vendor/macroquad" }
+
+# the panel for browsers (tools/build-panel): small matters more than fast
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -113,6 +113,8 @@ struct ReportBody {
     page: Option<String>,
     /// SHA-256 of the program the phone runs.
     app: Option<String>,
+    screen: Option<(u32, u32)>,
+    lang: String,
 }
 
 /// `POST /api/phone/report`: the phone says how it is called and which page it shows.
@@ -130,6 +132,9 @@ async fn report(
         .map_err(io_err)?;
     if let Some(app) = &b.app {
         h.store.report_app(key, app);
+    }
+    if let Some(screen) = b.screen {
+        h.store.report_look(key, screen, &b.lang);
     }
     Ok(Json(json!({ "ok": true })))
 }
@@ -155,6 +160,7 @@ async fn get_wallpaper(AxState(h): AxState<Arc<Hub>>) -> Response {
 /// Decode any PNG/JPEG, fit it into [`WALLPAPER_MAX_SIDE`] and re-encode as JPEG.
 pub fn downscale(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let img = image::load_from_memory(bytes).map_err(|_| "not a PNG or JPEG image".to_string())?;
+    let img = crate::picture::opaque(img);
     let img = if img.width() > WALLPAPER_MAX_SIDE || img.height() > WALLPAPER_MAX_SIDE {
         img.thumbnail(WALLPAPER_MAX_SIDE, WALLPAPER_MAX_SIDE)
     } else {

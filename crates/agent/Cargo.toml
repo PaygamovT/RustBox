@@ -60,7 +60,7 @@ windows-core = "0.62"
 
 # tray icon (wave 5): own table, merged with the lists above by Cargo's feature unification
 [target.'cfg(all(windows, not(target_arch = "wasm32")))'.dependencies]
-windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_LibraryLoader", "Win32_System_Console"] }
+windows = { version = "0.62", features = ["Win32_UI_Shell", "Win32_System_LibraryLoader", "Win32_System_Console", "Win32_Storage_FileSystem", "Wdk_System_SystemInformation"] }
 
 [[bin]]
 name = "rustbox-hook"

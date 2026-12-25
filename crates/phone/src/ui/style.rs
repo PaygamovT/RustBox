@@ -490,7 +490,7 @@ pub fn section_label(
     anchor: f32,
 ) -> f32 {
     let col = label_rgb(text).unwrap_or_else(|| mix(mix(pal.bg, pal.fg, 0.80), pal.accent, 0.55));
-    with_upper(text, |t| {
+    with_upper(&crate::core::phrases::say(text), |t| {
         let s = fonts.fit_size(t, size * 0.92, max_w, Weight::Bold);
         let w = fonts.width(t, s, Weight::Bold);
         fonts.draw(t, x - w * anchor, base, s, Weight::Bold, color(col));

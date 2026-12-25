@@ -58,7 +58,7 @@ const local = (ms) => {
   const time = span(ms).replace(/ 0[hm]$/, '');
   return currentLang() === 'ru' ? time.replace('h', ' ч').replace('m', ' мин').replace('d', ' д') : time;
 };
-const until = (l) => (l?.resets_at > Date.now() ? local(l.resets_at - Date.now()) : '');
+const until = (l) => (l?.resets_at > Date.now() ? (l.about ? '~' : '') + local(l.resets_at - Date.now()) : '');
 const reset = (l) => (until(l) ? esc(t('p.quota.reset', { time: until(l) })) : '');
 
 // The same look as the phone panel (crates/phone/src/widgets/ai_code/card.rs).

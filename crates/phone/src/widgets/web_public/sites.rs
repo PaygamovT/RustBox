@@ -4,6 +4,7 @@ use macroquad::prelude::{Vec2, WHITE};
 use serde_json::Value;
 
 use super::util::{draw_feed_state, feed_of, message, Feed, Pager, AMBER, DOWN_RED, UP_GREEN};
+use crate::core::format::base64_decode;
 use crate::core::layout::Rect;
 use crate::ui::image::ImageFit;
 use crate::ui::shapes::{circle, color, rounded_rect, with_alpha};
@@ -50,6 +51,10 @@ struct Websites {
 }
 
 impl WidgetImpl for Websites {
+    fn hidden(&mut self, w: &WidgetView) -> bool {
+        matches!(feed_of(w), Feed::Data(d, _) if !sites(d).is_empty() && sites(d).iter().all(|s| s.up))
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let f = feed_of(w);
         if draw_feed_state(cx, rect, "Website status", "Add sites in the widget options", &f) {
@@ -59,14 +64,10 @@ impl WidgetImpl for Websites {
         let list = sites(d);
         let r = cx.inner(rect);
         let up = list.iter().filter(|s| s.up).count();
-        if w.opt_bool("autoHide", false) && up == list.len() {
-            cx.fonts.draw_aligned("All sites up", r.x, r.y + r.h / 2.0, r.w, 12.0, Align::Center, Weight::Regular, with_alpha([128, 128, 128], 0.6));
-            return;
-        }
-        cx.fonts.draw_aligned("Website status", r.x, r.y + 11.0, r.w, 12.0, Align::Left, Weight::Bold, cx.muted());
-        let sum = format!("{up}/{} up", list.len());
+        // the colour says it too where there is no room for the word
+        let sum = if r.w < 170.0 { format!("{up}/{}", list.len()) } else { format!("{up}/{} up", list.len()) };
         let sum_col = if up == list.len() { color(UP_GREEN) } else { color(DOWN_RED) };
-        cx.fonts.draw_aligned(&sum, r.x, r.y + 11.0, r.w, 11.0, Align::Right, Weight::Bold, sum_col);
+        cx.fonts.draw_pair(("Website status", 12.0, cx.muted()), (&sum, 11.0, Weight::Bold, sum_col), r.x, r.y + 11.0, r.w);
         let body = Rect::new(r.x, r.y + 20.0, r.w, r.h - 20.0);
         let times = w.opt_bool("times", true);
         let fit = ((body.h / 22.0).floor() as usize).max(1);
@@ -94,7 +95,9 @@ impl WidgetImpl for Websites {
             cx.fonts.draw_aligned(&right, body.right() - rw, mid + 4.0, rw, 11.0, Align::Right, Weight::Regular, rcol);
             cx.fonts.draw_aligned(&s.name, body.x + 16.0, mid + 5.0, body.w - rw - 26.0, 13.0, Align::Left, Weight::Bold, cx.fg());
         }
-        if list.len() > self.pager.shown {
+        // the count goes below the rows, when there is a place for it
+        let below = r.bottom() - (body.y + vis.len() as f32 * rh - rh / 2.0 + 5.0);
+        if list.len() > self.pager.shown && below > 9.0 {
             let t = format!("{}-{} / {}", self.pager.offset + 1, self.pager.offset + self.pager.shown, list.len());
             cx.fonts.draw_aligned(&t, r.x, r.bottom() - 1.0, r.w, 9.5, Align::Right, Weight::Regular, cx.muted());
         }
@@ -370,30 +373,6 @@ impl WidgetImpl for Image {
     }
 }
 
-/// Standard base64 decoding (padding optional, whitespace ignored).
-fn base64_decode(s: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(s.len() * 3 / 4);
-    let (mut acc, mut bits) = (0u32, 0u32);
-    for c in s.bytes() {
-        let v = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            b'=' | b'\n' | b'\r' | b' ' => continue,
-            _ => return None,
-        };
-        acc = (acc << 6) | u32::from(v);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-            acc &= (1 << bits) - 1;
-        }
-    }
-    Some(out)
-}
 
 #[cfg(test)]
 mod tests {

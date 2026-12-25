@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 
 use super::card;
-use super::common::{elapsed_fraction, feed_or_message, fmt_span, unix_ms};
+use super::common::{about, elapsed_fraction, feed_or_message, fmt_span, unix_ms};
 use crate::core::i18n::{lang, t, t_args};
 use crate::core::layout::Rect;
 use crate::ui::shapes::{arc, circle, color, line};
@@ -286,7 +286,7 @@ pub(super) fn draw_original_rings(cx: &DrawCtx, area: Rect, limits: &[&Value], n
         cx.fonts.draw_fit(&left, center_x, baseline + small * 1.15, small * 0.88, cell_w - 4.0, 0.5, Weight::Regular, cx.muted());
         if detailed {
             let reset = l["resets_at"].as_i64().filter(|&time| time > now)
-                .map(|time| t_args("p.quota.reset", &[("time", &duration(time - now))]))
+                .map(|time| t_args("p.quota.reset", &[("time", &format!("{}{}", about(l), duration(time - now)))]))
                 .unwrap_or_default();
             cx.fonts.draw_fit(&reset, center_x, baseline + small * 2.3, small * 0.85, cell_w - 4.0, 0.5, Weight::Regular, cx.muted());
         }
@@ -343,7 +343,7 @@ impl WidgetImpl for QuotaRing {
             );
         }
         cx.fonts.draw_fit(&format!("{pct:.0}%"), cxm, cym + d * 0.1, d * 0.28, d * 0.6, 0.5, Weight::Bold, col);
-        let sub = l["resets_at"].as_i64().filter(|r| *r > now).map(|r| duration(r - now)).unwrap_or_default();
+        let sub = l["resets_at"].as_i64().filter(|r| *r > now).map(|r| format!("{}{}", about(l), duration(r - now))).unwrap_or_default();
         if !sub.is_empty() && d > 70.0 {
             cx.fonts.draw_aligned(&sub, cxm - d / 2.0, cym + d * 0.28, d, 11.0, Align::Center, Weight::Regular, cx.muted());
         }

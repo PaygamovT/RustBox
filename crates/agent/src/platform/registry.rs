@@ -17,6 +17,11 @@ pub trait Provider: Send + Sync {
     fn name(&self) -> &'static str;
     /// Refresh interval for this feed; the hub enforces a minimum of 1 s.
     fn interval(&self, param: Option<&str>) -> Duration;
+    /// A panel may ask for this feed while no widget shows it: for a page that opens on a tap.
+    /// Only for feeds without a parameter.
+    fn on_request(&self) -> bool {
+        false
+    }
     /// Blocking sample.
     fn sample(&self, ctx: &ProviderCtx, param: Option<&str>) -> anyhow::Result<Value>;
 }

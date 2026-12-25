@@ -7,9 +7,17 @@
     "desc": "Use the phone as the PC's speaker and microphone over Wi-Fi or USB. The call stays on while other pages are shown. For Zoom, Discord and other programs to see the phone as a microphone, install VB-CABLE on the PC and pick CABLE Output there.",
     "w": 6,
     "h": 3,
-    "min_w": 3,
-    "min_h": 2,
+    "min_w": 1,
+    "min_h": 1,
     "options": [
+      {
+        "key": "buttons",
+        "label": "Buttons",
+        "kind": "enum",
+        "values": ["both", "speaker", "mic"],
+        "default": "both",
+        "help": "One button fits a 1 x 1 tile, both fit 1 x 2 or 2 x 1. Larger tiles add names, the state of the call and more switches."
+      },
       {
         "key": "title",
         "label": "Title",

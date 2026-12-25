@@ -20,6 +20,42 @@ pub fn install(path: &Path) {
     }
 }
 
+/// Show another app of the phone (`android/java/Apps.java`).
+pub fn open_app(package: &str) {
+    if let Ok(p) = CString::new(package) {
+        // SAFETY: see `call`.
+        unsafe { call(c"openApp", Some(&p)) }
+    }
+}
+
+/// Vibrate for `ms` milliseconds.
+pub fn vibrate(ms: i64) {
+    // SAFETY: see `call`; `Vibrator.vibrate(long)` exists on every Android version.
+    unsafe {
+        let env = attach_jni_env();
+        let f = &**env;
+        let class = f.GetObjectClass.unwrap()(env, ACTIVITY);
+        let service = c"(Ljava/lang/String;)Ljava/lang/Object;";
+        let id = f.GetMethodID.unwrap()(env, class, c"getSystemService".as_ptr(), service.as_ptr());
+        let name = f.NewStringUTF.unwrap()(env, c"vibrator".as_ptr());
+        let vibrator = f.CallObjectMethod.unwrap()(env, ACTIVITY, id, name);
+        if !vibrator.is_null() {
+            let kind = f.GetObjectClass.unwrap()(env, vibrator);
+            let id = f.GetMethodID.unwrap()(env, kind, c"vibrate".as_ptr(), c"(J)V".as_ptr());
+            if !id.is_null() {
+                f.CallVoidMethod.unwrap()(env, vibrator, id, ms);
+            }
+            f.DeleteLocalRef.unwrap()(env, kind);
+            f.DeleteLocalRef.unwrap()(env, vibrator);
+        }
+        if f.ExceptionCheck.unwrap()(env) != 0 {
+            f.ExceptionClear.unwrap()(env); // not allowed or not there
+        }
+        f.DeleteLocalRef.unwrap()(env, name);
+        f.DeleteLocalRef.unwrap()(env, class);
+    }
+}
+
 /// Call a void method of the activity with an optional string.
 ///
 /// # Safety

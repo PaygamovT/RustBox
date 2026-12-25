@@ -31,7 +31,7 @@ const KEYPAD: [(&str, &str, u8, u8, u8, u8); 17] = [
     ("9", "9", 2, 1, 1, 1), ("add", "+", 3, 1, 1, 2),
     ("4", "4", 0, 2, 1, 1), ("5", "5", 1, 2, 1, 1), ("6", "6", 2, 2, 1, 1),
     ("1", "1", 0, 3, 1, 1), ("2", "2", 1, 3, 1, 1), ("3", "3", 2, 3, 1, 1),
-    ("enter", "↵", 3, 3, 1, 2), ("0", "0", 0, 4, 2, 1), ("decimal", ".", 2, 4, 1, 1),
+    ("enter", "Enter", 3, 3, 1, 2), ("0", "0", 0, 4, 2, 1), ("decimal", ".", 2, 4, 1, 1),
 ];
 
 fn keypad_rects(rect: Rect, control: bool) -> impl Iterator<Item = (&'static str, &'static str, Rect)> {
@@ -52,7 +52,8 @@ impl WidgetImpl for Numpad {
             let tint = if id.len() == 1 { cx.track() } else { crate::ui::shapes::with_alpha(w.pal.accent, 0.18) };
             rounded_rect(r, (r.h * 0.22).min(10.0), tint);
             let size = (r.h.min(r.w) * 0.46).clamp(9.0, 26.0);
-            text_center(cx, label, r.x + r.w / 2.0, r.y + r.h / 2.0, size, r.w - 4.0, Weight::Bold, if control { cx.fg() } else { cx.muted() });
+            let size = cx.fonts.fit_size(label, size, r.w - 4.0, Weight::Bold);
+            text_center(cx, label, r.x + r.w / 2.0, r.y + r.h / 2.0, size, r.w - 3.0, Weight::Bold, if control { cx.fg() } else { cx.muted() });
         }
         if !control {
             let r = inner(rect);
@@ -208,15 +209,15 @@ impl WidgetImpl for Trackpad {
                 crate::ui::shapes::line(b.x + b.w * 0.3, y, b.x + b.w * 0.7, y, 2.0, cx.muted());
             }
         }
-        if !control {
-            return msg(cx, r, "Mouse control is off. Enable it in the widget settings.");
-        }
-        let hint = if self.pad.touching { "" } else { "Drag to move, tap to click, hold to drag" };
         let pad_area = match bar {
             Some(b) if b.x > r.x + 1.0 => Rect::new(r.x, r.y, r.w - b.w, r.h),
             Some(b) => Rect::new(r.x + b.w, r.y, r.w - b.w, r.h),
             None => r,
         };
+        if !control {
+            return msg(cx, pad_area.inset(4.0), "Mouse control is off. Enable it in the widget settings.");
+        }
+        let hint = if self.pad.touching { "" } else { "Drag to move, tap to click, hold to drag" };
         text_center(cx, hint, pad_area.x + pad_area.w / 2.0, pad_area.y + pad_area.h / 2.0, 14.0, pad_area.w - 10.0, Weight::Regular, cx.muted());
         self.drive(r, rect, bar, w);
         // right-click with the right mouse button (desktop preview)

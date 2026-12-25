@@ -1,6 +1,7 @@
 //! Feed `quotas:<providers>|<on>`: usage limits of AI subscriptions.
 //!
-//! * Claude: `GET api.anthropic.com/api/oauth/usage` with the OAuth token Claude Code keeps in
+//! * Claude: the desktop app's own notes ([`super::claude_app`]) while it runs. Without it
+//!   `GET api.anthropic.com/api/oauth/usage` with the OAuth token Claude Code keeps in
 //!   `~/.claude/.credentials.json` (read only, never refreshed: Claude Code does that itself).
 //!   That endpoint soon answers 429, so its pace is adaptive and Claude Code's own `/usage`
 //!   ([`super::claude_cli`]) fills in. The last reading is kept, also across restarts.
@@ -19,6 +20,7 @@ use std::time::Duration;
 use anyhow::Result;
 use serde_json::{json, Value};
 
+use super::claude_app::{AppFile, Note};
 use super::claude_cli;
 use super::util::{iso_ms, mtime_ms, num, severity, tail_text};
 use super::Paths;
@@ -88,7 +90,8 @@ const DIRECT_MAX_MS: i64 = 3_600_000;
 /// Pause between two runs of Claude Code's `/usage`, and after one that failed.
 const CLI_MS: i64 = 900_000;
 const CLI_FAILED_MS: i64 = 1_800_000;
-/// Claude's numbers are shown without a warning for this long.
+/// Claude's numbers are shown without a warning for this long. The desktop app writes its notes
+/// every quarter of an hour.
 const CLAUDE_FRESH_MS: i64 = 1_500_000;
 const CLAUDE_CACHE_MAX_AGE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 const CLAUDE_CACHE_FILE: &str = "claude-quota-cache.json";
@@ -152,6 +155,16 @@ fn read_claude_credentials(path: &Path) -> Result<(String, String, Option<i64>)>
         .ok_or_else(|| anyhow::anyhow!("Claude Code has no sign-in token (log in with `claude`)"))?;
     let plan = claude_plan(o["subscriptionType"].as_str(), o["rateLimitTier"].as_str());
     Ok((token.to_string(), plan, o["expiresAt"].as_i64()))
+}
+
+/// `(organisation, plan label)` of Claude Code's sign-in.
+fn claude_membership(path: &Path) -> (Option<String>, String) {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let v: Value = serde_json::from_str(&text).unwrap_or_default();
+    let o = &v["claudeAiOauth"];
+    let org = o["organizationUuid"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+    let plan = o.is_object().then(|| claude_plan(o["subscriptionType"].as_str(), o["rateLimitTier"].as_str()));
+    (org, plan.unwrap_or_default())
 }
 
 fn claude_plan(sub: Option<&str>, tier: Option<&str>) -> String {
@@ -346,9 +359,55 @@ struct Claude {
     cli_at: i64,
     signed_in: Option<i64>,
     account: String,
+    /// Organisation Claude Code is signed in to, and its plan.
+    org: Option<String>,
+    plan: String,
+    app: AppFile,
+    /// When the five-hour and the weekly window end, from a source that says so.
+    ends: [Option<i64>; 2],
+}
+
+/// Labels of the two limits every source knows.
+const CLAUDE_LIMITS: [&str; 2] = ["5-hour session", "Weekly"];
+
+/// When the two windows of a card end; estimates do not count.
+fn window_ends(card: &Value) -> [Option<i64>; 2] {
+    CLAUDE_LIMITS.map(|label| {
+        let list = card["limits"].as_array()?;
+        let l = list.iter().find(|l| l["label"] == label && l["about"] != true)?;
+        l["resets_at"].as_i64()
+    })
 }
 
 impl Claude {
+    /// Take the desktop app's note unless something newer is known.
+    fn take_note(&mut self, r: &Note, now: i64) {
+        if self.card.as_ref().is_some_and(|c| c["updated_at"].as_i64().unwrap_or(0) >= r.at) {
+            return;
+        }
+        // the exact ends belong to Claude Code's account
+        let ends = if self.org.as_ref() == Some(&r.org) { self.ends } else { [None; 2] };
+        let near = |end: &i64| r.resets_about.is_none_or(|a| (end - a).abs() <= 25 * 60_000);
+        let exact = ends[0].filter(|e| *e > now && r.five_hour > 0.0).filter(near);
+        let mut session = limit(CLAUDE_LIMITS[0], r.five_hour, exact.or(r.resets_about), Some(18_000), None, None);
+        if exact.is_none() && r.resets_about.is_some() {
+            session["about"] = json!(true);
+        }
+        let weekly = limit(CLAUDE_LIMITS[1], r.weekly, ends[1].filter(|e| *e > now), Some(604_800), None, None);
+        self.card = Some(card("claude", "Claude", &self.plan, vec![session, weekly], None, r.at));
+        self.error = None;
+    }
+
+    /// The numbers are fresh, but not when the windows end: worth a question to the endpoint.
+    fn ends_unknown(&self, now: i64) -> bool {
+        let Some(list) = self.card.as_ref().and_then(|c| c["limits"].as_array()) else {
+            return true;
+        };
+        list.iter()
+            .filter(|l| l["percent"].as_f64().unwrap_or(0.0) > 0.0)
+            .any(|l| l["about"] == true || l["resets_at"].as_i64().is_none_or(|r| r <= now))
+    }
+
     /// What the widget gets: the last reading, with the reason next to it once it is old.
     fn shown(&self, now: i64) -> Value {
         let Some(mut c) = self.card.clone() else {
@@ -411,6 +470,7 @@ fn refresh_claude(state: &Mutex<Claude>, http: &HttpClient, data_dir: &Path, pat
     match card {
         Some(c) => {
             let data = json!({ "account": s.account, "card": c });
+            s.ends = window_ends(&c);
             s.card = Some(c);
             s.error = None;
             drop(s);
@@ -695,30 +755,46 @@ impl Quotas {
 
     /// Never blocks for long and never starts two refreshes at once, however many feeds ask.
     fn claude_card(&self, ctx: &ProviderCtx, now: i64) -> Value {
-        let signed_in = mtime_ms(&self.paths.claude_dir().join(".credentials.json"));
-        let start = {
+        let credentials = self.paths.claude_dir().join(".credentials.json");
+        let signed_in = mtime_ms(&credentials);
+        let (start, noted) = {
             let mut s = lock(&self.claude);
             if !s.loaded || s.signed_in != signed_in {
                 let account = claude_account(&self.paths);
                 if s.loaded && s.account != account {
-                    s.card = None;
+                    (s.card, s.ends) = (None, [None; 2]);
                 }
                 if !s.loaded {
                     s.card = cached_claude(&ctx.data_dir, &account, now);
+                    s.ends = s.card.as_ref().map(window_ends).unwrap_or_default();
                 }
+                (s.org, s.plan) = claude_membership(&credentials);
                 // a new or renewed sign-in is tried at once
                 (s.loaded, s.signed_in, s.account) = (true, signed_in, account);
                 (s.next_at, s.direct_at) = (0, 0);
                 s.error = None;
             }
-            let start = !s.busy && s.next_at <= now;
+            let note = s.app.note(&self.paths.claude_app_dirs());
+            let note = note.filter(|r| (-60_000..=CLAUDE_FRESH_MS).contains(&(now - r.at)));
+            let due = match &note {
+                // the app does the work: at most ask when the windows end, once per window
+                Some(r) => {
+                    s.take_note(r, now);
+                    s.org.as_ref() == Some(&r.org) && s.ends_unknown(now) && s.direct_at <= now
+                }
+                None => s.next_at <= now,
+            };
+            let start = !s.busy && due;
             s.busy |= start;
-            start
+            (start, note.is_some())
         };
         if start {
             let (tx, rx) = mpsc::channel();
             let (state, http, dir) = (self.claude.clone(), ctx.http.clone(), ctx.data_dir.clone());
-            let (paths, ep) = (self.paths.clone(), self.ep.clone());
+            let (paths, mut ep) = (self.paths.clone(), self.ep.clone());
+            if noted {
+                ep.claude_cli = None; // no other program for a detail
+            }
             let spawned = std::thread::Builder::new().name("rustbox-claude".into()).spawn(move || {
                 refresh_claude(&state, &http, &dir, &paths, &ep, now);
                 let _ = tx.send(());
@@ -985,6 +1061,63 @@ pub(crate) mod tests {
         let d = q.sample(&ctx(dir.path(), Arc::new(MemSecretStore::new()), 1_701_000), Some("claude|true")).unwrap();
         assert_eq!(hits.load(Ordering::SeqCst), 5, "tried at once");
         assert_eq!(d["providers"][0]["limits"][0]["percent"], 42.5);
+    }
+
+    /// The desktop app's notes come first: no request while they are fresh, except for the end of a
+    /// window, and Claude Code is not started at all.
+    #[test]
+    fn notes_of_the_desktop_app_come_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        const T: i64 = 1_798_178_665_000; // 15:04:25 in Seoul, the window ends at 20:00
+        let minute = 60_000;
+        let note = |samples: &[(i64, u32, u32)]| {
+            let list: Vec<Value> = samples.iter().map(|(t, fh, sd)| json!({"t": t, "org": "org-1", "u": {"fh": fh, "sd": sd}})).collect();
+            let path = home.join("Claude/plan-usage-history.json");
+            write(&path, &json!({"version": 2, "samples": list}).to_string());
+            let time = std::time::SystemTime::UNIX_EPOCH + Duration::from_millis(samples.last().unwrap().0 as u64);
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+        };
+        write(
+            &home.join(".claude/.credentials.json"),
+            r#"{"claudeAiOauth":{"accessToken":"tok","subscriptionType":"pro","organizationUuid":"org-1"}}"#,
+        );
+        let hits = Arc::new(AtomicUsize::new(0));
+        let h2 = hits.clone();
+        let url = serve(move |_, _| match h2.fetch_add(1, Ordering::SeqCst) {
+            0 => (429, "{}".into()),
+            _ => (200, r#"{"limits":[{"kind":"session","percent":12,"resets_at":"2026-12-25T11:00:00Z"},{"kind":"weekly_all","percent":3,"resets_at":"2026-12-28T08:00:00Z"}]}"#.into()),
+        });
+        // a program that must not be started
+        let cli = dir.path().join(if cfg!(windows) { "claude.exe" } else { "claude" });
+        write(&cli, "not a program");
+        let q = quotas(&home, Endpoints { claude: format!("{url}/u"), claude_cli: Some(cli), ..Endpoints::default() });
+        let ask = |now: i64| q.sample(&ctx(dir.path(), Arc::new(MemSecretStore::new()), now as u64), Some("claude|true")).unwrap()["providers"][0].clone();
+
+        note(&[(T, 0, 0), (T + 15 * minute, 8, 1)]);
+        let c = ask(T + 16 * minute);
+        assert_eq!((c["limits"][0]["percent"].as_f64(), c["limits"][1]["percent"].as_f64()), (Some(8.0), Some(1.0)));
+        assert_eq!((c["plan"].as_str(), c["error"].is_null()), (Some("Pro"), true));
+        // the endpoint was busy: the end of the window is an estimate, and says so
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        assert_eq!((c["limits"][0]["resets_at"].as_i64(), c["limits"][0]["about"] == true), (iso_ms("2026-12-25T11:00:00Z"), true));
+        assert!(c["limits"][1]["resets_at"].is_null());
+        // later it answers: exact ends, and its newer numbers
+        let c = ask(T + 27 * minute);
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        assert_eq!((c["limits"][0]["percent"].as_f64(), c["limits"][0]["about"].is_null()), (Some(12.0), true));
+        // from now on the notes are enough for this window
+        for (i, fh) in [(2, 15), (3, 22), (4, 28), (5, 38)] {
+            note(&[(T, 0, 0), (T + 15 * minute, 8, 1), (T + i * 15 * minute, fh, 4)]);
+            let c = ask(T + i * 15 * minute + minute);
+            assert_eq!((c["limits"][0]["percent"].as_f64(), c["error"].is_null()), (Some(f64::from(fh)), true));
+            assert_eq!(c["limits"][0]["resets_at"].as_i64(), iso_ms("2026-12-25T11:00:00Z"));
+            assert_eq!(c["limits"][1]["resets_at"].as_i64(), iso_ms("2026-12-28T08:00:00Z"));
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 2, "no further requests");
+        // the app was closed: after a while the endpoint is asked again
+        let c = ask(T + 110 * minute);
+        assert_eq!((hits.load(Ordering::SeqCst), c["limits"][0]["percent"].as_f64()), (3, Some(12.0)));
     }
 
     #[test]

@@ -68,7 +68,8 @@ pub fn button(cx: &DrawCtx, r: Rect, label: &str, on: bool, enabled: bool) {
         cx.fg()
     };
     let size = (r.h * 0.42).clamp(10.0, 16.0);
-    text_center(cx, label, r.x + r.w / 2.0, r.y + r.h / 2.0, size, r.w - 6.0, Weight::Bold, col);
+    let size = cx.fonts.fit_size(label, size, r.w - 6.0, Weight::Bold).max(9.0);
+    text_center(cx, label, r.x + r.w / 2.0, r.y + r.h / 2.0, size, r.w - 4.0, Weight::Bold, col);
 }
 
 /// Coloured disc with the first letter of `name` (avatars are not loaded on the phone).

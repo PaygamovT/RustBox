@@ -71,7 +71,12 @@ pub fn status_line(w: &WidgetView) -> String {
 pub fn weather_line(w: &WidgetView) -> Option<String> {
     let d = w.first_feed_data()?;
     let t = d["current"]["temperature_2m"].as_f64()?;
-    let text = weather_text(d["current"]["weather_code"].as_i64().unwrap_or(-1));
+    let code = d["current"]["weather_code"].as_i64().unwrap_or(-1);
+    let text = if crate::core::i18n::is_ru() {
+        crate::widgets::weather_personal::icons::describe(code).trim_start_matches('-')
+    } else {
+        weather_text(code)
+    };
     let city = d["city"].as_str().unwrap_or("");
     let mut s = format!("{}°", t.round());
     if !text.is_empty() {
@@ -85,12 +90,6 @@ pub fn weather_line(w: &WidgetView) -> Option<String> {
     Some(s)
 }
 
-fn display_date(d: chrono::NaiveDate) -> String {
-    if crate::core::i18n::lang() != "ru" { return fmt_long_date(d); }
-    let day = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"][d.weekday().num_days_from_monday() as usize];
-    let month = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"][d.month0() as usize];
-    format!("{day}, {} {month}", d.day())
-}
 
 struct Clock;
 
@@ -181,8 +180,10 @@ impl WidgetImpl for Clock {
             cx.fonts.draw(&ap, x, base, size * 0.5, Weight::Regular, cx.muted());
         }
         if show_date {
+            let long = fmt_long_date(t.date());
+            let readable = cx.fonts.width(&long, 8.0, Weight::Regular) <= r.w;
             cx.fonts.draw_fit(
-                &display_date(t.date()),
+                &if readable { long } else { fmt_short_date(t.date()) },
                 if center { r.x + r.w / 2.0 } else { r.x },
                 base + small_sz * 1.6,
                 small_sz * 1.1,
@@ -341,7 +342,11 @@ impl WidgetImpl for WorldClock {
                 let size = cx.fonts.fit_size(&time, big, inner.w, Weight::Bold);
                 let tw = cx.fonts.width(&time, size, Weight::Bold);
                 cx.fonts.draw(&time, cxm - tw / 2.0, inner.y + inner.h * 0.58 + size * 0.3, size, Weight::Bold, cx.fg());
-                cx.fonts.draw_fit(&note, cxm, inner.bottom() - nm * 0.2, nm * 0.85, inner.w, 0.5, Weight::Regular, cx.muted());
+                let ns = nm * 0.85;
+                // "Today, -8h" becomes "-8h" in a narrow column
+                let short = note.split_once(", ").map_or("", |(_, diff)| diff);
+                let note = if cx.fonts.width(&note, ns.min(8.0), Weight::Regular) <= inner.w { &*note } else { short };
+                cx.fonts.draw_fit(note, cxm, inner.bottom() - nm * 0.2, ns, inner.w, 0.5, Weight::Regular, cx.muted());
             }
         }
     }
@@ -355,10 +360,14 @@ impl WidgetImpl for WordClock {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, _w: &WidgetView) {
         let r = cx.inner(rect);
         let t = now_civil();
-        let (lead, main) = time_in_words(t.hour(), t.minute());
+        let (lead, main) = if crate::core::i18n::is_ru() {
+            time_in_russian(t.hour(), t.minute())
+        } else {
+            time_in_words(t.hour(), t.minute())
+        };
         let sm = (r.h * 0.11).clamp(9.0, 16.0);
         cx.fonts.draw_fit(lead, r.x, r.y + sm, sm * 1.1, r.w, 0.0, Weight::Regular, cx.muted());
-        let date = display_date(t.date());
+        let date = fmt_long_date(t.date());
         cx.fonts.draw_fit(&date, r.x, r.bottom(), sm, r.w, 0.0, Weight::Regular, cx.muted());
         // the words, wrapped; the last word (the hour) in the accent colour
         let area = Rect::new(r.x, r.y + sm * 1.6, r.w, (r.h - sm * 3.4).max(10.0));

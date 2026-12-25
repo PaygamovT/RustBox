@@ -5,7 +5,7 @@
 use macroquad::miniquad::{BlendFactor, BlendState, Equation};
 use macroquad::prelude::*;
 
-use super::screen::{screen_height, screen_width};
+use super::screen::{screen_dpi_scale, screen_height, screen_width};
 use super::shapes;
 use crate::core::layout::Rect;
 
@@ -69,9 +69,11 @@ impl Shots {
     /// Start drawing `page` into its picture; finish with [`end`]. `near` = the page in view,
     /// the picture farthest from it makes room.
     pub fn begin(&mut self, page: usize, near: usize) {
+        // every pixel of the screen: clipping counts in those, too
+        let k = screen_dpi_scale();
         let (w, h) = (
-            macroquad::prelude::screen_width() as u32,
-            macroquad::prelude::screen_height() as u32,
+            (screen_width() * k).round() as u32,
+            (screen_height() * k).round() as u32,
         );
         let size = vec2(w as f32, h as f32);
         self.list.retain(|s| s.target.texture.size() == size);

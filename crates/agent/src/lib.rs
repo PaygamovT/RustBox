@@ -8,6 +8,7 @@ pub mod hook_snippets;
 pub mod hostos;
 pub mod mcp;
 pub mod pairing;
+pub mod picture;
 pub mod platform;
 pub mod providers;
 pub mod server;

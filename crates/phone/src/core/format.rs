@@ -111,6 +111,31 @@ pub fn nice_rate_max(v: f64, floor: f64) -> f64 {
     nice_max(v / unit, 1.0) * unit
 }
 
+/// Standard base64 decoding (padding optional, whitespace ignored); `None` on bad characters.
+pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in s.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\n' | b'\r' | b' ' => continue,
+            _ => return None,
+        };
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,5 +193,13 @@ mod tests {
         assert_eq!(nice_max(f64::NAN, 10.0), 10.0);
         assert_eq!(nice_rate_max(4_700_000.0, 0.0), 5.0 * 1024.0 * 1024.0);
         assert_eq!(nice_rate_max(0.0, 100.0 * 1024.0), 100.0 * 1024.0);
+    }
+
+    #[test]
+    fn base64() {
+        assert_eq!(base64_decode("Zm9vYmFy").unwrap(), b"foobar");
+        assert_eq!(base64_decode("Zm9v\nYg==").unwrap(), b"foob");
+        assert_eq!(base64_decode("").unwrap(), b"");
+        assert!(base64_decode("a$").is_none());
     }
 }

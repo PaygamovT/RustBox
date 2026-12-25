@@ -1,16 +1,18 @@
 //! Weather & sky widgets: `weather`, `forecast`, `sun`, `air`, `moon`.
 
 use chrono::{Datelike, Duration as ChronoDuration, NaiveDate, NaiveDateTime};
-use macroquad::prelude::Color;
+use macroquad::prelude::{Color, Vec2};
 use serde_json::Value;
 
 use super::astro;
+use super::detail;
 use super::icons;
 use super::util::title_row;
+use crate::core::i18n::is_ru;
 use crate::core::layout::Rect;
 use crate::ui::shapes::{circle, color, line, polyline, rounded_rect};
 use crate::ui::text::{Align, Weight};
-use crate::widgets::{DrawCtx, WidgetImpl, WidgetRegistry, WidgetView};
+use crate::widgets::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 
 pub fn register(reg: &mut WidgetRegistry) {
     reg.register("weather", || Box::new(Weather));
@@ -45,8 +47,12 @@ pub fn deg(c: f64, f: bool) -> i64 {
     (if f { c * 9.0 / 5.0 + 32.0 } else { c }).round() as i64
 }
 
-fn card_bg(cx: &DrawCtx) -> Color {
-    color(cx.pal.card())
+/// A tap opens the full-screen page.
+fn open_detail(cx: &mut TapCtx, rect: Rect) -> Option<Action> {
+    if !detail::open(cx.view, rect) {
+        cx.toast(if is_ru() { "Погода ещё не загружена" } else { "No weather yet" });
+    }
+    None
 }
 
 struct Weather;
@@ -62,59 +68,103 @@ impl WidgetImpl for Weather {
         let f = fahrenheit(w);
         let code = c["weather_code"].as_i64().unwrap_or(-1);
         let night = c["is_day"].as_i64() == Some(0);
-        let narrow = r.w < 170.0 && r.h > r.w * 0.8;
+        let ru = is_ru();
         let city = d["city"].as_str().unwrap_or("");
         let temp = format!("{}°", deg(c["temperature_2m"].as_f64().unwrap_or(0.0), f));
-        let desc = format!("{} · {}", icons::describe(code), city);
-        let (tx, tw, base, small, align, ax);
-        if narrow {
-            let icon = (r.w * 0.5).min(r.h * 0.3).max(24.0);
-            icons::draw(icons::classify(code), night, r.x + r.w / 2.0, r.y + icon * 0.55, icon, card_bg(cx));
-            let big = (r.h * 0.2).clamp(18.0, 44.0);
-            base = r.y + icon * 1.1 + big;
-            cx.fonts.draw_fit(&temp, r.x + r.w / 2.0, base, big, r.w, 0.5, Weight::Bold, cx.fg());
-            (tx, tw, small, align, ax) = (r.x, r.w, 12.0, Align::Center, 0.5);
-        } else {
-            let icon = (r.h.min(r.w * 0.38) * 0.95).max(24.0);
-            icons::draw(icons::classify(code), night, r.x + icon / 2.0, r.y + r.h / 2.0, icon, card_bg(cx));
-            (tx, tw) = (r.x + icon + 10.0, (r.right() - r.x - icon - 10.0).max(10.0));
-            let big = (r.h * 0.42).clamp(18.0, 56.0);
-            let compact = r.h < 52.0;
-            base = if compact { r.y + r.h * 0.5 + big * 0.3 } else { r.y + r.h * 0.42 };
-            cx.fonts.draw_fit(&temp, tx, base, big, tw, 0.0, Weight::Bold, cx.fg());
-            if compact {
-                return;
-            }
-            (small, align, ax) = ((r.h * 0.15).clamp(11.0, 16.0), Align::Left, 0.0);
-        }
-        let _ = ax;
-        cx.fonts.draw_aligned(&desc, tx, base + small + 6.0, tw, small, align, Weight::Regular, cx.fg());
         let day = &d["daily"];
-        let mut range = String::new();
-        if let (Some(hi), Some(lo)) = (day["temperature_2m_max"][0].as_f64(), day["temperature_2m_min"][0].as_f64()) {
-            range = format!("High {}°  Low {}°", deg(hi, f), deg(lo, f));
+        let range = match (day["temperature_2m_max"][0].as_f64(), day["temperature_2m_min"][0].as_f64()) {
+            (Some(hi), Some(lo)) => Some((deg(hi, f), deg(lo, f))),
+            _ => None,
+        };
+        let kind = icons::classify(code);
+        let small_tile = r.w < 170.0;
+        let compact = r.h < 52.0;
+        if small_tile && !compact {
+            // icon and temperature on top (or above each other in a tall tile), short lines below
+            let tall = r.h > r.w * 1.15;
+            let top = if tall { r.h * 0.6 } else { r.h * 0.46 };
+            if tall {
+                let icon = (top * 0.6).min(r.w * 0.8);
+                icons::draw(kind, night, r.x + r.w / 2.0, r.y + icon * 0.5, icon);
+                cx.fonts.draw_fit(&temp, r.x + r.w / 2.0, r.y + top, (top * 0.36).min(48.0), r.w, 0.5, Weight::Bold, cx.fg());
+            } else {
+                icons::draw(kind, night, r.x + top * 0.5, r.y + top * 0.5, top);
+                cx.fonts.draw_fit(&temp, r.right(), r.y + top * 0.82, top * 0.88, r.w - top - 6.0, 1.0, Weight::Bold, cx.fg());
+            }
+            let mut lines = vec![(icons::describe(code).to_string(), cx.fg())];
+            if let Some((hi, lo)) = range {
+                lines.push((format!("{hi}° / {lo}°"), cx.muted()));
+            }
+            lines.push((city.to_string(), cx.muted()));
+            let step = ((r.bottom() - r.y - top) / lines.len() as f32).min(20.0);
+            for (i, (text, col)) in lines.iter().enumerate() {
+                let (x, anchor) = if tall { (r.x + r.w / 2.0, 0.5) } else { (r.x, 0.0) };
+                cx.fonts.draw_fit(text, x, r.y + top + step * (i as f32 + 0.86), step * 0.86, r.w, anchor, Weight::Regular, *col);
+            }
+            return;
         }
-        let mut feels = format!("Feels like {}°", deg(c["apparent_temperature"].as_f64().unwrap_or(0.0), f));
+        let icon = (r.h.min(r.w * 0.38) * 0.95).max(24.0);
+        icons::draw(kind, night, r.x + icon / 2.0, r.y + r.h / 2.0, icon);
+        let (tx, tw) = (r.x + icon + 10.0, (r.right() - r.x - icon - 10.0).max(10.0));
+        let big = (r.h * 0.42).clamp(18.0, 56.0);
+        let base = if compact { r.y + r.h * 0.5 + big * 0.3 } else { r.y + r.h * 0.42 };
+        cx.fonts.draw_fit(&temp, tx, base, big, tw, 0.0, Weight::Bold, cx.fg());
+        if compact {
+            // a flat bar has room beside the temperature
+            let used = cx.fonts.width(&temp, cx.fonts.fit_size(&temp, big, tw, Weight::Bold), Weight::Bold) + 10.0;
+            if tw - used > 50.0 {
+                let y = r.y + r.h * 0.5;
+                cx.fonts.draw_fit(icons::describe(code), tx + used, y - 2.0, 13.0, tw - used, 0.0, Weight::Regular, cx.fg());
+                let line = range.map_or(city.to_string(), |(hi, lo)| format!("{hi}° / {lo}° · {city}"));
+                cx.fonts.draw_fit(&line, tx + used, y + 13.0, 12.0, tw - used, 0.0, Weight::Regular, cx.muted());
+            }
+            return;
+        }
+        let small = (r.h * 0.15).clamp(11.0, 16.0);
+        let line = |text: &str, y: f32, size: f32, col| {
+            // a little smaller rather than cut off
+            let size = cx.fonts.fit_size(text, size, tw, Weight::Regular).max(size * 0.72);
+            cx.fonts.draw_aligned(text, tx, y, tw, size, Align::Left, Weight::Regular, col);
+        };
+        // the city beside the temperature when both do not fit into one line
+        let what = icons::describe(code);
+        let both = format!("{what} · {city}");
+        let together = cx.fonts.fit_size(&both, small, tw, Weight::Regular) >= small * 0.85;
+        if !together {
+            let used = cx.fonts.width(&temp, cx.fonts.fit_size(&temp, big, tw, Weight::Bold), Weight::Bold) + 12.0;
+            cx.fonts.draw_fit(city, tx + used, base, small, (tw - used).max(10.0), 0.0, Weight::Regular, cx.muted());
+        }
+        line(if together { &both } else { what }, base + small + 6.0, small, cx.fg());
+        let range = range.map_or(String::new(), |(hi, lo)| if ru { format!("Макс {hi}°  мин {lo}°") } else { format!("High {hi}°  Low {lo}°") });
+        let mut feels = c["apparent_temperature"].as_f64().map_or(String::new(), |v| {
+            format!("{} {}°", if ru { "Ощущается как" } else { "Feels like" }, deg(v, f))
+        });
         if w.opt_bool("humidity", false) {
-            if let Some(rh) = c["relative_humidity_2m"].as_f64() {
-                feels += &format!(" · {}% humidity", rh.round());
+            if let Some(rh) = c["relative_humidity_2m"].as_f64().map(f64::round) {
+                feels += &if ru { format!(" · влажность {rh}%") } else { format!(" · {rh}% humidity") };
             }
         }
         let line_y = base + 2.0 * small + 10.0;
         if r.h >= 76.0 {
-            cx.fonts.draw_aligned(&range, tx, line_y, tw, small - 1.0, align, Weight::Regular, cx.muted());
-            cx.fonts.draw_aligned(&feels, tx, line_y + small + 3.0, tw, small - 1.0, align, Weight::Regular, cx.muted());
+            line(&range, line_y, small - 1.0, cx.muted());
+            line(&feels, line_y + small + 3.0, small - 1.0, cx.muted());
         } else {
             let both = if range.is_empty() { feels } else { format!("{range} · {feels}") };
-            cx.fonts.draw_aligned(&both, tx, line_y, tw, small - 1.0, align, Weight::Regular, cx.muted());
+            line(&both, line_y, small - 1.0, cx.muted());
         }
+    }
+
+    fn on_tap(&mut self, cx: &mut TapCtx, rect: Rect, _pos: Vec2) -> Option<Action> {
+        open_detail(cx, rect)
     }
 }
 
 /// Short weekday name of `YYYY-MM-DD`.
-fn weekday(day: &str) -> String {
+pub fn weekday(day: &str, ru: bool) -> String {
+    const EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    const RU: [&str; 7] = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
     NaiveDate::parse_from_str(day, "%Y-%m-%d")
-        .map(|d| ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][d.weekday().num_days_from_monday() as usize].to_string())
+        .map(|d| (if ru { RU } else { EN })[d.weekday().num_days_from_monday() as usize].to_string())
         .unwrap_or_default()
 }
 
@@ -127,7 +177,7 @@ impl WidgetImpl for Forecast {
             Ok(d) => d,
             Err(m) => return message(cx, r, &m),
         };
-        let ru = crate::core::i18n::lang() == "ru";
+        let ru = is_ru();
         let daily = w.opt_str("mode") == Some("daily");
         let f = fahrenheit(w);
         let vertical = rect.h > rect.w * 0.9;
@@ -154,7 +204,10 @@ impl WidgetImpl for Forecast {
             for i in 0..times.len().min(n) {
                 let Some(hi) = dd["temperature_2m_max"][i].as_f64() else { break };
                 cells.push(Cell {
-                    label: if i == 0 { "Today".into() } else { weekday(times[i].as_str().unwrap_or("")) },
+                    label: match i {
+                        0 => if ru { "Сегодня" } else { "Today" }.into(),
+                        _ => weekday(times[i].as_str().unwrap_or(""), ru),
+                    },
                     code: dd["weather_code"][i].as_i64().unwrap_or(-1),
                     day: true,
                     t: format!("{}°", deg(hi, f)),
@@ -182,45 +235,61 @@ impl WidgetImpl for Forecast {
         let title = if ru { if daily {"Прогноз"} else {"По часам"} } else if !daily { "Next hours" } else if cells.len() >= 7 { "7-day forecast" } else { "Forecast" };
         title_row(cx, r, title, d["city"].as_str().unwrap_or(""));
         if cells.is_empty() {
-            return message(cx, body, "No forecast");
+            return message(cx, body, if ru { "Прогноза нет" } else { "No forecast" });
         }
-        for (i, c) in cells.iter().enumerate() {
-            let rain = c.rain.filter(|p| *p >= 20).map(|p| format!("{p}%"));
-            if vertical {
-                let cell_r = Rect::new(body.x, body.y + i as f32 * (body.h / cells.len() as f32), body.w, body.h / cells.len() as f32);
-                let cy = cell_r.y + cell_r.h / 2.0;
-                let ts = (cell_r.h * 0.42).clamp(11.0, 16.0);
-                cx.fonts.draw_aligned(&c.label, cell_r.x, cy + ts * 0.35, 44.0, ts, Align::Left, Weight::Regular, cx.muted());
-                icons::draw(icons::classify(c.code), !c.day, cell_r.x + 62.0, cy, (cell_r.h * 0.8).min(28.0), card_bg(cx));
+        let rain = |c: &Cell| c.rain.filter(|p| *p >= 20).map(|p| format!("{p}%"));
+        if vertical {
+            let row = body.h / cells.len() as f32;
+            let ts = (row * 0.42).clamp(11.0, 16.0);
+            for (i, c) in cells.iter().enumerate() {
+                let cy = body.y + row * (i as f32 + 0.5);
+                let base = cy + ts * 0.35;
+                cx.fonts.draw_fit(&c.label, body.x, base, ts, 46.0, 0.0, Weight::Regular, cx.muted());
+                icons::draw(icons::classify(c.code), !c.day, body.x + 62.0, cy, (row * 0.8).min(28.0));
                 let temp = match &c.lo {
-                    Some(lo) => format!("{} {}", c.t, lo),
+                    Some(lo) => format!("{}  {}", c.t, lo),
                     None => c.t.clone(),
                 };
-                cx.fonts.draw_aligned(&temp, cell_r.x + 84.0, cy + ts * 0.35, cell_r.w - 84.0 - 44.0, ts, Align::Left, Weight::Bold, cx.fg());
-                if let Some(rn) = rain {
-                    cx.fonts.draw_aligned(&rn, cell_r.x, cy + ts * 0.35, cell_r.w, ts - 2.0, Align::Right, Weight::Regular, color(icons_rain()));
-                }
-            } else {
-                let cw = body.w / cells.len() as f32;
-                let used = body.h.min(if daily { 132.0 } else { 108.0 });
-                let cell_r = Rect::new(body.x + i as f32 * cw, body.y + (body.h - used) * 0.5, cw, used);
-                let mid = cell_r.x + cw / 2.0;
-                let unit = (cell_r.h / 4.2).clamp(11.0, 20.0);
-                cx.fonts.draw_fit(&c.label, mid, cell_r.y + unit, unit - 1.0, cw - 2.0, 0.5, Weight::Regular, cx.muted());
-                let isz = (cw * 0.7).min(cell_r.h * 0.35).max(16.0);
-                icons::draw(icons::classify(c.code), !c.day, mid, cell_r.y + unit * 1.4 + isz / 2.0, isz, card_bg(cx));
-                let ty = cell_r.y + unit * 1.6 + isz + unit;
-                cx.fonts.draw_fit(&c.t, mid, ty, unit + 1.0, cw - 2.0, 0.5, Weight::Bold, cx.fg());
-                if let Some(lo) = &c.lo {
-                    cx.fonts.draw_fit(lo, mid, ty + unit, unit - 2.0, cw - 2.0, 0.5, Weight::Regular, cx.muted());
-                }
-                if let Some(rn) = rain {
-                    if ty + unit * 2.0 < cell_r.bottom() + 2.0 {
-                        cx.fonts.draw_fit(&rn, mid, ty + unit * 2.0 - 1.0, unit - 3.0, cw - 2.0, 0.5, Weight::Regular, color(icons_rain()));
-                    }
+                cx.fonts.draw_fit(&temp, body.x + 82.0, base, ts, (body.w - 82.0 - 34.0).max(20.0), 0.0, Weight::Bold, cx.fg());
+                if let Some(rn) = rain(c) {
+                    cx.fonts.draw_fit(&rn, body.right(), base, ts - 2.0, 32.0, 1.0, Weight::Regular, color(icons_rain()));
                 }
             }
+            return;
         }
+        // columns: every row gets its share of the height, so nothing leaves the card
+        let any_rain = cells.iter().any(|c| rain(c).is_some());
+        let wet = any_rain && body.h >= if daily { 84.0 } else { 66.0 };
+        let shares = [1.2, 2.0, 1.35, if daily { 1.15 } else { 0.0 }, if wet { 1.05 } else { 0.0 }];
+        let unit = (body.h / shares.iter().sum::<f32>()).min(24.0);
+        let top = body.y + (body.h - unit * shares.iter().sum::<f32>()) / 2.0;
+        let cw = body.w / cells.len() as f32;
+        // one size for all labels, "Today" included
+        let label = cells.iter().fold(unit * 0.95, |s, c| s.min(cx.fonts.fit_size(&c.label, s, cw - 3.0, Weight::Regular)));
+        // one size for the temperatures too, with air between "-10°" and "-11°"
+        let degrees = cells.iter().fold(unit * 1.12, |s, c| s.min(cx.fonts.fit_size(&c.t, s, cw * 0.82, Weight::Bold)));
+        for (i, c) in cells.iter().enumerate() {
+            let mid = body.x + cw * (i as f32 + 0.5);
+            let mut y = top;
+            let mut next = |share: f32| {
+                y += unit * share;
+                y
+            };
+            cx.fonts.draw_fit(&c.label, mid, next(shares[0]) - unit * 0.3, label, cw, 0.5, Weight::Regular, cx.muted());
+            let icon = (unit * 1.9).min(cw * 0.86);
+            icons::draw(icons::classify(c.code), !c.day, mid, next(shares[1]) - unit, icon);
+            cx.fonts.draw_fit(&c.t, mid, next(shares[2]) - unit * 0.26, degrees, cw, 0.5, Weight::Bold, cx.fg());
+            if let Some(lo) = &c.lo {
+                cx.fonts.draw_fit(lo, mid, next(shares[3]) - unit * 0.26, degrees * 0.85, cw * 0.86, 0.5, Weight::Regular, cx.muted());
+            }
+            if let (true, Some(rn)) = (wet, rain(c)) {
+                cx.fonts.draw_fit(&rn, mid, next(shares[4]) - unit * 0.26, unit * 0.85, cw - 2.0, 0.5, Weight::Regular, color(icons_rain()));
+            }
+        }
+    }
+
+    fn on_tap(&mut self, cx: &mut TapCtx, rect: Rect, _pos: Vec2) -> Option<Action> {
+        open_detail(cx, rect)
     }
 }
 
@@ -228,13 +297,16 @@ fn icons_rain() -> [u8; 3] {
     [96, 165, 250]
 }
 
-fn parse_local(s: &str) -> Option<NaiveDateTime> {
+pub fn parse_local(s: &str) -> Option<NaiveDateTime> {
     NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M").ok()
 }
 
 /// "7h 12m" for a number of minutes.
-pub fn dur_text(minutes: i64) -> String {
+pub fn dur_text(minutes: i64, ru: bool) -> String {
     let m = minutes.max(0);
+    if ru {
+        return if m >= 60 { format!("{} ч {:02} м", m / 60, m % 60) } else { format!("{m} мин") };
+    }
     if m >= 60 {
         format!("{}h {:02}m", m / 60, m % 60)
     } else {
@@ -253,7 +325,8 @@ pub fn day_fraction(now: NaiveDateTime, rise: NaiveDateTime, set: NaiveDateTime)
 
 /// The local time at the forecast's location from the phone's UTC clock.
 pub fn local_now(utc_offset_seconds: i64) -> NaiveDateTime {
-    chrono::Utc::now().naive_utc() + ChronoDuration::seconds(utc_offset_seconds)
+    let utc = chrono::DateTime::from_timestamp_millis(crate::core::clock::now_ms());
+    utc.unwrap_or_default().naive_utc() + ChronoDuration::seconds(utc_offset_seconds)
 }
 
 fn moon_disc(cx: &DrawCtx, mid: (f32, f32), radius: f32, p: astro::Phase) {
@@ -276,6 +349,7 @@ impl WidgetImpl for SunMoon {
         let day = &d["daily"];
         let rise = day["sunrise"][0].as_str().and_then(parse_local);
         let set = day["sunset"][0].as_str().and_then(parse_local);
+        let ru = is_ru();
         let (Some(rise), Some(set)) = (rise, set) else {
             return message(cx, r, "Weather unavailable");
         };
@@ -285,18 +359,19 @@ impl WidgetImpl for SunMoon {
         let now = local_now(d["utc_offset_seconds"].as_i64().unwrap_or(0));
         let f = day_fraction(now, rise, set);
         let daylight = day["daylight_duration"][0].as_f64().map_or((set - rise).num_minutes(), |s| (s / 60.0) as i64);
-        let mut sub = format!("Day {}", dur_text(daylight));
+        let mut sub = format!("{} {}", if ru { "День" } else { "Day" }, dur_text(daylight, ru));
         if let Some(uv) = day["uv_index_max"][0].as_f64() {
-            sub += &format!(" · UV {}", uv.round());
+            sub += &format!(" · {} {}", if ru { "УФ" } else { "UV" }, uv.round());
         }
-        title_row(cx, r, "Sun & moon", &sub);
+        title_row(cx, r, if ru { "Солнце и луна" } else { "Sun & moon" }, &sub);
 
-        let p = astro::phase(chrono::Utc::now().timestamp_millis() as f64);
+        let p = astro::phase(crate::core::clock::now_ms() as f64);
         let compact = r.h < 110.0;
         let moon_h = if compact { 0.0 } else { 22.0 };
-        let narrow = r.w < 230.0;
-        let text_h = if narrow { 46.0 } else { 18.0 };
-        let arc_area = Rect::new(r.x, r.y + 22.0, r.w, (r.h - 22.0 - text_h - moon_h - 4.0).max(24.0));
+        let narrow = r.w < 260.0;
+        // the times, and in a narrow tile the sentence below them
+        let text_h = if narrow { 31.0 } else { 17.0 };
+        let arc_area = Rect::new(r.x, r.y + 19.0, r.w, (r.h - 19.0 - text_h - moon_h).max(14.0));
         let a = (arc_area.w * 0.46).min(arc_area.h * 1.6);
         let b = (arc_area.h - 8.0).min(a * 0.8);
         let (mx, base) = (arc_area.x + arc_area.w / 2.0, arc_area.bottom() - 2.0);
@@ -318,7 +393,7 @@ impl WidgetImpl for SunMoon {
         let sp = pts(f as f32, f as f32)[0];
         circle(sp.0, sp.1, 6.0, if night { cx.muted() } else { sun_col });
 
-        let ty = arc_area.bottom() + text_h - 4.0;
+        let ty = arc_area.bottom() + 14.0;
         let hm = |t: NaiveDateTime| t.format("%H:%M").to_string();
         // drawn arrows: Android's text font has none
         crate::ui::shapes::arrow(r.x + 5.0, ty - 5.0, 8.0, true, cx.muted());
@@ -326,14 +401,15 @@ impl WidgetImpl for SunMoon {
         cx.fonts.draw_aligned(&hm(rise), r.x + 14.0, ty, r.w / 3.0, 13.0, Align::Left, Weight::Regular, cx.fg());
         cx.fonts.draw_aligned(&hm(set), r.x, ty, r.w - 14.0, 13.0, Align::Right, Weight::Regular, cx.fg());
         let mid_text = if now < rise {
-            format!("Rises in {}", dur_text((rise - now).num_minutes()))
+            format!("{} {}", if ru { "Восход через" } else { "Rises in" }, dur_text((rise - now).num_minutes(), ru))
         } else if now > set {
-            "After sunset".to_string()
+            if ru { "Солнце зашло" } else { "After sunset" }.to_string()
         } else {
-            format!("{} of light left", dur_text((set - now).num_minutes()))
+            let left = dur_text((set - now).num_minutes(), ru);
+            if ru { format!("До заката {left}") } else { format!("{left} of light left") }
         };
-        let mid_y = if narrow { ty + 13.0 } else { ty };
-        cx.fonts.draw_aligned(&mid_text, r.x, mid_y, r.w, 13.0, Align::Center, Weight::Bold, cx.fg());
+        let (mid_y, room) = if narrow { (ty + 14.0, r.w) } else { (ty, r.w - 116.0) };
+        cx.fonts.draw_fit(&mid_text, r.x + r.w / 2.0, mid_y, 13.0, room, 0.5, Weight::Bold, cx.fg());
         if !compact {
             let my = r.bottom() - 9.0;
             moon_disc(cx, (r.x + 9.0, my - 2.0), 8.0, p);
@@ -353,6 +429,16 @@ pub const AQI_BANDS: [(f64, &str, [u8; 3]); 6] = [
     (1e9, "Extremely poor", [168, 85, 247]),
 ];
 
+/// Name of the band `aqi` falls into.
+pub fn aqi_name(aqi: f64, ru: bool) -> &'static str {
+    const RU: [&str; 6] = ["Хорошо", "Нормально", "Умеренно", "Плохо", "Очень плохо", "Опасно"];
+    match AQI_BANDS.iter().position(|b| aqi <= b.0) {
+        Some(i) if ru => RU[i],
+        Some(i) => AQI_BANDS[i].1,
+        None => "",
+    }
+}
+
 pub fn aqi_band(aqi: f64) -> Option<(&'static str, [u8; 3])> {
     if !aqi.is_finite() || aqi < 0.0 {
         return None;
@@ -369,10 +455,15 @@ impl WidgetImpl for Air {
             Ok(d) => d,
             Err(m) => return message(cx, r, &m),
         };
-        let skip = title_row(cx, r, "Air quality", d["city"].as_str().unwrap_or(""));
+        let ru = is_ru();
+        let skip = title_row(cx, r, if ru { "Воздух" } else { "Air quality" }, d["city"].as_str().unwrap_or(""));
         let body = Rect::new(r.x, r.y + skip, r.w, r.h - skip);
         let band = d["aqi"].as_f64().and_then(aqi_band);
-        let (col, label) = band.map_or((cx.muted(), "Unavailable".to_string()), |(l, c)| (color(c), format!("{l} · European AQI")));
+        let none = if ru { "Нет данных" } else { "Unavailable" };
+        let (col, label) = match (band, d["aqi"].as_f64()) {
+            (Some((_, c)), Some(v)) => (color(c), format!("{} · {}", aqi_name(v, ru), if ru { "индекс AQI" } else { "European AQI" })),
+            _ => (cx.muted(), none.to_string()),
+        };
         let chips: Vec<String> = [("PM2.5", "pm2_5"), ("PM10", "pm10"), ("O₃", "ozone"), ("NO₂", "no2")]
             .iter()
             .filter_map(|(n, k)| d[*k].as_f64().map(|v| format!("{n} {}", v.round())))
@@ -406,8 +497,9 @@ struct Moon;
 impl WidgetImpl for Moon {
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, _w: &WidgetView) {
         let r = cx.inner(rect);
-        let p = astro::phase(chrono::Utc::now().timestamp_millis() as f64);
-        let skip = title_row(cx, r, "Moon", "");
+        let p = astro::phase(crate::core::clock::now_ms() as f64);
+        let ru = is_ru();
+        let skip = title_row(cx, r, if ru { "Луна" } else { "Moon" }, "");
         let body = Rect::new(r.x, r.y + skip, r.w, r.h - skip);
         let radius = (body.h.min(body.w * 0.4) / 2.0).max(14.0);
         moon_disc(cx, (body.x + radius, body.y + body.h / 2.0), radius, p);
@@ -419,12 +511,13 @@ impl WidgetImpl for Moon {
         if lines == 2 {
             y -= size * 0.4;
         }
-        cx.fonts.draw_aligned(p.name(), tx, y, tw, size, Align::Left, Weight::Bold, cx.fg());
-        cx.fonts.draw_aligned(&format!("{}% lit", (p.illum * 100.0).round()), tx, y + size * 1.3, tw, size - 3.0, Align::Left, Weight::Regular, cx.muted());
+        cx.fonts.draw_fit(p.name(), tx, y, size, tw, 0.0, Weight::Bold, cx.fg());
+        let lit = (p.illum * 100.0).round();
+        cx.fonts.draw_fit(&if ru { format!("Освещена на {lit}%") } else { format!("{lit}% lit") }, tx, y + size * 1.3, size - 3.0, tw, 0.0, Weight::Regular, cx.muted());
         if lines == 3 {
             let (full, new) = p.days_to_full_and_new();
-            let next = if p.waxing() { astro::next_text("Full moon", full) } else { astro::next_text("New moon", new) };
-            cx.fonts.draw_aligned(&next, tx, y + size * 2.5, tw, size - 4.0, Align::Left, Weight::Regular, cx.muted());
+            let next = if p.waxing() { astro::next_text(true, full, ru) } else { astro::next_text(false, new, ru) };
+            cx.fonts.draw_fit(&next, tx, y + size * 2.5, size - 4.0, tw, 0.0, Weight::Regular, cx.muted());
         }
     }
 }
@@ -451,9 +544,10 @@ mod tests {
         assert_eq!(day_fraction(t("2026-12-18T06:00"), rise, set), 0.0);
         assert!((day_fraction(t("2026-12-18T12:00"), rise, set) - 0.5).abs() < 1e-9);
         assert_eq!(day_fraction(t("2026-12-18T20:00"), rise, set), 1.0);
-        assert_eq!(dur_text(432), "7h 12m");
-        assert_eq!(dur_text(9), "9m");
-        assert_eq!(dur_text(-4), "0m");
+        assert_eq!(dur_text(432, false), "7h 12m");
+        assert_eq!(dur_text(9, false), "9m");
+        assert_eq!(dur_text(-4, false), "0m");
+        assert_eq!((dur_text(432, true), dur_text(9, true)), ("7 ч 12 м".into(), "9 мин".into()));
     }
 
     #[test]
@@ -463,13 +557,15 @@ mod tests {
         assert_eq!(aqi_band(34.0).unwrap().0, "Fair");
         assert_eq!(aqi_band(75.0).unwrap().0, "Poor");
         assert_eq!(aqi_band(130.0).unwrap().0, "Extremely poor");
+        assert_eq!((aqi_name(34.0, false), aqi_name(34.0, true), aqi_name(130.0, true)), ("Fair", "Нормально", "Опасно"));
         assert!(aqi_band(f64::NAN).is_none());
         assert!(aqi_band(-1.0).is_none());
     }
 
     #[test]
     fn weekday_names() {
-        assert_eq!(weekday("2026-12-18"), "Fri");
-        assert_eq!(weekday("garbage"), "");
+        assert_eq!(weekday("2026-12-18", false), "Fri");
+        assert_eq!(weekday("2026-12-18", true), "Пт");
+        assert_eq!(weekday("garbage", false), "");
     }
 }

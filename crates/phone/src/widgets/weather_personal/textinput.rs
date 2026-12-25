@@ -9,6 +9,7 @@
 #![allow(clippy::missing_const_for_thread_local)] // reported even for the `const` initializer
 
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use macroquad::prelude::*;
 use crate::ui::screen::{mouse_position};
@@ -16,6 +17,7 @@ use serde_json::Value;
 
 use crate::core::layout::Rect;
 use crate::core::model::Palette;
+use crate::core::phrases::tr;
 use crate::ui::shapes::{color, rounded_rect, with_alpha};
 use crate::ui::text::{Align, Fonts, Weight};
 
@@ -40,6 +42,8 @@ pub enum Key {
     Enter,
     Shift,
     Symbols,
+    /// Between the letters of the panel's language and the Latin ones.
+    Lang,
     Space,
     Save,
     Cancel,
@@ -53,6 +57,9 @@ pub struct Editor {
     pub max_len: usize,
     pub shift: bool,
     pub symbols: bool,
+    /// Letters of the panel's language, when it does not write with the Latin ones.
+    pub native: Option<Letters>,
+    pub latin: bool,
 }
 
 /// What a key press asks the shell to do.
@@ -71,7 +78,13 @@ impl Editor {
             max_len,
             shift: false,
             symbols: false,
+            native: native_letters(crate::core::i18n::lang()),
+            latin: LATIN.load(Ordering::Relaxed),
         }
+    }
+
+    fn letters(&self) -> Letters {
+        self.native.filter(|_| !self.latin).unwrap_or(LATIN_LETTERS)
     }
 
     fn push(&mut self, c: char) {
@@ -99,6 +112,10 @@ impl Editor {
             Key::Enter | Key::Save => return Outcome::Save,
             Key::Shift => self.shift = !self.shift,
             Key::Symbols => self.symbols = !self.symbols,
+            Key::Lang => {
+                self.symbols = false;
+                self.latin = !self.latin;
+            }
             Key::Cancel => return Outcome::Cancel,
         }
         Outcome::Editing
@@ -113,18 +130,35 @@ pub struct KeyBtn {
     pub label: String,
 }
 
-const LETTERS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"];
-const SYMBOLS: [&str; 4] = ["1234567890", "-/:;()$&@\"", ".,?!'#%+=*", "[]{}<>_"];
+/// The three rows of letters.
+type Letters = [&'static str; 3];
+const LATIN_LETTERS: Letters = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+const DIGITS: &str = "1234567890";
+const SYMBOLS: Letters = ["-/:;()$&@\"", ".,?!'#%+=*", "[]{}<>_"];
+
+/// The alphabet used last, for the next text.
+static LATIN: AtomicBool = AtomicBool::new(false);
+
+fn native_letters(lang: &str) -> Option<Letters> {
+    match lang {
+        "ru" => Some(["йцукенгшщзхъ", "фывапролджэ", "ячсмитьбюё"]),
+        "uk" => Some(["йцукенгшщзхї", "фівапролджє", "ячсмитьбюґ"]),
+        _ => None,
+    }
+}
 
 /// Keyboard keys laid out inside `area` (5 rows).
-pub fn layout(area: Rect, symbols: bool, multiline: bool) -> Vec<KeyBtn> {
-    let rows = if symbols { SYMBOLS } else { LETTERS };
+pub fn layout(area: Rect, ed: &Editor) -> Vec<KeyBtn> {
+    let rows = if ed.symbols { SYMBOLS } else { ed.letters() };
     let gap = 4.0;
     let row_h = (area.h - gap * 4.0) / 5.0;
-    let unit = (area.w - gap * 10.0) / 11.0;
     let mut out = Vec::new();
     let mut push_row = |ri: usize, items: Vec<(Key, String, f32)>| {
-        let total: f32 = items.iter().map(|i| i.2).sum::<f32>() * unit + gap * (items.len() as f32 - 1.0);
+        // 11 keys fill the width; a longer row gets narrower keys
+        let units = items.iter().map(|i| i.2).sum::<f32>();
+        let gaps = gap * (items.len() as f32 - 1.0);
+        let unit = ((area.w - gap * 10.0) / 11.0).min((area.w - gaps) / units);
+        let total = units * unit + gaps;
         let mut x = area.x + (area.w - total) / 2.0;
         let y = area.y + ri as f32 * (row_h + gap);
         for (key, label, units) in items {
@@ -136,25 +170,28 @@ pub fn layout(area: Rect, symbols: bool, multiline: bool) -> Vec<KeyBtn> {
     let chars = |s: &str| -> Vec<(Key, String, f32)> {
         s.chars().map(|c| (Key::Char(c), c.to_string(), 1.0)).collect()
     };
-    let mut r0 = chars(rows[0]);
+    let mut r0 = chars(DIGITS);
     r0.push((Key::Backspace, "<-".into(), 1.0));
     push_row(0, r0);
-    push_row(1, chars(rows[1]));
-    push_row(2, chars(rows[2]));
+    push_row(1, chars(rows[0]));
+    push_row(2, chars(rows[1]));
     let mut r3 = vec![(Key::Shift, "Aa".to_string(), 1.5)];
-    r3.extend(chars(rows[3]));
+    r3.extend(chars(rows[2]));
     r3.push((Key::Backspace, "<-".into(), 1.5));
     push_row(3, r3);
-    push_row(
-        4,
-        vec![
-            (Key::Symbols, if symbols { "abc".into() } else { "?123".into() }, 1.5),
-            (Key::Char(','), ",".into(), 1.0),
-            (Key::Space, "space".into(), 5.0),
-            (Key::Char('.'), ".".into(), 1.0),
-            (Key::Enter, if multiline { "new line".into() } else { "OK".into() }, 2.0),
-        ],
-    );
+    let first = |l: Letters| l[0].chars().take(3).collect::<String>();
+    let mut r4 = vec![(Key::Symbols, if ed.symbols { first(ed.letters()) } else { "?123".into() }, 1.5)];
+    if let Some(native) = ed.native {
+        // names the letters it switches to
+        r4.push((Key::Lang, first(if ed.latin { native } else { LATIN_LETTERS }), 1.3));
+    }
+    r4.extend([
+        (Key::Char(','), ",".into(), 1.0),
+        (Key::Space, tr("space").into_owned(), if ed.native.is_some() { 3.7 } else { 5.0 }),
+        (Key::Char('.'), ".".into(), 1.0),
+        (Key::Enter, if ed.multiline { tr("new line").into_owned() } else { "OK".into() }, 2.0),
+    ]);
+    push_row(4, r4);
     out
 }
 
@@ -185,7 +222,11 @@ pub fn is_open() -> bool {
 
 /// Close the editor without saving.
 pub fn close() {
-    SESSION.with(|s| *s.borrow_mut() = None);
+    SESSION.with(|s| {
+        if let Some(s) = s.borrow_mut().take() {
+            LATIN.store(s.ed.latin, Ordering::Relaxed);
+        }
+    });
 }
 
 /// Debug builds only: `RUSTBOX_TEXTINPUT_DEMO=1` opens the editor once at start-up (for screenshots).
@@ -234,7 +275,7 @@ pub fn frame(fonts: &Fonts, pal: Palette, w: f32, h: f32) -> Option<(String, Str
         let mut slot = cell.borrow_mut();
         let sess = slot.as_mut()?;
         let (bar, text_r, kb_r) = regions(w, h);
-        let keys = layout(kb_r, sess.ed.symbols, sess.ed.multiline);
+        let keys = layout(kb_r, &sess.ed);
         let (cancel_r, save_r) = bar_buttons(bar);
         let (mx, my) = mouse_position();
         let down = is_mouse_button_down(MouseButton::Left);
@@ -272,13 +313,13 @@ pub fn frame(fonts: &Fonts, pal: Palette, w: f32, h: f32) -> Option<(String, Str
         // --- drawing
         let (bg, fg, muted, accent) = (color(pal.bg), color(pal.fg), color(pal.muted()), color(pal.accent));
         draw_rectangle(0.0, 0.0, w, h, bg);
-        fonts.draw_aligned(&sess.req.title, bar.x + 4.0, bar.y + 23.0, bar.w - 2.0 * 130.0, 16.0, Align::Left, Weight::Bold, fg);
+        fonts.draw_aligned(&tr(&sess.req.title), bar.x + 4.0, bar.y + 23.0, bar.w - 2.0 * 130.0, 16.0, Align::Left, Weight::Bold, fg);
         for (r, label, primary) in [(cancel_r, "Cancel", false), (save_r, "Save", true)] {
             let hot = down && r.contains(mx, my);
             let fill = if primary { accent } else { color(crate::core::model::mix(pal.card(), pal.fg, 0.12)) };
             rounded_rect(r, 8.0, if hot { with_alpha(pal.fg, 0.5) } else { fill });
             let tc = if primary { color(pal.bg) } else { fg };
-            fonts.draw_aligned(label, r.x, r.y + 22.0, r.w, 15.0, Align::Center, Weight::Bold, tc);
+            fonts.draw_fit(&tr(label), r.x + r.w / 2.0, r.y + 22.0, 15.0, r.w - 10.0, 0.5, Weight::Bold, tc);
         }
         rounded_rect(text_r, 8.0, color(pal.card()));
         let size = 16.0;
@@ -294,7 +335,7 @@ pub fn frame(fonts: &Fonts, pal: Palette, w: f32, h: f32) -> Option<(String, Str
             y += line_h;
         }
         if sess.ed.text.is_empty() {
-            fonts.draw("Type with the keyboard below", text_r.x + 8.0, text_r.y + 6.0 + size, size, Weight::Regular, muted);
+            fonts.draw(&tr("Type with the keyboard below"), text_r.x + 8.0, text_r.y + 6.0 + size, size, Weight::Regular, muted);
         }
         if (get_time() * 2.0) as i64 % 2 == 0 {
             let cy = y - line_h;
@@ -322,7 +363,7 @@ pub fn frame(fonts: &Fonts, pal: Palette, w: f32, h: f32) -> Option<(String, Str
             };
             let tc = if on { color(pal.bg) } else { fg };
             let ts = (k.rect.h * 0.46).clamp(11.0, 20.0);
-            fonts.draw_aligned(&label, k.rect.x, k.rect.y + k.rect.h / 2.0 + ts * 0.35, k.rect.w, ts, Align::Center, Weight::Regular, tc);
+            fonts.draw_fit(&label, k.rect.x + k.rect.w / 2.0, k.rect.y + k.rect.h / 2.0 + ts * 0.35, ts, k.rect.w - 6.0, 0.5, Weight::Regular, tc);
         }
 
         match out {
@@ -338,6 +379,7 @@ pub fn frame(fonts: &Fonts, pal: Palette, w: f32, h: f32) -> Option<(String, Str
         }
         Some(text) => {
             let sess = SESSION.with(|s| s.borrow_mut().take())?;
+            LATIN.store(sess.ed.latin, Ordering::Relaxed);
             let doc = (sess.req.finish)(text);
             Some((sess.req.page, sess.req.widget, doc))
         }
@@ -383,16 +425,29 @@ mod tests {
         e.press(Key::Shift);
         e.press(Key::Char('@'));
         assert_eq!(e.text, "@");
-        assert!(layout(Rect::new(0.0, 0.0, 400.0, 200.0), true, false)
-            .iter()
-            .any(|k| k.key == Key::Char('@')));
+        assert!(layout(Rect::new(0.0, 0.0, 400.0, 200.0), &e).iter().any(|k| k.key == Key::Char('@')));
+    }
+
+    #[test]
+    fn russian_letters_and_back() {
+        let mut e = Editor { native: native_letters("ru"), latin: false, ..Editor::new("", false, 10) };
+        let has = |e: &Editor, c| layout(Rect::new(0.0, 0.0, 800.0, 200.0), e).iter().any(|k| k.key == Key::Char(c));
+        assert!(has(&e, 'ы') && has(&e, 'ё') && !has(&e, 'w'));
+        e.press(Key::Shift);
+        e.press(Key::Char('д'));
+        e.press(Key::Char('а'));
+        assert_eq!(e.text, "Да");
+        e.press(Key::Lang);
+        assert!(has(&e, 'w') && !has(&e, 'ы'));
+        let english = Editor { native: None, ..Editor::new("", false, 10) };
+        assert!(!layout(Rect::new(0.0, 0.0, 800.0, 200.0), &english).iter().any(|k| k.key == Key::Lang));
     }
 
     #[test]
     fn keyboard_layout_fits_the_area_without_overlaps() {
-        for (w, h, sym) in [(768.0, 210.0, false), (348.0, 340.0, true)] {
+        for (w, h, symbols, lang) in [(768.0, 210.0, false, "en"), (348.0, 340.0, true, "en"), (768.0, 210.0, false, "ru"), (348.0, 340.0, false, "ru")] {
             let area = Rect::new(6.0, 100.0, w, h);
-            let keys = layout(area, sym, true);
+            let keys = layout(area, &Editor { native: native_letters(lang), latin: false, symbols, ..Editor::new("", true, 10) });
             assert!(keys.len() > 35);
             for k in &keys {
                 assert!(k.rect.x >= area.x - 0.01 && k.rect.right() <= area.right() + 0.01, "{k:?}");

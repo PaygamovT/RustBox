@@ -1,5 +1,7 @@
 // Layout widgets: Smart Stack (`stack`) and `pagebuttons`: live previews and their option editors.
 import { registerPreview, registerOptionControl, widgetHtml } from '/editor/render.js';
+import { defaultOptions } from '/editor/model.js';
+import { currentLang } from '/editor/i18n.js';
 
 const strList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
 
@@ -65,46 +67,56 @@ registerOptionControl('pages', ({ h, cur, set, pages }) => {
   return box;
 });
 
-registerOptionControl('stack-widgets', ({ h, cur, set, defs, redraw }) => {
-  const items = Array.isArray(cur) ? cur.map((e) => ({ ...e })) : [];
-  const types = defs.filter((d) => d.type !== 'stack' && !d.hidden);
-  const commit = () => set(items.map((e) => ({ ...e })));
-  const box = h('div', { class: 'stack-widgets', dataset: { opt: 'widgets' } });
+/** Which child of a stack shows its settings: `<stack id>` -> index (kept while the form is rebuilt). */
+const openKid = new Map();
+
+registerOptionControl('stack-widgets', ({ h, cur, set, defs, widget, optionRows, nameOf, iconOf }) => {
+  const ru = currentLang() === 'ru';
+  const items = Array.isArray(cur) ? cur.map((e) => ({ ...e, options: { ...e.options } })) : [];
+  const types = defs.filter((d) => d.type !== 'stack' && !d.hidden)
+    .map((d) => ({ type: d.type, name: nameOf(d.type) })).sort((a, b) => a.name.localeCompare(b.name));
+  const commit = () => set(items.map((e) => ({ ...e, options: { ...e.options } })));
+  const box = h('div', { class: 'kids', dataset: { opt: 'widgets' } });
+  const swap = (a, b) => {
+    [items[a], items[b]] = [items[b], items[a]];
+    if (openKid.get(widget.id) === a) openKid.set(widget.id, b);
+    else if (openKid.get(widget.id) === b) openKid.set(widget.id, a);
+    commit(); draw();
+  };
+  const row = (e, i) => {
+    const def = defs.find((d) => d.type === e.type);
+    const open = openKid.get(widget.id) === i;
+    const name = def ? nameOf(e.type) : e.type;
+    const toggle = () => { if (open) openKid.delete(widget.id); else openKid.set(widget.id, i); draw(); };
+    const small = (text, title, disabled, onclick) => h('button', { class: 'btn icon', type: 'button', text, title, 'aria-label': `${title}: ${name}`, disabled, onclick });
+    return h('div', { class: `kid${open ? ' open' : ''}${e.enabled === false ? ' off' : ''}`, dataset: { kid: e.type } },
+      h('div', { class: 'kid-head' },
+        h('input', { type: 'checkbox', checked: e.enabled !== false, title: ru ? 'Показывать' : 'Show', 'aria-label': `${ru ? 'Показывать' : 'Show'}: ${name}`,
+          onchange: (ev) => { e.enabled = ev.target.checked; commit(); draw(); } }),
+        h('button', { class: 'kid-name', type: 'button', 'aria-expanded': String(open), title: ru ? 'Настройки' : 'Settings', onclick: toggle },
+          iconOf(e.type), h('span', { text: name }), h('i', { class: 'chev', 'aria-hidden': 'true' })),
+        small('\u25b2', ru ? 'Выше' : 'Move up', i === 0, () => swap(i, i - 1)),
+        small('\u25bc', ru ? 'Ниже' : 'Move down', i === items.length - 1, () => swap(i, i + 1)),
+        small('\u2715', ru ? 'Убрать' : 'Remove', false, () => {
+          items.splice(i, 1);
+          const o = openKid.get(widget.id);
+          if (o === i) openKid.delete(widget.id); else if (o > i) openKid.set(widget.id, o - 1);
+          commit(); draw();
+        })),
+      open ? h('div', { class: 'kid-opts' },
+        !def ? h('p', { class: 'hint', text: ru ? 'Этот виджет здесь неизвестен' : 'Unknown widget' })
+          : def.options.length ? optionRows(e, def, commit, draw, `opt-${i}`)
+            : h('p', { class: 'hint', text: ru ? 'У этого виджета нет настроек' : 'This widget has no settings' })) : null);
+  };
   const draw = () => {
-    box.replaceChildren(...items.map((e, i) => {
-      const optsIn = h('input', {
-        type: 'text', class: 'stack-opts', placeholder: '{"key": "value"}', 'aria-label': `options of ${e.type}`,
-        value: e.options && Object.keys(e.options).length ? JSON.stringify(e.options) : '',
-        onchange: (ev) => {
-          const t = ev.target.value.trim();
-          if (!t) { delete e.options; ev.target.classList.remove('bad'); commit(); return; }
-          try {
-            const o = JSON.parse(t);
-            if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('not an object');
-            e.options = o; ev.target.classList.remove('bad'); commit();
-          } catch { ev.target.classList.add('bad'); }
-        },
-      });
-      return h('div', { class: 'list-row stack-row' },
-        h('input', { type: 'checkbox', checked: e.enabled !== false, title: 'Enabled', onchange: (ev) => { e.enabled = ev.target.checked; commit(); } }),
-        h('select', { 'aria-label': `type ${i + 1}`, onchange: (ev) => { e.type = ev.target.value; delete e.options; commit(); draw(); } },
-          types.map((d) => h('option', { value: d.type, text: d.name, selected: d.type === e.type })),
-          types.some((d) => d.type === e.type) ? null : h('option', { value: e.type, text: e.type, selected: true })),
-        optsIn,
-        h('button', { class: 'btn icon', type: 'button', text: '\u25b2', title: 'Move up', disabled: i === 0, onclick: () => { [items[i - 1], items[i]] = [items[i], items[i - 1]]; commit(); draw(); } }),
-        h('button', { class: 'btn icon', type: 'button', text: '\u25bc', title: 'Move down', disabled: i === items.length - 1, onclick: () => { [items[i + 1], items[i]] = [items[i], items[i + 1]]; commit(); draw(); } }),
-        h('button', { class: 'btn icon', type: 'button', text: '\u2715', title: 'Remove', onclick: () => { items.splice(i, 1); commit(); draw(); } }));
-    }),
-    h('div', { class: 'row' },
-      h('select', { id: 'stack-add', 'aria-label': 'Add a widget to the stack' },
-        types.map((d) => h('option', { value: d.type, text: d.name }))),
-      h('button', { class: 'btn small', type: 'button', text: '+ Add', onclick: () => {
-        const t = box.querySelector('#stack-add').value;
-        if (!t) return;
-        items.push({ type: t, enabled: true }); commit(); draw();
-      } })));
+    const add = h('select', { id: 'stack-add', 'aria-label': ru ? 'Какой виджет добавить' : 'Widget to add', onchange: () => {
+      if (!add.value) return;
+      items.push({ type: add.value, enabled: true, options: defaultOptions(defs.find((d) => d.type === add.value)) });
+      openKid.set(widget.id, items.length - 1); // its settings come next
+      commit(); draw();
+    } }, h('option', { value: '', text: ru ? '+ Добавить виджет…' : '+ Add a widget…' }), types.map((d) => h('option', { value: d.type, text: d.name })));
+    box.replaceChildren(...items.map(row), add);
   };
   draw();
-  void redraw;
   return box;
 });

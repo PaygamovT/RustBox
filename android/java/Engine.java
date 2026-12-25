@@ -24,11 +24,13 @@ import java.io.OutputStream;
  * Starts the app's program (librustbox_phone.so): the newest one the PC sent, or the one inside
  * the APK. Rust downloads new versions (crates/phone/src/core/engine.rs explains the files).
  *
- * Raise SHELL when this folder's Java code or the manifest changes in a way the program needs:
- * phones with an older shell are then offered the whole APK.
+ * Raise SHELL when this folder's Java code or the manifest changes in a way the program can use.
+ * The program goes on running in older shells down to NEEDS_SHELL (engine.rs); only when that is
+ * raised too are all phones offered the whole APK. Otherwise the widget that needs it offers it.
+ * 2: Apps.java.
  */
 final class Engine {
-    static final int SHELL = 1;
+    static final int SHELL = 2;
 
     private static final String TAG = "RustBoxEngine";
     private static final String BUNDLED = "rustbox_phone";

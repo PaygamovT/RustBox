@@ -325,7 +325,7 @@ impl ProcList {
                 let hit = Hit::End { pid: inst.pid, start: inst.start };
                 let armed = self.armed.as_ref().is_some_and(|(h, t)| *h == hit && w.time - *t < 4.0);
                 let rr = Rect::new(r.right() - 110.0, y + 2.0, 110.0, row_h - 4.0);
-                pill(cx, rr, if armed { "Tap again" } else { "End" }, if armed { color(ERR) } else { cx.track() }, if armed { color([255, 255, 255]) } else { cx.fg() });
+                pill(cx, rr, if armed { "Tap again" } else { "End task" }, if armed { color(ERR) } else { cx.track() }, if armed { color([255, 255, 255]) } else { cx.fg() });
                 self.hits.push((rr, hit));
             }
             y += row_h;

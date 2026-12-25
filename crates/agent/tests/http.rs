@@ -234,6 +234,7 @@ async fn usb_listener_requires_key() {
         ("PUT", "/api/config"),
         ("POST", "/api/pair/start"),
         ("GET", "/api/pair/status"),
+        ("GET", "/api/draft-feed/demo"),
         ("GET", "/"),
     ] {
         let r = h
@@ -368,7 +369,7 @@ async fn voice_upgrade_needs_a_key_and_answers_pings() {
         let addr = a.agent.usb_addr;
         async move {
             let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
-            let head = format!("GET {VOICE_PATH} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: {VOICE_UPGRADE}\r\nX-RustBox-Key: {key}\r\n\r\n");
+            let head = format!("GET {VOICE_PATH} HTTP/1.1\r\nHost: {addr}\r\nConnection: Upgrade\r\nUpgrade: {VOICE_UPGRADE}\r\nX-RustBox-Key: {key}\r\n\r\n");
             s.write_all(head.as_bytes()).await.unwrap();
             let mut got = Vec::new();
             while !got.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -393,4 +394,45 @@ async fn voice_upgrade_needs_a_key_and_answers_pings() {
     }
     assert_eq!(frames[0], (kind::PONG, b"abc".to_vec()));
     assert_eq!(frames[1].0, kind::STATUS);
+}
+
+/// The local listener has no key, so a website in this PC's browser must not get through to it.
+#[tokio::test]
+async fn websites_have_no_access() {
+    let h = Harness::new(false).await;
+    let host = h.agent.local_addr.to_string();
+    let own = format!("http://{host}");
+    let localhost = format!("localhost:{}", h.agent.local_addr.port());
+    let status = |url: String, method: &'static str, headers: Vec<(&'static str, String)>| {
+        let mut r = h.http.request(method.parse().unwrap(), url);
+        for (k, v) in headers {
+            r = r.header(k, v);
+        }
+        async move { r.send().await.unwrap().status().as_u16() }
+    };
+    let own_headers = vec![("origin", own), ("sec-fetch-site", "same-origin".into())];
+    assert_eq!(
+        status(h.local("/api/config"), "GET", own_headers).await,
+        200
+    );
+    let by_name = vec![("host", localhost)];
+    assert_eq!(status(h.local("/api/config"), "GET", by_name).await, 200);
+
+    let evil = || vec![("origin", "https://evil.example".to_string())];
+    assert_eq!(status(h.local("/api/action"), "POST", evil()).await, 403);
+    assert_eq!(status(h.local("/api/push/x"), "POST", evil()).await, 403);
+    let sandbox = vec![("origin", "null".to_string())];
+    assert_eq!(status(h.local("/api/notify"), "POST", sandbox).await, 403);
+    // a name that points at 127.0.0.1 makes the page and the agent look like one origin
+    let rebound = || {
+        let name = format!("evil.example:{}", h.agent.local_addr.port());
+        vec![("origin", format!("http://{name}")), ("host", name)]
+    };
+    assert_eq!(status(h.local("/api/config"), "GET", rebound()).await, 403);
+    assert_eq!(status(h.usb("/api/pair"), "GET", rebound()).await, 403);
+    let image = || vec![("sec-fetch-site", "cross-site".to_string())];
+    assert_eq!(status(h.usb("/api/pair"), "GET", image()).await, 403);
+    assert_eq!(status(h.local("/api/state"), "GET", image()).await, 403);
+    // but a link to the editor works
+    assert_eq!(status(h.local("/"), "GET", image()).await, 200);
 }

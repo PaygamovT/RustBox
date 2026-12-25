@@ -1,10 +1,14 @@
 //! macroquad shell shared by the Android activity and the desktop preview.
 
 #[cfg(target_os = "android")]
+pub(crate) mod android_apps;
+#[cfg(target_os = "android")]
 mod android_engine;
 #[cfg(target_os = "android")]
 mod android_voice;
 pub mod attention;
+#[cfg(not(target_arch = "wasm32"))]
+mod connect;
 pub mod empty;
 mod glyphs;
 pub mod icons;
@@ -13,6 +17,7 @@ pub mod pace;
 mod pairscreen;
 pub mod screen;
 pub mod shapes;
+pub mod sheet;
 mod shots;
 pub mod style;
 pub mod text;
@@ -23,17 +28,17 @@ use std::sync::Arc;
 use crate::ui::screen::{mouse_position, screen_height, screen_width};
 use macroquad::prelude::*;
 use macroquad::window::Conf;
-use rustbox_protocol::{Config, PairData, Theme, DEFAULT_PHONE_PORT};
+use rustbox_protocol::{Config, Theme};
 
+use crate::core::chime::Tune;
 use crate::core::demo::{demo_config, demo_counter_config, demo_feed, demo_state};
 use crate::core::engine::{Engine, Ready};
 use crate::core::i18n::{t, t_args};
 use crate::core::layout::{dot_hit, layout_page, page_dots, Insets, Orientation, Rect};
-use crate::core::manager::{self, ConnState, Handle, ManagerConfig, PairProgress, Snapshot};
+use crate::core::manager::{ConnState, Handle, PairProgress, Snapshot};
 use crate::core::model::{ClockTime, Histories, Palette};
 use crate::core::paging::{Gesture, GestureConfig, GestureEvent, Pager};
 use crate::core::pairform::PairForm;
-use crate::core::storage::{FileStorage, MemStorage, Storage};
 use crate::core::toast::Toasts;
 use crate::widgets::{Press, SwipeDir, TapOutcome, WidgetHost, WidgetRegistry, WidgetView};
 use shapes::{color, rounded_rect};
@@ -60,6 +65,8 @@ pub struct AppOptions {
     pub overview: bool,
     /// Screenshots: jump to this page after the first frame (shows the page-name pill).
     pub start_page: Option<usize>,
+    /// Screenshots: tap this point (logical pixels) after so many seconds: `(seconds, x, y)`.
+    pub tap: Option<(f64, f32, f32)>,
     /// Screenshots: show this toast.
     pub demo_toast: Option<String>,
     /// Screenshots (demo): a pending permission prompt.
@@ -76,6 +83,9 @@ pub struct AppOptions {
     /// Initial window size (desktop only).
     pub window_size: Option<(i32, i32)>,
     pub android: bool,
+    /// In a browser: the page around the panel has the data (`core/web.rs`), the screen is laid
+    /// out like a phone's.
+    pub web: bool,
 }
 
 const DEMO_PANEL_HTML: &str = "<h1>RustBox 0.2</h1><p>A page snapshot: <b>scripts</b>, styles, images and forms are dropped, what is left is text.</p>\
@@ -95,7 +105,7 @@ pub fn window_conf(opts: &AppOptions) -> macroquad::conf::Conf {
         ..Default::default()
     };
     // the panel is drawn on demand on the phone, see `pace`
-    conf.platform.blocking_event_loop = opts.android;
+    conf.platform.blocking_event_loop = opts.android || opts.web;
     macroquad::conf::Conf {
         miniquad_conf: conf,
         update_on: Some(macroquad::conf::UpdateTrigger {
@@ -138,59 +148,32 @@ fn insets_for(android: bool, orientation: Orientation) -> Insets {
     }
 }
 
-fn default_data_dir(android: bool) -> PathBuf {
-    if android {
-        return PathBuf::from(format!("/data/data/{ANDROID_PACKAGE}/files"));
-    }
-    std::env::var_os("APPDATA")
-        .map(|d| PathBuf::from(d).join("RustBoxPhone"))
-        .or_else(|| {
-            std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config").join("rustbox-phone"))
-        })
-        .unwrap_or_else(std::env::temp_dir)
+/// Does the page draw handles over the widgets (the editor)? Then nothing hides, rings or moves by
+/// itself.
+#[cfg(target_arch = "wasm32")]
+fn editing() -> bool {
+    crate::core::manager::look().edit
 }
 
-fn start_manager(opts: &AppOptions, engine: &Option<Arc<Engine>>) -> Handle {
-    let mut cfg = ManagerConfig {
-        device_name: if opts.android {
-            "Android phone".into()
-        } else {
-            "RustBox desktop preview".into()
-        },
-        plain_port: DEFAULT_PHONE_PORT,
-        search_lan: true,
-        engine: engine.clone(),
-        ..ManagerConfig::default()
-    };
-    let storage: Arc<dyn Storage> = match &opts.key {
-        Some(key) => {
-            if let Some((host, port)) = &opts.agent {
-                cfg.plain_host = host.clone();
-                cfg.plain_port = *port;
-            }
-            Arc::new(MemStorage::new(Some(PairData {
-                pc: "dev agent".into(),
-                key: key.clone(),
-                ..PairData::default()
-            })))
-        }
-        None => {
-            if let Some((host, port)) = &opts.agent {
-                cfg.plain_host = host.clone();
-                cfg.plain_port = *port;
-            }
-            let dir = opts
-                .data_dir
-                .clone()
-                .unwrap_or_else(|| default_data_dir(opts.android));
-            Arc::new(FileStorage::new(dir))
-        }
-    };
-    manager::start_thread(storage, cfg)
+#[cfg(not(target_arch = "wasm32"))]
+fn editing() -> bool {
+    false
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+use connect::start_manager;
+
+#[cfg(target_arch = "wasm32")]
+fn start_manager(_: &AppOptions, _: &Option<Arc<Engine>>) -> Handle {
+    Handle
 }
 
 /// Demo clock origin (keeps `ev` positive and lets history be prefilled).
 const DEMO_T0: f64 = 100_000.0;
+
+/// Seconds between two rounds of an alarm, and for how long it goes on (ms).
+const BELL_EVERY: f64 = 3.0;
+const BELL_FOR_MS: i64 = 180_000;
 
 struct App {
     opts: AppOptions,
@@ -212,6 +195,15 @@ struct App {
     seen_page_seq: u64,
     banner: Option<(String, f64)>,
     last_demo_ev: u64,
+    /// Pages with hidden widgets, by id, without them.
+    shown: std::collections::HashMap<String, rustbox_protocol::Page>,
+    /// What rings: when it began and when to ring next, by page and widget.
+    bells: std::collections::HashMap<(String, String), (i64, f64)>,
+    bells_at: f64,
+    /// The speaker is needed for a sound of the panel until then.
+    ring_until: f64,
+    #[cfg(target_arch = "wasm32")]
+    told_layout: Option<serde_json::Value>,
     host: WidgetHost,
     toasts: Toasts,
     /// Demo mode: local counter behind the fake `demo` feed.
@@ -222,6 +214,8 @@ struct App {
     attn: attention::Attn,
     /// Font choice and language the fonts were loaded for.
     font_key: (String, String),
+    /// When the fonts were loaded.
+    fonts_at: f64,
     /// Wallpaper texture and the revision it was decoded from.
     wallpaper: Option<(String, Texture2D)>,
     /// Page id last reported to the agent.
@@ -251,6 +245,48 @@ struct FrameGeom {
 }
 
 impl App {
+    /// Page `i` as it is laid out now: see [`App::sync_shown`].
+    fn page_now(&self, i: usize) -> &rustbox_protocol::Page {
+        let page = &self.config.pages[i];
+        self.shown.get(&page.id).unwrap_or(page)
+    }
+
+    /// Leave out the widgets that have nothing to show and are set to hide then.
+    fn sync_shown(&mut self, theme: &Theme, pal: Palette) {
+        if editing() {
+            self.shown.clear();
+            return;
+        }
+        for page in &self.config.pages {
+            let hidden: Vec<bool> = page
+                .widgets
+                .iter()
+                .map(|widget| {
+                    self.host.hidden(&WidgetView {
+                        page: &page.id,
+                        widget,
+                        state: self.snap.state.as_ref(),
+                        feeds: &self.snap.feeds,
+                        data: None,
+                        theme,
+                        pal,
+                        history: &self.hist,
+                        now: ClockTime::now(),
+                        time: get_time(),
+                    })
+                })
+                .collect();
+            if hidden.contains(&true) {
+                self.shown.insert(
+                    page.id.clone(),
+                    crate::core::layout::give_away(page, &hidden),
+                );
+            } else {
+                self.shown.remove(&page.id);
+            }
+        }
+    }
+
     fn new(opts: AppOptions) -> Self {
         let engine = if opts.android {
             Engine::from_shell().map(Arc::new)
@@ -332,12 +368,19 @@ impl App {
             seen_page_seq: 0,
             banner: None,
             last_demo_ev: u64::MAX,
+            bells: Default::default(),
+            bells_at: 0.0,
+            ring_until: 0.0,
+            #[cfg(target_arch = "wasm32")]
+            told_layout: None,
+            shown: Default::default(),
             host: WidgetHost::new(WidgetRegistry::with_all()),
             toasts: Toasts::default(),
             demo_n: 0,
             overview: opts.overview,
             attn: attention::Attn::default(),
             font_key: ("system".into(), "en".into()),
+            fonts_at: 0.0,
             wallpaper: None,
             reported_page: String::new(),
             voice_applied: 0,
@@ -354,12 +397,23 @@ impl App {
 
     /// Apply `theme.lang` / `theme.font`: switch the language and reload fonts when they change.
     fn sync_look(&mut self) {
-        let lang = screen::language(self.opts.lang.as_deref().unwrap_or(&self.config.theme.lang))
-            .to_string();
+        let lang = self.opts.lang.as_deref().unwrap_or(&self.config.theme.lang);
+        #[cfg(target_arch = "wasm32")]
+        let phone = crate::core::manager::look().lang;
+        #[cfg(target_arch = "wasm32")]
+        let lang = if lang == "auto" { &phone } else { lang };
+        let lang = screen::language(lang).to_string();
         crate::core::i18n::set_lang(&lang);
         let key = (self.config.theme.font.clone(), lang);
-        if key != self.font_key {
+        // letters in ever new sizes add up over the days: start again while nobody uses the panel
+        // (in a browser at once, the small font there loads in no time)
+        let now = get_time();
+        let web = cfg!(target_arch = "wasm32");
+        let (idle, age) = if web { (0.0, 10.0) } else { (30.0, 600.0) };
+        let worn = self.fonts.full() && now - self.touched >= idle && now - self.fonts_at > age;
+        if key != self.font_key || worn {
             self.fonts = Fonts::load_with(&key.0, &key.1);
+            self.fonts_at = now;
             self.font_key = key;
             self.warmed = 0;
         }
@@ -475,6 +529,9 @@ impl App {
             if req.seq != self.seen_page_seq {
                 self.seen_page_seq = req.seq;
                 self.goto_page_id(&req.page);
+                if editing() {
+                    self.page_pos = self.pager.current() as f32;
+                }
             }
         }
         if let (PairProgress::Done { pc, check }, PairProgress::Working) =
@@ -493,7 +550,7 @@ impl App {
     }
 
     fn show_pair_screen(&self) -> bool {
-        !self.opts.demo && (!self.snap.paired || self.force_pair)
+        !self.opts.demo && !self.opts.web && (!self.snap.paired || self.force_pair)
     }
 
     fn is_subpage(&self) -> bool {
@@ -563,11 +620,13 @@ impl App {
             self.touched = get_time();
         }
         self.sync();
+        self.sync_bells();
         self.sync_voice();
         self.sync_engine();
         if self.opts.demo || self.snap.config.is_some() {
             if let Some(p) = self.opts.start_page.take() {
                 self.goto_page(p);
+                self.page_pos = self.pager.current() as f32; // no slide in the picture
             }
             if let Some(t) = self.opts.demo_toast.take() {
                 self.toasts.push(t, get_time());
@@ -594,18 +653,22 @@ impl App {
     }
 
     fn panel_frame(&mut self, w: f32, h: f32, pal: Palette, theme: Theme) {
+        let screen = (w, h);
         let orientation = Orientation::from_size(w, h);
-        let insets = insets_for(self.opts.android, orientation);
+        let insets = insets_for(self.opts.android || self.opts.web, orientation);
         let dots_h = if h > w { 42.0 } else { 32.0 };
         let gap = theme.gap as f32;
         let page_count = self.config.pages.len();
         self.pager.set_count(page_count);
+        self.sync_shown(&theme, pal);
         crate::widgets::layout::set_page_context(&self.config.pages, self.pager.current());
         if let (Some(h), Some(p)) = (&self.handle, self.config.pages.get(self.pager.current())) {
             if p.id != self.reported_page {
                 self.reported_page = p.id.clone();
                 h.report_page(&p.id);
             }
+            // the editor draws its preview in this size and language
+            h.report_look(screen, crate::core::i18n::lang());
         }
         let geom = FrameGeom {
             size: (w, h),
@@ -616,11 +679,16 @@ impl App {
             theme: theme.clone(),
         };
 
+        #[cfg(target_arch = "wasm32")]
+        self.tell_layout(&geom);
+
         // --- input (paused while a widget's text editor is open: it takes the touches)
         if crate::widgets::weather_personal::textinput::is_open() {
             pace::want(30.0); // characters arrive without a touch
         }
         let modal = crate::widgets::weather_personal::textinput::is_open()
+            || crate::widgets::weather_personal::detail::is_open()
+            || crate::widgets::system::load::is_open()
             || crate::widgets::media_input::capture::active()
             || self.attn.modal();
         let now_ms = (get_time() * 1000.0) as f32;
@@ -688,6 +756,13 @@ impl App {
                 }
             }
         }
+        if let Some((at, x, y)) = self.opts.tap {
+            // screenshots: a tap without a mouse, once the data had time to arrive
+            if get_time() >= at {
+                self.opts.tap = None;
+                self.on_tap(x, y, strip, &geom);
+            }
+        }
         if !modal && is_key_pressed(KeyCode::Escape) {
             if self.is_subpage() {
                 self.back_from_subpage();
@@ -713,6 +788,7 @@ impl App {
             .unwrap_or(self.config.display.idle_return_sec);
         let home = self.config.home_index();
         if !modal
+            && !editing()
             && idle_limit > 0
             && get_time() - self.last_activity >= f64::from(idle_limit)
             && (self.pager.current() != home || self.overview)
@@ -814,7 +890,7 @@ impl App {
             let off = (i as f32 - self.page_pos) * w;
             if moving && self.shots.has(i) {
                 let layout = layout_page(
-                    &self.config.pages[i],
+                    self.page_now(i),
                     self.config.grid,
                     gap,
                     (w, h),
@@ -838,6 +914,10 @@ impl App {
             for t in h.take_toasts() {
                 self.toasts.push(t, time);
             }
+            if crate::core::engine::package_wanted() {
+                self.switched = None; // also when the user said no to it before
+                h.fetch_package();
+            }
         }
         if self.config.pages.is_empty() {
             fonts.draw_fit(
@@ -858,6 +938,29 @@ impl App {
             self.draw_overview(w, h, insets, gap, dots_h, pal);
         } else {
             self.footer(strip, pal);
+        }
+        crate::widgets::weather_personal::detail::frame(
+            &self.fonts,
+            pal,
+            geom.theme.radius as f32,
+            &self.snap.feeds,
+            (w, h),
+            insets,
+        );
+        let wanted = crate::widgets::system::load::frame(
+            &self.fonts,
+            pal,
+            geom.theme.radius as f32,
+            crate::widgets::system::load::Pc {
+                state: self.snap.state.as_ref(),
+                feeds: &self.snap.feeds,
+                hist: &self.hist,
+            },
+            (w, h),
+            insets,
+        );
+        if let (true, Some(h)) = (wanted, &self.handle) {
+            h.ask_feed(crate::widgets::system::load::FEED);
         }
         self.draw_banner(w, pal);
         self.draw_toasts(w, h, pal);
@@ -909,9 +1012,10 @@ impl App {
 
     /// Draw the widgets of page `i`, moved by `off`.
     fn draw_page(&mut self, i: usize, off: f32, g: &FrameGeom, toasts: &mut Vec<String>) {
+        let pal = self.palette(self.config.pages.get(i));
         let page = &self.config.pages[i];
+        let page = self.shown.get(&page.id).unwrap_or(page);
         let layout = layout_page(page, self.config.grid, g.gap, g.size, g.insets, g.dots_h);
-        let pal = self.palette(Some(page));
         for pw in &layout.widgets {
             let widget = &page.widgets[pw.index];
             let view = WidgetView {
@@ -943,6 +1047,7 @@ impl App {
         let Some(page) = self.config.pages.get(self.pager.current()) else {
             return;
         };
+        let page = self.shown.get(&page.id).unwrap_or(page);
         let layout = layout_page(page, self.config.grid, g.gap, g.size, g.insets, g.dots_h);
         let Some(index) = layout.hit_test(x, y) else {
             return;
@@ -1014,7 +1119,7 @@ impl App {
             style::pill(
                 &self.fonts,
                 &pal,
-                &text,
+                &crate::core::phrases::tr(&text),
                 w / 2.0,
                 h - 52.0 - i as f32 * 38.0,
                 w * 0.9,
@@ -1235,8 +1340,85 @@ impl App {
         let _ = ready;
     }
 
+    /// Timers, alarms and reminders on all pages: ring, vibrate, and bring the page of one that
+    /// insists to the front (its widget is dismissed with a tap).
+    fn sync_bells(&mut self) {
+        let time = get_time();
+        if time < self.bells_at || editing() {
+            return;
+        }
+        self.bells_at = time + 0.5;
+        let theme = self.config.theme.clone();
+        let pal = Palette::from_theme(&theme);
+        let mut calls = Vec::new();
+        for (i, page) in self.config.pages.iter().enumerate() {
+            for widget in &page.widgets {
+                let key = (page.id.clone(), widget.id.clone());
+                let bell = self.host.bell(&WidgetView {
+                    page: &page.id,
+                    widget,
+                    state: self.snap.state.as_ref(),
+                    feeds: &self.snap.feeds,
+                    data: self.snap.widget_data.get(&key),
+                    theme: &theme,
+                    pal,
+                    history: &self.hist,
+                    now: ClockTime::now(),
+                    time,
+                });
+                calls.extend(bell.map(|b| (i, key, b)));
+            }
+        }
+        self.bells
+            .retain(|k, _| calls.iter().any(|(_, key, _)| key == k));
+        for (page, key, bell) in calls {
+            let known = self
+                .bells
+                .get(&key)
+                .filter(|(since, _)| *since == bell.since);
+            let again = known.is_some_and(|(_, at)| bell.insist && time >= *at);
+            let age = crate::core::clock::now_ms() - bell.since;
+            if known.is_some() && !again {
+                continue;
+            }
+            let first = known.is_none();
+            self.bells.insert(key, (bell.since, time + BELL_EVERY));
+            if !(0..BELL_FOR_MS).contains(&age) {
+                continue; // long over, for example when the app was closed meanwhile
+            }
+            if bell.insist {
+                self.last_activity = time;
+            }
+            if first && page != self.pager.current() {
+                if bell.insist {
+                    self.goto_page(page);
+                } else {
+                    self.toasts.push(bell.text, time);
+                }
+            }
+            let tune = if bell.insist { Tune::Alarm } else { Tune::Bell };
+            if let Some(volume) = bell.sound {
+                self.ring(tune, volume);
+            }
+            if bell.vibrate {
+                #[cfg(target_os = "android")]
+                android_engine::vibrate(if bell.insist { 600 } else { 250 });
+            }
+        }
+    }
+
+    /// Play a sound of the panel through the phone's speaker.
+    fn ring(&mut self, tune: Tune, volume: f32) {
+        crate::core::voice::voice().chime(tune, volume);
+        // some more: the speaker thread stays on between two rounds of an alarm
+        self.ring_until = get_time() + f64::from(tune.seconds()) + 1.2;
+    }
+
     /// Turn on what the config wants at start and pass switch changes on to Android.
     fn sync_voice(&mut self) {
+        if let Some((tune, volume)) = crate::widgets::take_sound() {
+            self.ring(tune, volume);
+        }
         let v = crate::core::voice::voice();
         if !self.voice_auto && self.snap.config.is_some() {
             self.voice_auto = true;
@@ -1245,7 +1427,14 @@ impl App {
                 v.set_flags(v.flags() | auto);
             }
         }
-        let flags = v.flags();
+        // a sound of the panel needs the speaker, whether or not the PC's sound is on
+        let ringing = get_time() < self.ring_until;
+        let flags = v.flags()
+            | if ringing {
+                rustbox_protocol::voice::flag::SPEAKER
+            } else {
+                0
+            };
         if flags != self.voice_applied {
             self.voice_applied = flags;
             #[cfg(target_os = "android")]
@@ -1273,7 +1462,12 @@ impl App {
         let side = strip.w * 0.3;
         let mic = crate::core::voice::voice().has(rustbox_protocol::voice::flag::MIC);
         let (status, col) = if mic {
-            (format!("MIC ON · {label}"), [0xff, 0x65, 0x71])
+            let on = if crate::core::i18n::is_ru() {
+                "МИКРОФОН ВКЛ."
+            } else {
+                "MIC ON"
+            };
+            (format!("{on} · {label}"), [0xff, 0x65, 0x71])
         } else if strip.w > 560.0 && !self.snap.pc.is_empty() {
             (format!("{label}   ·   {}", self.snap.pc), col)
         } else {
@@ -1358,6 +1552,25 @@ impl App {
         }
     }
 
+    /// Where the grid of the shown page is, for the handles the editor draws over it.
+    #[cfg(target_arch = "wasm32")]
+    fn tell_layout(&mut self, g: &FrameGeom) {
+        let Some(page) = self.config.pages.get(self.pager.current()) else {
+            return;
+        };
+        let c = layout_page(page, self.config.grid, g.gap, g.size, g.insets, g.dots_h).content;
+        let text = serde_json::json!({
+            "type": "layout",
+            "page": page.id,
+            "size": [g.size.0, g.size.1],
+            "content": [c.x, c.y, c.w, c.h],
+            "gap": g.gap,
+        });
+        if self.told_layout.replace(text.clone()) != Some(text.clone()) {
+            crate::core::web::send(&text);
+        }
+    }
+
     fn draw_banner(&mut self, w: f32, pal: Palette) {
         let Some((msg, until)) = &self.banner else {
             return;
@@ -1404,9 +1617,13 @@ pub async fn run(opts: AppOptions) {
         screen::set_ui_scale(s);
     }
     let mut app = App::new(opts);
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_arch = "wasm32"))]
     pace::start();
     loop {
+        #[cfg(target_arch = "wasm32")]
+        screen::set_ui_scale(
+            macroquad::prelude::screen_width() / crate::core::manager::look().width.max(100.0),
+        );
         app.frame();
         app.maybe_screenshot();
         pace::frame_done(get_time() - app.touched);

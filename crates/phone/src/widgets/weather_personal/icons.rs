@@ -33,8 +33,43 @@ pub fn classify(code: i64) -> Sky {
     }
 }
 
-/// Condition text, same wording as the original.
+/// Condition text in the panel's language.
 pub fn describe(code: i64) -> &'static str {
+    describe_in(code, crate::core::i18n::is_ru())
+}
+
+pub fn describe_in(code: i64, ru: bool) -> &'static str {
+    if ru {
+        return match code {
+            0 => "Ясно",
+            1 => "Почти ясно",
+            2 => "Переменная облачность",
+            3 => "Пасмурно",
+            45 => "Туман",
+            48 => "Туман с изморозью",
+            51 => "Лёгкая морось",
+            53 => "Морось",
+            55 => "Сильная морось",
+            56 | 57 => "Ледяная морось",
+            61 => "Небольшой дождь",
+            63 => "Дождь",
+            65 => "Сильный дождь",
+            66 | 67 => "Ледяной дождь",
+            71 => "Небольшой снег",
+            73 => "Снег",
+            75 => "Сильный снег",
+            77 => "Снежная крупа",
+            80 => "Небольшой ливень",
+            81 => "Ливень",
+            82 => "Сильный ливень",
+            85 => "Снегопад",
+            86 => "Сильный снегопад",
+            95 => "Гроза",
+            96 => "Гроза с градом",
+            99 => "Сильный град",
+            _ => "-",
+        };
+    }
     match code {
         0 => "Clear",
         1 => "Mostly clear",
@@ -82,12 +117,6 @@ fn sun(cx: f32, cy: f32, s: f32) {
     }
 }
 
-/// A crescent: a lit disc with a disc of the background colour cut out of it.
-fn crescent(cx: f32, cy: f32, s: f32, bg: Color) {
-    circle(cx, cy, s * 0.26, MOON);
-    circle(cx + s * 0.12, cy - s * 0.07, s * 0.23, bg);
-}
-
 fn cloud(cx: f32, cy: f32, s: f32, col: Color) {
     circle(cx - s * 0.2, cy + s * 0.04, s * 0.2, col);
     circle(cx + s * 0.02, cy - s * 0.1, s * 0.26, col);
@@ -95,16 +124,16 @@ fn cloud(cx: f32, cy: f32, s: f32, col: Color) {
     rounded_rect(Rect::new(cx - s * 0.4, cy + s * 0.04, s * 0.8, s * 0.2), s * 0.1, col);
 }
 
-/// Draw the icon of `kind` centred on `(cx, cy)` in a box of `size` pixels; `bg` is the card colour.
-pub fn draw(kind: Sky, night: bool, cx: f32, cy: f32, size: f32, bg: Color) {
+/// Draw the icon of `kind` centred on `(cx, cy)` in a box of `size` pixels.
+pub fn draw(kind: Sky, night: bool, cx: f32, cy: f32, size: f32) {
     let s = size;
     let t = (s * 0.05).max(1.5);
     match kind {
-        Sky::Clear if night => crescent(cx, cy, s, bg),
+        Sky::Clear if night => crate::ui::icons::crescent(cx, cy, s * 0.36, MOON),
         Sky::Clear => sun(cx, cy, s),
         Sky::Partly => {
             if night {
-                crescent(cx - s * 0.12, cy - s * 0.12, s * 0.8, bg);
+                crate::ui::icons::crescent(cx - s * 0.14, cy - s * 0.14, s * 0.28, MOON);
             } else {
                 sun(cx - s * 0.14, cy - s * 0.14, s * 0.8);
             }
@@ -163,14 +192,15 @@ mod tests {
         assert_eq!(classify(86), Sky::Snow);
         assert_eq!(classify(96), Sky::Storm);
         assert_eq!(classify(1234), Sky::Unknown);
-        assert_eq!(describe(71), "Light snow");
-        assert_eq!(describe(1234), "-");
+        assert_eq!(describe_in(71, false), "Light snow");
+        assert_eq!(describe_in(1234, false), "-");
     }
 
     #[test]
     fn every_documented_code_has_a_description() {
         for c in [0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99] {
-            assert_ne!(describe(c), "-", "{c}");
+            assert_ne!(describe_in(c, false), "-", "{c}");
+            assert_ne!(describe_in(c, true), "-", "{c}");
             assert_ne!(classify(c), Sky::Unknown, "{c}");
         }
     }

@@ -106,7 +106,7 @@ impl Throttle {
 
 /// JPEG thumbnail (longest side at most `max` px) of an image answer; `None` when it is not an image.
 pub(crate) fn jpeg_thumb(bytes: &[u8], max: u32) -> Option<Vec<u8>> {
-    let img = image::load_from_memory(bytes).ok()?;
+    let img = crate::picture::opaque(image::load_from_memory(bytes).ok()?);
     let img = if img.width() > max || img.height() > max { img.thumbnail(max, max) } else { img };
     let mut out = Vec::new();
     let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::Cursor::new(&mut out), 80);

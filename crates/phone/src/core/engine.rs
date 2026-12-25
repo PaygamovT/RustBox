@@ -14,6 +14,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rustbox_protocol::PhoneApp;
 use sha2::{Digest, Sha256};
 
+/// The oldest shell this program runs in (`Engine.SHELL`). Widgets that need a newer one say so.
+/// `android/build.ps1` reads this line.
+pub const NEEDS_SHELL: u32 = 1;
+
+/// The user asked for the whole package (see [`ask_for_package`]).
+static PACKAGE_WANTED: AtomicBool = AtomicBool::new(false);
+
+/// A widget needs a newer shell and the user agreed to install it.
+pub fn ask_for_package() {
+    PACKAGE_WANTED.store(true, Ordering::SeqCst);
+}
+
+/// `true` once after [`ask_for_package`].
+pub fn package_wanted() -> bool {
+    PACKAGE_WANTED.swap(false, Ordering::SeqCst)
+}
+
 /// Bigger announcements are a mistake.
 pub const MAX_LIB: u64 = 64 * 1024 * 1024;
 pub const MAX_APK: u64 = 96 * 1024 * 1024;
@@ -119,6 +136,16 @@ impl Engine {
         Plan::Library
     }
 
+    /// The package the user asked for, when it brings a newer shell.
+    pub fn plan_package(&self, offer: &PhoneApp) -> Plan {
+        let good = is_sha(&offer.apk_sha256) && offer.apk_size > 0 && offer.apk_size <= MAX_APK;
+        if good && offer.abi == self.abi && offer.apk_shell.max(offer.shell) > self.shell {
+            Plan::Package
+        } else {
+            Plan::Nothing
+        }
+    }
+
     /// Keep a downloaded library for the next start. Refuses anything but the announced file.
     pub fn store_library(&self, bytes: &[u8], sha: &str) -> io::Result<()> {
         if !is_sha(sha) || sha256(bytes) != sha {
@@ -220,6 +247,7 @@ pub(crate) mod tests {
         PhoneApp {
             abi: "arm64-v8a".into(),
             shell: 1,
+            apk_shell: 1,
             lib_sha256: sha256(lib),
             lib_size: lib.len() as u64,
             apk_sha256: sha256(b"apk"),
@@ -261,6 +289,19 @@ pub(crate) mod tests {
         assert_eq!(e.plan(&shell2), Plan::Package);
         e.store_package(b"apk", &sha256(b"apk")).unwrap();
         assert_eq!(e.plan(&shell2), Plan::Nothing, "asked once");
+        assert_eq!(
+            e.plan_package(&shell2),
+            Plan::Package,
+            "until the user wants it"
+        );
+        // a package with a newer shell than the program needs waits for the user
+        let newer = PhoneApp {
+            apk_shell: 2,
+            ..offer(b"new")
+        };
+        assert_eq!(e.plan(&newer), Plan::Library);
+        assert_eq!(e.plan_package(&newer), Plan::Package);
+        assert_eq!(e.plan_package(&offer(b"new")), Plan::Nothing);
     }
 
     #[test]

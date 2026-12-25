@@ -63,7 +63,8 @@ impl WidgetImpl for BigButton {
         } else {
             mic_icon(b.x + b.w / 2.0, mid - icon * 0.45, icon, true, if active { WHITE } else { cx.fg() });
         }
-        text_center(cx, big, b.x + b.w / 2.0, mid + icon * 0.7, 16.0, b.w - 10.0, Weight::Bold, if active { WHITE } else { cx.fg() });
+        let size = cx.fonts.fit_size(big, 16.0, b.w - 8.0, Weight::Bold).max(8.5);
+        text_center(cx, big, b.x + b.w / 2.0, mid + icon * 0.7, size, b.w - 6.0, Weight::Bold, if active { WHITE } else { cx.fg() });
         text_center(cx, small, r.x + r.w / 2.0, r.bottom() - 8.0, 12.0, r.w, Weight::Regular, cx.muted());
         self.hits.add(b, action);
     }

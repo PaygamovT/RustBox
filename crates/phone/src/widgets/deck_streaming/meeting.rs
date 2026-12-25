@@ -133,8 +133,13 @@ impl WidgetImpl for Status {
                 tile(cx, c, label, sub, fill, fg);
             } else {
                 circle(c.x + 14.0, c.y + c.h / 2.0, 5.0, fg);
-                text_mid(cx, label, c.x + 28.0, c.y + c.h / 2.0, 14.0, 50.0, Weight::Bold, fg);
-                text_right(cx, sub, c.right() - 10.0, c.y + c.h / 2.0, 13.0, c.w - 90.0, Weight::Regular, fg);
+                let half = (c.w - 32.0) / 2.0;
+                let ls = cx.fonts.fit_size(label, 14.0, half.max(38.0), Weight::Bold);
+                let lw = cx.fonts.width(label, ls, Weight::Bold);
+                text_mid(cx, label, c.x + 25.0, c.y + c.h / 2.0, ls, lw + 1.0, Weight::Bold, fg);
+                let room = c.w - 25.0 - lw - 14.0;
+                let ss = cx.fonts.fit_size(sub, 13.0, room, Weight::Regular).max(9.0);
+                text_right(cx, sub, c.right() - 8.0, c.y + c.h / 2.0, ss, room + 1.0, Weight::Regular, fg);
             }
         }
     }

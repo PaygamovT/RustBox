@@ -20,6 +20,8 @@ mod planners;
 pub mod pomo;
 #[path = "time/prayer.rs"]
 pub mod prayer;
+#[path = "time/prayer_view.rs"]
+mod prayer_view;
 #[path = "time/timers.rs"]
 mod timers;
 #[path = "time/ui.rs"]
@@ -30,5 +32,6 @@ use super::WidgetRegistry;
 pub fn register(reg: &mut WidgetRegistry) {
     clocks::register(reg);
     planners::register(reg);
+    prayer_view::register(reg);
     timers::register(reg);
 }

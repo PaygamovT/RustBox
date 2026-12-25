@@ -20,6 +20,11 @@ pub fn lang() -> &'static str {
     *LANG.read().unwrap()
 }
 
+/// Is the panel shown in Russian? (Texts of single widgets exist in English and Russian only.)
+pub fn is_ru() -> bool {
+    lang() == "ru"
+}
+
 /// Translate a phone key (`p.*`).
 pub fn t(key: &str) -> &str {
     locale::tr(lang(), key)

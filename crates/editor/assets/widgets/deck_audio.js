@@ -170,7 +170,14 @@ registerPreview('equalizer', (w, c) => {
 
 const tile = (label) => `<div style="flex:1;display:flex;align-items:center;justify-content:center;border-radius:10px;background:rgba(127,127,127,.25);font-weight:700">${label}</div>`;
 registerPreview('pc-listen', (w, c) => wrap(c, w, `<div style="display:flex;height:80%">${tile('Speaker')}</div>`));
-registerPreview('phone-audio', (w, c) => wrap(c, w, `<div style="display:flex;gap:6px;height:80%">${tile('Speaker')}${tile('Microphone')}</div>`));
+registerPreview('phone-audio', (w, c) => {
+  const ru = currentLang() === 'ru', which = w.options?.buttons, small = Math.min(w.w, w.h) < 2;
+  const button = (path, name, col) => `<div style="flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4cqh;border-radius:8px;background:color-mix(in srgb,${col} 14%,transparent)">` +
+    `<svg viewBox="0 0 24 24" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="height:${small ? 'min(46%,46cqw)' : '40%'}">${path}</svg>${small ? '' : `<b style="font-size:min(11cqh,5cqw)">${name}</b>`}</div>`;
+  const speaker = button('<path d="M4 9.5h3.5L12 5v14l-4.500-4.500H4zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>', ru ? 'Динамик' : 'Speaker', '#2dd4bf');
+  const mic = button('<path d="M9.500 6a2.500 2.500 0 0 1 5 0v5a2.500 2.500 0 0 1-5 0zM6 11a6 6 0 0 0 12 0M12 17v4M4.500 20 20 3.500"/>', ru ? 'Микрофон' : 'Microphone', '#f05050');
+  return `<div style="flex:1;display:flex;flex-direction:${w.h > w.w ? 'column' : 'row'};gap:6px;min-width:0;height:100%">${which === 'mic' ? '' : speaker}${which === 'speaker' ? '' : mic}</div>`;
+});
 
 registerPreview('audio-routing', (w, c) => {
   const rows = lines(w, 'routes').map((l) => l.split('|').map((x) => x.trim())).filter((p) => p[0] && p[1]);

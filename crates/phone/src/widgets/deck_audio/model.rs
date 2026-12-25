@@ -221,6 +221,14 @@ pub fn bank_layout(area: Rect, n: usize, vertical: bool, with_mute: bool) -> Vec
     }
 }
 
+/// Height of the upper one of two lists with headings: by the number of rows, but each list keeps
+/// its heading and one row.
+pub fn upper_height(h: f32, upper: usize, lower: usize, head: f32) -> f32 {
+    let share = upper.max(1) as f32 / (upper + lower).max(1) as f32;
+    let least = (head + 30.0).min(h / 2.0);
+    (h * share.clamp(0.3, 0.7)).clamp(least, h - least).round()
+}
+
 /// Cells for `n` choices in `area`: `vertical` rows, `horizontal` chips or a `grid`. Fewer cells than
 /// `n` means the rest does not fit.
 pub fn choice_cells(area: Rect, n: usize, layout: &str) -> Vec<Rect> {
@@ -390,6 +398,20 @@ mod tests {
             assert!(inside(area, row.hit));
         }
         assert!(rows[0].hit.bottom() <= rows[1].label.y);
+    }
+
+    #[test]
+    fn two_lists_share_the_height() {
+        assert_eq!(upper_height(300.0, 2, 2, 20.0), 150.0);
+        assert_eq!(upper_height(300.0, 9, 1, 20.0), 210.0, "never more than 70 %");
+        // the smallest tile: both show at least one row
+        for (outs, ins) in [(6, 3), (1, 8), (3, 3), (0, 0)] {
+            let up = upper_height(140.0, outs, ins, 20.0);
+            for h in [up, 140.0 - up] {
+                let cells = choice_cells(Rect::new(0.0, 20.0, 180.0, h - 20.0), 3, "vertical");
+                assert!(!cells.is_empty(), "{outs} and {ins}: {h}");
+            }
+        }
     }
 
     #[test]

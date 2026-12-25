@@ -41,8 +41,21 @@ struct Choice {
 }
 
 fn draw_choices(cx: &DrawCtx, area: Rect, items: &[Choice], layout: &str, hits: &mut Hits) {
-    let cells = choice_cells(area, items.len(), layout);
-    for (it, c) in items.iter().zip(&cells) {
+    let mut cells = choice_cells(area, items.len(), layout);
+    let count = cells.len() < items.len() && area.h > 52.0;
+    if count {
+        // a line for the number left out
+        cells = choice_cells(Rect::new(area.x, area.y, area.w, area.h - 15.0), items.len(), layout);
+    }
+    draw_cells(cx, &cells, items, layout, hits);
+    if count {
+        text_right(cx, &format!("+{} more", items.len() - cells.len()), area.x, area.bottom() - 4.0, 11.0, area.w, Weight::Regular, cx.muted());
+    }
+}
+
+/// One button per cell; items without a cell are left out.
+fn draw_cells(cx: &DrawCtx, cells: &[Rect], items: &[Choice], layout: &str, hits: &mut Hits) {
+    for (it, c) in items.iter().zip(cells) {
         let bg = if it.active { color(crate::core::model::mix(cx.pal.card(), cx.pal.accent, 0.35)) } else { cx.track() };
         rounded_rect(*c, 10.0, bg);
         let mid = c.y + c.h / 2.0;
@@ -64,9 +77,6 @@ fn draw_choices(cx: &DrawCtx, area: Rect, items: &[Choice], layout: &str, hits: 
             }
         }
         hits.add(*c, it.action.clone());
-    }
-    if cells.len() < items.len() {
-        text_right(cx, &format!("+{} more", items.len() - cells.len()), area.x, area.bottom() - 4.0, 11.0, area.w, Weight::Regular, cx.muted());
     }
 }
 
@@ -172,12 +182,16 @@ impl WidgetImpl for Devices {
                         draw_choices(cx, Rect::new(x, r.y + head, half, r.h - head), c, "vertical", &mut self.hits);
                     }
                 } else {
-                    let share = o.len().max(1) as f32 / (o.len() + i.len()).max(1) as f32;
-                    let top_h = ((r.h * share).clamp(r.h * 0.3, r.h * 0.7)).round();
-                    text_left(cx, "Outputs", r.x, r.y + 8.0, 12.0, r.w, Weight::Bold, cx.muted());
-                    draw_choices(cx, Rect::new(r.x, r.y + head, r.w, top_h - head), &o, layout, &mut self.hits);
-                    text_left(cx, "Microphones", r.x, r.y + top_h + 8.0, 12.0, r.w, Weight::Bold, cx.muted());
-                    draw_choices(cx, Rect::new(r.x, r.y + top_h + head, r.w, r.h - top_h - head), &i, layout, &mut self.hits);
+                    let top_h = upper_height(r.h, o.len(), i.len(), head);
+                    for (title, list, y, h) in [("Outputs", &o, r.y, top_h), ("Microphones", &i, r.y + top_h, r.h - top_h)] {
+                        text_left(cx, title, r.x, y + 8.0, 12.0, r.w, Weight::Bold, cx.muted());
+                        let cells = choice_cells(Rect::new(r.x, y + head, r.w, h - head), list.len(), layout);
+                        draw_cells(cx, &cells, list, layout, &mut self.hits);
+                        if cells.len() < list.len() {
+                            // beside the heading: the rows keep all the height
+                            text_right(cx, &format!("+{} more", list.len() - cells.len()), r.x, y + 8.0, 11.0, r.w, Weight::Regular, cx.muted());
+                        }
+                    }
                 }
             }
         }
@@ -263,7 +277,11 @@ impl WidgetImpl for External {
         let mut y = r.y + 12.0;
         for (name, on) in [("Voicemeeter", vm), ("VB-Audio Cable", cable)] {
             circle(r.x + 8.0, y, 5.0, if on { crate::ui::shapes::color([0x3d, 0xd6, 0x68]) } else { cx.muted() });
-            text_left(cx, &format!("{name}: {}", if on { "yes" } else { "no" }), r.x + 22.0, y, 12.0, r.w - 22.0, Weight::Bold, cx.fg());
+            let text = format!("{name}: {}", if on { "yes" } else { "no" });
+            // the dot says it too where the words do not fit
+            let text = if cx.fonts.width(&text, 9.5, Weight::Bold) > r.w - 20.0 { name.to_string() } else { text };
+            let size = cx.fonts.fit_size(&text, 12.0, r.w - 20.0, Weight::Bold);
+            text_left(cx, &text, r.x + 20.0, y, size, r.w - 19.0, Weight::Bold, cx.fg());
             y += 24.0;
         }
         let strips = lines(w, "strips");
@@ -272,7 +290,14 @@ impl WidgetImpl for External {
             y += 20.0;
         }
         let msg = "Strips cannot be controlled: that needs the Voicemeeter remote API, which is not included.";
-        let wrapped = cx.fonts.wrap(msg, 11.0, r.w, Weight::Regular);
+        let mut wrapped = cx.fonts.wrap(msg, 11.0, r.w, Weight::Regular);
+        let fits = ((r.bottom() - y + 8.0) / 14.0).max(0.0) as usize;
+        if fits < wrapped.len() {
+            wrapped.truncate(fits);
+            if let Some(last) = wrapped.last_mut() {
+                last.push_str("...");
+            }
+        }
         let top = r.bottom() - wrapped.len() as f32 * 14.0;
         for (i, l) in wrapped.iter().enumerate() {
             text_left(cx, l, r.x, top + 7.0 + i as f32 * 14.0, 11.0, r.w, Weight::Regular, cx.muted());

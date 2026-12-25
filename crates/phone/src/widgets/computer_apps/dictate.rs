@@ -52,10 +52,12 @@ impl WidgetImpl for Dictate {
         }
         self.hits.add(area, Tap::Local("edit", 0));
         let by = area.bottom() + 6.0;
-        let send = Rect::new(r.x, by, r.w * 0.7 - 3.0, btn_h);
-        let clear = Rect::new(r.x + r.w * 0.7 + 3.0, by, r.w * 0.3 - 3.0, btn_h);
+        let clear_w = (r.w * 0.3 - 3.0).max(btn_h);
+        let send = Rect::new(r.x, by, r.w - clear_w - 6.0, btn_h);
+        let clear = Rect::new(r.right() - clear_w, by, clear_w, btn_h);
+        let fits = cx.fonts.width("Clear", 10.0, Weight::Bold) <= clear.w - 6.0;
         button(cx, send, if control { "Type on PC" } else { "Typing is off" }, control && !text.is_empty(), control);
-        button(cx, clear, "Clear", false, true);
+        button(cx, clear, if fits { "Clear" } else { "×" }, false, true);
         self.hits.add(send, Tap::Local("send", 0));
         self.hits.add(clear, Tap::Local("clear", 0));
         if key_h > 0.0 {

@@ -167,6 +167,8 @@ pub enum OptionKind {
     Time,
     /// A page id.
     Page,
+    /// A city name, coordinates or a chosen place (see [`crate::place`]).
+    Place,
     /// Array of page ids (`pagebuttons`).
     Pages,
     /// Array of `{ type, enabled, options }` objects (`stack`).
@@ -414,6 +416,14 @@ fn opt(key: &str, kind: OptionKind, values: &[&str], default: Value) -> OptionDe
     }
 }
 
+/// An option with a name for people.
+fn named(label: &str, o: OptionDef) -> OptionDef {
+    OptionDef {
+        label: Some(label.into()),
+        ..o
+    }
+}
+
 fn def(
     kind: &str,
     name: &str,
@@ -507,28 +517,59 @@ fn core_widget_defs() -> Vec<WidgetDef> {
                 "Clock",
                 "Time",
                 (3, 2),
+                // (`show_date` of old configs still hides the date)
                 vec![
-                    opt("show_date", Bool, &[], json!(true)),
-                    opt("show_seconds", Bool, &[], json!(false)),
-                    opt("hour24", Bool, &[], json!(true)),
-                    // options of the original clock (widgets.json)
-                    opt("status", Bool, &[], json!(true)),
-                    opt(
-                        "providers",
-                        Multi,
-                        &CLOCK_PROVIDERS,
-                        json!(["claude", "codex", "antigravity", "grok", "vibe"]),
+                    named("Show the date", opt("date", Bool, &[], json!(true))),
+                    named("Show seconds", opt("show_seconds", Bool, &[], json!(false))),
+                    named("24-hour clock", opt("hour24", Bool, &[], json!(true))),
+                    named("Blinking colon", opt("blinkColon", Bool, &[], json!(true))),
+                    named(
+                        "Align",
+                        opt("align", Enum, &["start", "center"], json!("center")),
                     ),
-                    opt("weather", Bool, &[], json!(true)),
-                    opt("date", Bool, &[], json!(true)),
-                    opt("blinkColon", Bool, &[], json!(true)),
-                    opt("align", Enum, &["start", "center"], json!("center")),
-                    opt("location", OptionKind::String, &[], json!("")),
+                    named(
+                        "Status line (CPU, RAM, AI limits)",
+                        opt("status", Bool, &[], json!(true)),
+                    ),
+                    OptionDef {
+                        when: Some(OptionWhen {
+                            key: "status".into(),
+                            eq: json!(true),
+                            ..OptionWhen::default()
+                        }),
+                        ..named(
+                            "AI limits in the status line",
+                            opt(
+                                "providers",
+                                Multi,
+                                &CLOCK_PROVIDERS,
+                                json!(["claude", "codex", "antigravity", "grok", "vibe"]),
+                            ),
+                        )
+                    },
+                    named("Show the weather", opt("weather", Bool, &[], json!(true))),
+                    OptionDef {
+                        when: Some(OptionWhen {
+                            key: "weather".into(),
+                            eq: json!(true),
+                            ..OptionWhen::default()
+                        }),
+                        ..named(
+                            "Location",
+                            opt("location", OptionKind::Place, &[], json!("")),
+                        )
+                    },
                 ],
             )
         },
-        def("net", "Network", "Computer", (4, 2), vec![]),
-        def("ping", "Ping", "Computer", (3, 2), vec![]),
+        WidgetDef {
+            desc: "Network speed of the PC.".into(),
+            ..def("net", "Network", "Computer", (4, 2), vec![])
+        },
+        WidgetDef {
+            desc: "Delay of the internet connection.".into(),
+            ..def("ping", "Ping", "Computer", (3, 2), vec![])
+        },
         WidgetDef {
             desc: "Platform test widget: counter fed by the demo provider".into(),
             feeds: vec!["demo".into()],
@@ -774,6 +815,7 @@ mod tests {
             (OptionKind::List, "list"),
             (OptionKind::Time, "time"),
             (OptionKind::Page, "page"),
+            (OptionKind::Place, "place"),
         ] {
             assert_eq!(serde_json::to_value(k).unwrap(), s);
             assert_eq!(serde_json::from_value::<OptionKind>(json!(s)).unwrap(), k);

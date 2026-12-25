@@ -17,10 +17,10 @@
       { "key": "artworkFit", "label": "Artwork fit", "kind": "enum", "default": "fill", "values": ["fill", "fit"],
         "help": "fill = crop to the square, fit = show the whole image." },
       { "key": "showVolume", "label": "Show volume", "kind": "bool", "default": true },
-      { "key": "skipButtons", "label": "Skip buttons", "kind": "bool", "default": false }
+      { "key": "skipButtons", "label": "Buttons 10 seconds back and forward", "kind": "bool", "default": false }
     ],
     "feeds": ["media", "media-art", "volume"],
-    "actions": ["media.control", "volume.set", "volume.mute"]
+    "actions": ["media.control", "dmedia.seek", "volume.set", "volume.mute"]
   },
   {
     "type": "lyrics", "name": "Synced lyrics", "category": "Computer", "icon": "🎤",

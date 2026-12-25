@@ -6,6 +6,9 @@ docs/PROTOCOL.md section 7). `build.rs` picks up every file automatically; the c
 
 - one file per feature group (e.g. `time.json`, `weather.json`), so parallel work never edits the same file;
 - a widget type may be defined in exactly one place;
+- every name, description, label and hint has its Russian text in `../catalogue_ru.json`;
+- an option for a city has the kind `place`: a city name, `lat,lon`, or `<label>@<lat>,<lon>` once it
+  was picked from the editor's search (`GET /api/places?q=&lang=`);
 - `category` must be one of the eight original categories; `w/h >= 1`, `min_w <= w`, `min_h <= h`.
 
 Example:

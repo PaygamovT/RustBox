@@ -7,11 +7,7 @@
       { "key": "control", "label": "Type the text on the computer", "kind": "bool", "default": false,
         "help": "Off: the widget only edits a draft. Windows only." },
       { "key": "enter", "label": "Press Enter after the text", "kind": "bool", "default": false },
-      { "key": "keys", "label": "Show a row of keys (Enter, Backspace, arrows...)", "kind": "bool", "default": false },
-      { "key": "language", "label": "Language (e.g. en-US; blank = the phone's)", "kind": "string", "default": "",
-        "help": "Reserved for the phone's speech recognizer, not used yet." },
-      { "key": "offline", "label": "Recognize on the phone only", "kind": "bool", "default": false,
-        "help": "Reserved for the phone's speech recognizer, not used yet." }
+      { "key": "keys", "label": "Show a row of keys (Enter, Backspace, arrows...)", "kind": "bool", "default": false }
     ],
     "feeds": [],
     "actions": ["dictate.type", "dictate.key"]

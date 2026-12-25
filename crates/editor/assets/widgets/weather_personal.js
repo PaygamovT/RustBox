@@ -1,5 +1,6 @@
 // Previews of the weather & sky and personal widgets (group "weather and personal").
 import { registerPreview } from '/editor/render.js';
+import { currentLang } from '/editor/i18n.js';
 
 const wmo = (code, day = 1) => {
   const t = { 0: ['Clear', '☀️', '🌙'], 1: ['Mostly clear', '🌤️', '🌙'], 2: ['Partly cloudy', '⛅', '☁️'], 3: ['Overcast', '☁️'], 45: ['Fog', '🌫️'], 48: ['Rime fog', '🌫️'],
@@ -7,8 +8,12 @@ const wmo = (code, day = 1) => {
     61: ['Light rain', '🌦️'], 63: ['Rain', '🌧️'], 65: ['Heavy rain', '🌧️'], 66: ['Freezing rain', '🌧️'], 67: ['Freezing rain', '🌧️'],
     71: ['Light snow', '🌨️'], 73: ['Snow', '🌨️'], 75: ['Heavy snow', '❄️'], 77: ['Snow grains', '🌨️'], 80: ['Light showers', '🌦️'], 81: ['Showers', '🌧️'],
     82: ['Heavy showers', '⛈️'], 85: ['Snow showers', '🌨️'], 86: ['Heavy snow showers', '❄️'], 95: ['Thunderstorm', '⛈️'], 96: ['Thunderstorm with hail', '⛈️'], 99: ['Severe hail', '⛈️'] }[code];
-  return t ? { text: t[0], icon: day === 0 && t[2] ? t[2] : t[1] } : { text: '-', icon: '🌡️' };
+  const ru = currentLang() === 'ru' && WMO_RU[code];
+  return t ? { text: ru || t[0], icon: day === 0 && t[2] ? t[2] : t[1] } : { text: '-', icon: '🌡️' };
 };
+const WMO_RU = { 0: 'Ясно', 1: 'Почти ясно', 2: 'Переменная облачность', 3: 'Пасмурно', 45: 'Туман', 48: 'Туман с изморозью', 51: 'Лёгкая морось', 53: 'Морось', 55: 'Сильная морось', 56: 'Ледяная морось', 57: 'Ледяная морось',
+  61: 'Небольшой дождь', 63: 'Дождь', 65: 'Сильный дождь', 66: 'Ледяной дождь', 67: 'Ледяной дождь', 71: 'Небольшой снег', 73: 'Снег', 75: 'Сильный снег', 77: 'Снежная крупа', 80: 'Небольшой ливень', 81: 'Ливень', 82: 'Сильный ливень',
+  85: 'Снегопад', 86: 'Сильный снегопад', 95: 'Гроза', 96: 'Гроза с градом', 99: 'Сильный град' };
 const deg = (c, w) => Math.round(w.options.unit === 'fahrenheit' ? c * 9 / 5 + 32 : c);
 const msg = (text, bad) => `<div class="pv-center pv-sub${bad ? ' bad' : ''}">${text}</div>`;
 
@@ -25,12 +30,13 @@ registerPreview('weather', (w, ctx) => {
   const { data: d, html } = feedData(w, ctx); if (!d) return html;
   const c = d.current, day = d.daily || {};
   const x = wmo(c.weather_code, c.is_day);
-  const range = day.temperature_2m_max ? `High ${deg(day.temperature_2m_max[0], w)}° Low ${deg(day.temperature_2m_min[0], w)}° · ` : '';
-  const wet = w.options.humidity && c.relative_humidity_2m != null ? ` · ${Math.round(c.relative_humidity_2m)}% humidity` : '';
+  const ru = currentLang() === 'ru';
+  const range = day.temperature_2m_max ? `${ru ? 'Макс' : 'High'} ${deg(day.temperature_2m_max[0], w)}° ${ru ? 'мин' : 'Low'} ${deg(day.temperature_2m_min[0], w)}° · ` : '';
+  const wet = w.options.humidity && c.relative_humidity_2m != null ? ` · ${ru ? 'влажность ' : ''}${Math.round(c.relative_humidity_2m)}%${ru ? '' : ' humidity'}` : '';
   return `<div style="display:flex;align-items:center;gap:4cqw;margin:auto;max-width:100%"><div style="font-size:min(46cqh,22cqw)">${x.icon}</div>
     <div style="min-width:0"><div class="pv-big">${deg(c.temperature_2m, w)}°</div>
     <div class="pv-sub">${ctx.esc(x.text)} · ${ctx.esc(d.city || '')}</div>
-    <div class="pv-sub">${range}Feels like ${deg(c.apparent_temperature, w)}°${wet}</div></div></div>`;
+    <div class="pv-sub">${range}${ru ? 'Ощущается как' : 'Feels like'} ${deg(c.apparent_temperature, w)}°${wet}</div></div></div>`;
 });
 
 registerPreview('forecast', (w, ctx) => {

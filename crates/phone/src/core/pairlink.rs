@@ -24,7 +24,7 @@ pub fn parse_pair_link(link: &str) -> Option<PairLink> {
         let v = percent_decode(v);
         match k {
             "pc" => out.pc = v,
-            "fp" => out.fingerprint = crate::core::tls::normalize_fingerprint(&v),
+            "fp" => out.fingerprint = normalize_fingerprint(&v),
             "port" => out.port = v.parse().ok().filter(|p| *p != 0)?,
             "hosts" => {
                 out.hosts = v
@@ -68,6 +68,14 @@ fn percent_decode(s: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Normalise user/QR supplied fingerprints: strip separators, lower-case.
+pub fn normalize_fingerprint(fp: &str) -> String {
+    fp.chars()
+        .filter(char::is_ascii_hexdigit)
+        .collect::<String>()
+        .to_ascii_lowercase()
 }
 
 #[cfg(test)]

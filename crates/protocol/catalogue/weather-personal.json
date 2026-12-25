@@ -4,7 +4,7 @@
   "name": "Weather",
   "category": "Weather & sky",
   "icon": "⛅",
-  "desc": "Current conditions for the configured location.",
+  "desc": "Current conditions for the configured location. Tap it for the full forecast.",
   "w": 4,
   "h": 2,
   "min_w": 2,
@@ -12,10 +12,10 @@
   "options": [
    {
     "key": "location",
-    "label": "Location (city name, or \"lat,lon\")",
-    "kind": "string",
+    "label": "Location",
+    "kind": "place",
     "default": "Tallinn",
-    "help": "Looked up with the Open-Meteo geocoder; the original keeps this in the global settings."
+    "help": "Start typing a city and pick it from the list. \"lat,lon\" works too."
    },
    {
     "key": "unit",
@@ -35,7 +35,8 @@
    }
   ],
   "feeds": [
-   "weather:{location}"
+   "weather:{location}",
+   "air:{location}"
   ],
   "actions": []
  },
@@ -52,10 +53,10 @@
   "options": [
    {
     "key": "location",
-    "label": "Location (city name, or \"lat,lon\")",
-    "kind": "string",
+    "label": "Location",
+    "kind": "place",
     "default": "Tallinn",
-    "help": "Looked up with the Open-Meteo geocoder; the original keeps this in the global settings."
+    "help": "Start typing a city and pick it from the list. \"lat,lon\" works too."
    },
    {
     "key": "unit",
@@ -97,10 +98,10 @@
   "options": [
    {
     "key": "location",
-    "label": "Location (city name, or \"lat,lon\")",
-    "kind": "string",
+    "label": "Location",
+    "kind": "place",
     "default": "Tallinn",
-    "help": "Looked up with the Open-Meteo geocoder; the original keeps this in the global settings."
+    "help": "Start typing a city and pick it from the list. \"lat,lon\" works too."
    }
   ],
   "feeds": [
@@ -121,10 +122,10 @@
   "options": [
    {
     "key": "location",
-    "label": "Location (city name, or \"lat,lon\")",
-    "kind": "string",
+    "label": "Location",
+    "kind": "place",
     "default": "Tallinn",
-    "help": "Looked up with the Open-Meteo geocoder; the original keeps this in the global settings."
+    "help": "Start typing a city and pick it from the list. \"lat,lon\" works too."
    }
   ],
   "feeds": [
@@ -242,18 +243,12 @@
   "name": "Pet",
   "category": "Personal",
   "icon": "💧",
-  "desc": "A slime pet that wobbles, blinks and pulls faces. It reacts to your touch, and to AI sessions, the computer's load, GitHub CI and music.",
+  "desc": "A slime pet that wobbles, blinks and pulls faces. It reacts to your touch, to AI sessions, the computer's load and music.",
   "w": 3,
   "h": 3,
   "min_w": 2,
   "min_h": 2,
   "options": [
-   {
-    "key": "sprites",
-    "label": "Character: a folder of PNG frames in the pets folder next to config.json (empty = the slime)",
-    "kind": "string",
-    "default": ""
-   },
    {
     "key": "caption",
     "label": "Show what it is doing (characters)",
@@ -299,18 +294,6 @@
     "max": 100
    },
    {
-    "key": "reactCi",
-    "label": "React to GitHub CI",
-    "kind": "bool",
-    "default": true
-   },
-   {
-    "key": "reactQuota",
-    "label": "React to AI quotas",
-    "kind": "bool",
-    "default": true
-   },
-   {
     "key": "reactMusic",
     "label": "React to sound playing (music, podcasts, videos)",
     "kind": "bool",
@@ -339,7 +322,10 @@
     "max": 100
    }
   ],
-  "feeds": [],
+  "feeds": [
+   "ai-sessions",
+   "media"
+  ],
   "actions": []
  },
  {
@@ -491,14 +477,15 @@
    }
   ],
   "feeds": [],
-  "actions": []
+  "actions": [],
+  "hidden": true
  },
  {
   "type": "photos",
   "name": "Photo frame",
   "category": "Personal",
   "icon": "🖼️",
-  "desc": "A slideshow of the photos in a folder on the PC (a synced OneDrive, Dropbox or iCloud folder works too); set it up in Settings › General.",
+  "desc": "A slideshow of the photos in a folder on the PC (a synced OneDrive, Dropbox or iCloud folder works too). An Immich album is possible as well.",
   "w": 6,
   "h": 4,
   "min_w": 2,

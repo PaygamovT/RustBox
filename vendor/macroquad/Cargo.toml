@@ -1,0 +1,29 @@
+# macroquad 0.4.16 as published, without its examples and tests. Changes are marked "RustBox" in the
+# source: src/text/atlas.rs (letters fill the rows of their texture; it grew without need).
+[package]
+name = "macroquad"
+version = "0.4.16"
+authors = ["not-fl3 <not.fl3@gmail.com>"]
+edition = "2021"
+homepage = "https://github.com/not-fl3/macroquad"
+repository = "https://github.com/not-fl3/macroquad"
+description = "Simple and easy to use graphics library"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[features]
+audio = ["quad-snd"]
+log-rs = ["log"]
+glam-serde = ["glam/serde"]
+default = []
+
+[dependencies]
+miniquad = { version = "=0.4.11", features = ["log-impl"] }
+quad-rand = "0.2.3"
+glam = { version = "0.27", features = ["scalar-math"] }
+image = { version = "0.24", default-features = false, features = ["png", "tga"] }
+macroquad_macro = "0.1.8"
+fontdue = "0.9"
+backtrace = { version = "0.3.60", optional = true }
+log = { version = "0.4", optional = true }
+quad-snd = { version = "0.2", optional = true }

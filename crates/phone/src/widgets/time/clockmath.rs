@@ -2,42 +2,11 @@
 //! month grids, progress fractions, the word clock and countdown parsing.
 
 use chrono::{
-    Datelike, Duration, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc, Weekday,
+    Datelike, Duration, NaiveDate, NaiveDateTime, TimeZone, Timelike, Utc, Weekday,
 };
 
-/// Wall clock in epoch milliseconds.
-pub fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
-}
-
-/// Local (phone) civil time of an instant.
-pub fn local_civil(ms: i64) -> NaiveDateTime {
-    match chrono::Local.timestamp_millis_opt(ms) {
-        LocalResult::Single(t) => t.naive_local(),
-        LocalResult::Ambiguous(t, _) => t.naive_local(),
-        LocalResult::None => Utc
-            .timestamp_millis_opt(ms)
-            .single()
-            .map(|t| t.naive_utc())
-            .unwrap_or_default(),
-    }
-}
-
-/// Instant of a local civil time (a skipped hour moves forward).
-pub fn local_to_ms(t: NaiveDateTime) -> i64 {
-    match chrono::Local.from_local_datetime(&t) {
-        LocalResult::Single(x) => x.timestamp_millis(),
-        LocalResult::Ambiguous(a, _) => a.timestamp_millis(),
-        LocalResult::None => {
-            // inside a spring-forward gap: use the instant an hour later
-            match chrono::Local.from_local_datetime(&(t + Duration::hours(1))) {
-                LocalResult::Single(x) => x.timestamp_millis() - 3_600_000,
-                LocalResult::Ambiguous(a, _) => a.timestamp_millis() - 3_600_000,
-                LocalResult::None => t.and_utc().timestamp_millis(),
-            }
-        }
-    }
-}
+/// Wall clock in epoch milliseconds, the local civil time of an instant, and back.
+pub use crate::core::clock::{local as local_civil, now_ms, to_ms as local_to_ms};
 
 /// Civil time in the IANA zone `zone` at instant `ms`; `None` for an unknown zone.
 pub fn zone_civil(ms: i64, zone: &str) -> Option<NaiveDateTime> {
@@ -125,16 +94,42 @@ pub const MONTHS: [&str; 12] = [
 
 /// `Thursday, 17 December`.
 pub fn fmt_long_date(d: NaiveDate) -> String {
-    format!(
-        "{}, {} {}",
-        WEEKDAYS[d.weekday().num_days_from_monday() as usize],
-        d.day(),
-        MONTHS[d.month0() as usize]
-    )
+    long_date(d, crate::core::i18n::is_ru())
+}
+
+const RU_WEEKDAYS: [&str; 7] = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
+/// "25 декабря"
+const RU_MONTHS_OF: [&str; 12] = [
+    "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря",
+];
+
+fn long_date(d: NaiveDate, ru: bool) -> String {
+    let (day, month) = (d.weekday().num_days_from_monday() as usize, d.month0() as usize);
+    if ru {
+        return format!("{}, {} {}", RU_WEEKDAYS[day], d.day(), RU_MONTHS_OF[month]);
+    }
+    format!("{}, {} {}", WEEKDAYS[day], d.day(), MONTHS[month])
 }
 
 /// `Thu 17 Dec`.
+/// `Mon`, `Пн`; one letter where English has no room for three.
+pub fn weekday_label(d: NaiveDate, narrow: bool) -> &'static str {
+    let i = d.weekday().num_days_from_monday() as usize;
+    if crate::core::i18n::is_ru() {
+        ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"][i]
+    } else if narrow {
+        &WEEKDAYS_SHORT[i][..1]
+    } else {
+        WEEKDAYS_SHORT[i]
+    }
+}
+
 pub fn fmt_short_date(d: NaiveDate) -> String {
+    if crate::core::i18n::is_ru() {
+        let month: String = RU_MONTHS_OF[d.month0() as usize].chars().take(3).collect();
+        let day = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"][d.weekday().num_days_from_monday() as usize];
+        return format!("{day}, {} {month}", d.day());
+    }
     format!(
         "{} {} {}",
         WEEKDAYS_SHORT[d.weekday().num_days_from_monday() as usize],
@@ -314,6 +309,44 @@ const NUM_WORDS: [&str; 12] = [
     "eleven",
 ];
 
+/// The time in Russian words to the nearest five minutes: `("почти", ["без", "двадцати", "пять"])`.
+pub fn time_in_russian(hour: u32, minute: u32) -> (&'static str, Vec<&'static str>) {
+    const HOURS: [&str; 12] = ["двенадцать", "час", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять", "одиннадцать"];
+    /// "пять минут шестого": the hour that has begun
+    const OF: [&str; 12] = [
+        "двенадцатого", "первого", "второго", "третьего", "четвёртого", "пятого", "шестого", "седьмого", "восьмого", "девятого", "десятого",
+        "одиннадцатого",
+    ];
+    let total = hour * 60 + minute;
+    let r = (total + 2) / 5 * 5;
+    let lead = match r.cmp(&total) {
+        std::cmp::Ordering::Equal => "ровно",
+        std::cmp::Ordering::Less => "только что",
+        std::cmp::Ordering::Greater => "почти",
+    };
+    let (h, m) = (r / 60 % 24, r % 60);
+    let next = ((h + 1) % 12) as usize;
+    let words = match m {
+        0 => match h % 12 {
+            1 => vec!["час"],
+            2..=4 => vec![HOURS[(h % 12) as usize], "часа"],
+            _ => vec![HOURS[(h % 12) as usize], "часов"],
+        },
+        5 => vec!["пять", "минут", OF[next]],
+        10 => vec!["десять", "минут", OF[next]],
+        15 => vec!["четверть", OF[next]],
+        20 => vec!["двадцать", "минут", OF[next]],
+        25 => vec!["двадцать", "пять", "минут", OF[next]],
+        30 => vec!["половина", OF[next]],
+        35 => vec!["без", "двадцати", "пяти", HOURS[next]],
+        40 => vec!["без", "двадцати", HOURS[next]],
+        45 => vec!["без", "четверти", HOURS[next]],
+        50 => vec!["без", "десяти", HOURS[next]],
+        _ => vec!["без", "пяти", HOURS[next]],
+    };
+    (lead, words)
+}
+
 /// The time in words to the nearest five minutes: `("it's just after", ["quarter","past","ten"])`.
 pub fn time_in_words(hour: u32, minute: u32) -> (&'static str, Vec<&'static str>) {
     let total = (hour * 60 + minute) as i32;
@@ -443,7 +476,8 @@ mod tests {
         assert_eq!(fmt_timer(3_600_000), "1:00:00");
         assert_eq!(fmt_stopwatch(61_230), "1:01.23");
         assert_eq!(fmt_stopwatch(3_661_000), "1:01:01.00");
-        assert_eq!(fmt_long_date(dt(2026, 12, 17, 0, 0).date()), "Thursday, 17 December");
+        assert_eq!(long_date(dt(2026, 12, 17, 0, 0).date(), false), "Thursday, 17 December");
+        assert_eq!(long_date(dt(2026, 12, 17, 0, 0).date(), true), "Четверг, 17 декабря");
     }
 
     #[test]
@@ -569,5 +603,21 @@ mod tests {
     fn local_roundtrip() {
         let t = dt(2026, 6, 15, 9, 30);
         assert_eq!(local_civil(local_to_ms(t)), t);
+    }
+
+    #[test]
+    fn russian_words_for_the_time() {
+        let say = |h, m| {
+            let (lead, words) = time_in_russian(h, m);
+            format!("{lead} {}", words.join(" "))
+        };
+        assert_eq!(say(16, 39), "почти без двадцати пять");
+        assert_eq!(say(17, 5), "ровно пять минут шестого");
+        assert_eq!(say(17, 31), "только что половина шестого");
+        assert_eq!(say(12, 45), "ровно без четверти час");
+        assert_eq!(say(13, 0), "ровно час");
+        assert_eq!(say(23, 59), "почти двенадцать часов");
+        assert_eq!(say(0, 15), "ровно четверть первого");
+        assert_eq!(say(15, 0), "ровно три часа");
     }
 }

@@ -6,7 +6,7 @@
 //! Wi-Fi hosts over pinned TLS -> SSE `/api/stream`. A stalled or closed stream
 //! triggers reconnects with backoff while `GET /api/state` is polled.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,19 +26,11 @@ use crate::core::backoff::Backoff;
 use crate::core::engine::{Engine, Plan, Ready};
 use crate::core::http::{self, HttpError, Response};
 use crate::core::outbox::Outbox;
-use crate::core::pairlink::PairLink;
+use crate::core::pairlink::normalize_fingerprint;
+pub use crate::core::snapshot::*;
 use crate::core::storage::Storage;
-use crate::core::tls::{normalize_fingerprint, pinned_connector, server_name};
+use crate::core::tls::{pinned_connector, server_name};
 use crate::core::{voice, wake};
-
-/// What the UI shows as the link status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConnState {
-    Connecting,
-    Usb,
-    Wifi,
-    Offline,
-}
 
 /// Timing knobs; the default is the protocol's. Tests shrink them.
 #[derive(Debug, Clone)]
@@ -97,136 +89,6 @@ impl Default for ManagerConfig {
     }
 }
 
-/// Arguments of a pairing-by-code attempt.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClaimRequest {
-    pub hosts: Vec<String>,
-    pub port: u16,
-    pub code: String,
-    /// Pin to this fingerprint; `None` = trust on first use (the UI then shows
-    /// the `check` string so the user can compare it with the PC).
-    pub fingerprint: Option<String>,
-}
-
-impl From<&PairLink> for ClaimRequest {
-    fn from(l: &PairLink) -> Self {
-        ClaimRequest {
-            hosts: l.hosts.clone(),
-            port: l.port,
-            code: l.code.clone(),
-            fingerprint: (!l.fingerprint.is_empty()).then(|| l.fingerprint.clone()),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PairProgress {
-    Idle,
-    Working,
-    /// `check` is `AB-12-CD`, to compare with the PC.
-    Done {
-        pc: String,
-        check: String,
-    },
-    Failed(String),
-}
-
-/// The agent asked the phone to switch page (`seq` grows with every request).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PageRequest {
-    pub seq: u64,
-    pub page: String,
-}
-
-/// Everything the UI needs, copied out under one lock.
-#[derive(Debug, Clone)]
-pub struct Snapshot {
-    /// Bumped on every change.
-    pub rev: u64,
-    pub conn: ConnState,
-    /// True while SSE is flowing (false = polling fallback or offline).
-    pub streaming: bool,
-    /// Pairing data is stored.
-    pub paired: bool,
-    pub pc: String,
-    pub info: Option<Info>,
-    pub state: Option<State>,
-    pub config: Option<Config>,
-    pub page_request: Option<PageRequest>,
-    pub pair: PairProgress,
-    pub last_error: String,
-    /// Latest event of every feed seen (`feed` events + `GET /api/feed/<id>`).
-    pub feeds: HashMap<String, FeedEvent>,
-    /// User data of widgets, keyed by `(page id, widget id)`.
-    pub widget_data: HashMap<(String, String), WidgetData>,
-    /// The wallpaper image the theme asks for (JPEG bytes), once downloaded.
-    pub wallpaper: Option<Wallpaper>,
-    /// A new version of the app is here: the UI picks the moment to switch.
-    pub update: Option<Ready>,
-}
-
-/// A downloaded wallpaper and the revision it was fetched for (`theme.wallpaper`).
-#[derive(Debug, Clone)]
-pub struct Wallpaper {
-    pub rev: String,
-    pub bytes: Arc<Vec<u8>>,
-}
-
-/// Content of one widget's user-data document (`docs/PROTOCOL.md` section 10).
-#[derive(Debug, Clone, PartialEq)]
-pub struct WidgetData {
-    pub rev: u64,
-    pub data: Value,
-}
-
-/// Merge a feed event into the cache. Duplicates and clearly older samples
-/// (lower `rev` AND not newer in time) are ignored; a lower `rev` with a newer
-/// timestamp is an agent restart and is accepted.
-pub fn merge_feed(feeds: &mut HashMap<String, FeedEvent>, ev: FeedEvent) -> bool {
-    if let Some(old) = feeds.get(&ev.id) {
-        if old.rev == ev.rev && old.t == ev.t {
-            return false;
-        }
-        if ev.rev < old.rev && ev.t <= old.t {
-            return false;
-        }
-    }
-    feeds.insert(ev.id.clone(), ev);
-    true
-}
-
-/// Active feed ids of the current config that are not cached yet.
-pub fn missing_feeds(s: &Snapshot) -> Vec<String> {
-    s.config.as_ref().map_or_else(Vec::new, |c| {
-        served_feed_ids(c)
-            .into_iter()
-            .filter(|id| !s.feeds.contains_key(id))
-            .collect()
-    })
-}
-
-impl Snapshot {
-    fn new() -> Self {
-        Snapshot {
-            rev: 0,
-            conn: ConnState::Connecting,
-            streaming: false,
-            paired: false,
-            pc: String::new(),
-            info: None,
-            state: None,
-            config: None,
-            page_request: None,
-            pair: PairProgress::Idle,
-            last_error: String::new(),
-            feeds: HashMap::new(),
-            widget_data: HashMap::new(),
-            wallpaper: None,
-            update: None,
-        }
-    }
-}
-
 enum Command {
     Claim(ClaimRequest),
     Forget,
@@ -246,8 +108,14 @@ enum Command {
         page: String,
         widget: String,
     },
+    /// Get one feed now.
+    AskFeed(String),
     /// The page the panel shows changed.
     Report(String),
+    /// Size of the screen in the panel's units, and the language it shows.
+    Look((u32, u32), String),
+    /// Download the whole app package and offer it for installation.
+    FetchPackage,
 }
 
 /// Pause after a fruitless search of the local network; doubles up to the maximum.
@@ -261,6 +129,8 @@ pub struct Handle {
     shared: Arc<Mutex<Snapshot>>,
     tx: mpsc::UnboundedSender<Command>,
     toasts: Toasts,
+    /// What [`Handle::report_look`] said last.
+    look: Mutex<((u32, u32), String)>,
 }
 
 impl Handle {
@@ -316,9 +186,31 @@ impl Handle {
         });
     }
 
+    /// `GET /api/feed/<id>` into the snapshot: for a page that opens on a tap and shows a feed no
+    /// widget needs. A failure becomes a feed event with an error, unless there is one already.
+    pub fn ask_feed(&self, id: &str) {
+        let _ = self.tx.send(Command::AskFeed(id.into()));
+    }
+
     /// Tell the agent which page the panel shows now (editor "current page" per phone).
     pub fn report_page(&self, page: &str) {
         let _ = self.tx.send(Command::Report(page.into()));
+    }
+
+    /// Tell the agent how the panel looks here: its editor previews the panel the same way. May be
+    /// called in every frame.
+    pub fn report_look(&self, screen: (f32, f32), lang: &str) {
+        let screen = (screen.0.round() as u32, screen.1.round() as u32);
+        let mut last = self.look.lock().unwrap();
+        if last.0 != screen || last.1 != lang {
+            *last = (screen, lang.to_string());
+            let _ = self.tx.send(Command::Look(screen, lang.to_string()));
+        }
+    }
+
+    /// The user wants the newest package of the app (new Java shell).
+    pub fn fetch_package(&self) {
+        let _ = self.tx.send(Command::FetchPackage);
     }
 
     /// Drain pending toast messages (failed actions and data writes).
@@ -367,11 +259,19 @@ fn build(
         link: None,
         voice_link: watch::Sender::new(None),
         last_page: String::new(),
+        look: Default::default(),
         toasts: toasts.clone(),
         outbox: Arc::default(),
         pool: Arc::default(),
     };
-    (Handle { shared, tx, toasts }, mgr.run())
+    let look = Mutex::default();
+    let handle = Handle {
+        shared,
+        tx,
+        toasts,
+        look,
+    };
+    (handle, mgr.run())
 }
 
 // ---------------------------------------------------------------------------
@@ -665,6 +565,8 @@ struct Manager {
     voice_link: watch::Sender<Option<(Endpoint, String)>>,
     /// Last page reported by the UI (re-sent after every reconnect).
     last_page: String,
+    /// Screen size and language for the editor.
+    look: ((u32, u32), String),
     toasts: Toasts,
     outbox: Arc<Mutex<Outbox>>,
     pool: Arc<Pool>,
@@ -999,7 +901,7 @@ impl Manager {
                         if let Ok(ev) = raw.parse() {
                             let is_config = matches!(ev, SseEvent::Config(_));
                             if let SseEvent::Hello(info) = &ev {
-                                self.spawn_update(ep.clone(), key.to_string(), info);
+                                self.spawn_update(ep.clone(), key.to_string(), info, false);
                             }
                             self.apply(ev);
                             if is_config {
@@ -1083,6 +985,18 @@ impl Manager {
             Some(Command::Post { path, body, label }) => self.spawn_post(path, body, label),
             Some(Command::PutData { page, widget, data }) => self.spawn_put(page, widget, data),
             Some(Command::FetchData { page, widget }) => self.spawn_fetch_data(page, widget),
+            Some(Command::AskFeed(id)) => self.spawn_ask_feed(id),
+            Some(Command::FetchPackage) => {
+                let info = self.shared.lock().unwrap().info.clone();
+                match (self.link.clone(), info) {
+                    (Some((ep, key)), Some(info)) => self.spawn_update(ep, key, &info, true),
+                    _ => push_toast(&self.toasts, "app update: not connected".into()),
+                }
+            }
+            Some(Command::Look(screen, lang)) => {
+                self.look = (screen, lang);
+                self.spawn_report();
+            }
             Some(Command::Report(page)) => {
                 if page != self.last_page {
                     self.last_page = page;
@@ -1156,6 +1070,8 @@ impl Manager {
             "name": self.cfg.device_name,
             "page": self.last_page,
             "app": self.cfg.engine.as_ref().map(|e| e.running.clone()),
+            "screen": [self.look.0 .0, self.look.0 .1],
+            "lang": self.look.1,
         })
         .to_string();
         let t = self.cfg.timings.clone();
@@ -1167,12 +1083,20 @@ impl Manager {
     }
 
     /// Fetch the app version the agent offers when it is not the running one. A failed download is
-    /// tried again after the next connect or announcement.
-    fn spawn_update(&self, ep: Endpoint, key: String, info: &Info) {
+    /// tried again after the next connect or announcement. `package`: the user asked for the APK.
+    fn spawn_update(&self, ep: Endpoint, key: String, info: &Info, package: bool) {
         let (Some(engine), Some(offer)) = (self.cfg.engine.clone(), info.phone_app.clone()) else {
             return;
         };
-        let plan = engine.plan(&offer);
+        let plan = if package {
+            engine.plan_package(&offer)
+        } else {
+            engine.plan(&offer)
+        };
+        if package && plan == Plan::Nothing {
+            let text = "The computer has no newer RustBox app for this phone";
+            push_toast(&self.toasts, text.into());
+        }
         if plan == Plan::Nothing || !engine.start() {
             return;
         }
@@ -1304,6 +1228,31 @@ impl Manager {
                     }
                 });
             }
+        });
+    }
+
+    fn spawn_ask_feed(&self, id: String) {
+        let Some((ep, key)) = self.link.clone() else {
+            return;
+        };
+        let (t, shared) = (self.cfg.timings.clone(), self.shared.clone());
+        tokio::spawn(async move {
+            let event = fetch_feed(&ep, &t, &key, &id).await;
+            update_shared(&shared, |s| match event {
+                Some(ev) => {
+                    merge_feed(&mut s.feeds, ev);
+                }
+                None => {
+                    s.feeds.entry(id.clone()).or_insert_with(|| FeedEvent {
+                        id,
+                        rev: 0,
+                        t: 0,
+                        ok: false,
+                        error: Some("no answer".into()),
+                        data: Value::Null,
+                    });
+                }
+            });
         });
     }
 

@@ -229,11 +229,55 @@ impl<'a> TapCtx<'a> {
     }
 }
 
+/// A timer that ran out, an alarm, a reminder: see [`WidgetImpl::bell`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bell {
+    /// When it began (unix ms). It tells events apart: each rings once.
+    pub since: i64,
+    /// What to say when the widget is not on the page that is shown.
+    pub text: String,
+    /// Show the widget's page and go on ringing until it is dismissed.
+    pub insist: bool,
+    /// Volume 0..1, `None` = no sound.
+    pub sound: Option<f32>,
+    pub vibrate: bool,
+}
+
+/// A sound a widget wants to play right away; the app takes it from here.
+static SOUND: std::sync::Mutex<Option<(crate::core::chime::Tune, f32)>> =
+    std::sync::Mutex::new(None);
+
+pub fn play_sound(tune: crate::core::chime::Tune, volume: f32) {
+    *SOUND.lock().unwrap_or_else(|p| p.into_inner()) = Some((tune, volume));
+}
+
+pub fn take_sound() -> Option<(crate::core::chime::Tune, f32)> {
+    SOUND.lock().unwrap_or_else(|p| p.into_inner()).take()
+}
+
+/// Volume of the option pair `sound` / `soundVolume`, `None` when it is off.
+pub fn sound_of(w: &WidgetView, on: bool) -> Option<f32> {
+    w.opt_bool("sound", on)
+        .then(|| (w.opt_f64("soundVolume", 60.0) / 100.0).clamp(0.0, 1.0) as f32)
+}
+
 /// One placed widget. Implementations may keep state between frames.
 pub trait WidgetImpl {
     /// Draw into `rect` (the full widget rectangle; the card background is already
     /// painted and drawing is clipped to `rect`). `w` carries options, state, feeds and theme.
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView);
+
+    /// Something the user should notice now, also when another page is shown. Asked twice a second
+    /// for the widgets named in [`WidgetHost::bell`].
+    fn bell(&mut self, _w: &WidgetView) -> Option<Bell> {
+        None
+    }
+
+    /// Nothing to show right now, and the user chose to hide the widget then (`autoHide`).
+    /// A neighbour gets its place.
+    fn hidden(&mut self, _w: &WidgetView) -> bool {
+        false
+    }
 
     /// A tap at `pos` (inside `rect`). Return an [`Action`] to send to the agent.
     fn on_tap(&mut self, _cx: &mut TapCtx, _rect: Rect, _pos: Vec2) -> Option<Action> {
@@ -405,6 +449,31 @@ impl WidgetHost {
                 .iter()
                 .any(|p| p.id == *page && p.widgets.iter().any(|w| w.id == *id))
         });
+    }
+
+    /// Does the widget call for attention?
+    pub fn bell(&mut self, view: &WidgetView) -> Option<Bell> {
+        const RING: &[&str] = &[
+            "alarm",
+            "timer",
+            "pomodoro",
+            "water-intake",
+            "prayer-times",
+            "slack",
+            "stack",
+        ];
+        if !RING.contains(&view.widget.kind.as_str()) {
+            return None;
+        }
+        self.instance(view.page, view.widget).bell(view)
+    }
+
+    /// Does the widget want to be left out at the moment?
+    pub fn hidden(&mut self, view: &WidgetView) -> bool {
+        let wanted = rustbox_protocol::widget_def(&view.widget.kind)
+            .and_then(|d| d.options.iter().find(|o| o.key == "autoHide"))
+            .is_some_and(|o| view.opt_bool("autoHide", o.default == Value::Bool(true)));
+        wanted && self.instance(view.page, view.widget).hidden(view)
     }
 
     /// Paint the card, then let the widget draw clipped to `rect`.

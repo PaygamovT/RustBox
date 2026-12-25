@@ -10,6 +10,8 @@ use rustls::{ClientConfig, DigitallySignedStruct, Error, SignatureScheme};
 use sha2::{Digest, Sha256};
 use tokio_rustls::TlsConnector;
 
+use crate::core::pairlink::normalize_fingerprint;
+
 /// The ring crypto provider (never aws-lc, never openssl).
 #[allow(deprecated)] // the replacement only adds post-quantum groups we do not need
 pub fn provider() -> Arc<CryptoProvider> {
@@ -20,14 +22,6 @@ pub fn provider() -> Arc<CryptoProvider> {
 pub fn fingerprint_hex(der: &[u8]) -> String {
     let digest = Sha256::digest(der);
     digest.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// Normalise user/QR supplied fingerprints: strip separators, lower-case.
-pub fn normalize_fingerprint(fp: &str) -> String {
-    fp.chars()
-        .filter(char::is_ascii_hexdigit)
-        .collect::<String>()
-        .to_ascii_lowercase()
 }
 
 /// Accepts exactly one certificate: the one whose fingerprint matches.

@@ -64,3 +64,11 @@ edited but not saved, the protocol catalogue does not know it).
 20. New preview module: drop `assets/widgets/<group>.js` calling `registerPreview(type, fn)`, rebuild;
     it appears in `/editor/widgets/index.json` and renders; widgets with no preview show a neutral placeholder.
 
+## Exact preview (needs `tools/build-panel` before building the agent)
+
+21. Open the real agent's editor: the picture in the phone frame is the panel itself (same letters, icons and graphs as on
+    the phone); the handles lie exactly over the widgets. Move and resize as in steps 4 and 5: the panel follows.
+22. Add a Weather widget and type a city, do not save: within a second it shows that city's weather, and its feed is "ok".
+23. Press Preview: swipe changes the page (also in the list on the left), a tap on CPU opens the page with the programs, a
+    drag scrolls it, the cross closes it. A tap on a button says once that nothing is sent to the computer.
+24. Start Chrome with `--disable-3d-apis`: the old drawn preview appears, the console says why.

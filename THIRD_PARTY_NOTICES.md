@@ -28,4 +28,11 @@ SOFTWARE.
 
 
 miniquad 0.4.11 is included in `vendor/miniquad` with small changes (MIT or Apache-2.0, see the license files there).
+Its browser script is included, changed as well, in `crates/editor/assets/panel/gl.js`.
 Upstream: https://github.com/not-fl3/miniquad
+
+macroquad 0.4.16 is included in `vendor/macroquad` with a small change (MIT or Apache-2.0, see the license files there).
+Upstream: https://github.com/not-fl3/macroquad
+
+Roboto 3.002, the font of Android, is included without most characters in `crates/phone/assets/fonts/Roboto-Regular.ttf`
+(Apache-2.0, see `APACHE-Roboto.txt` next to it). The other fonts there are under the SIL Open Font License.

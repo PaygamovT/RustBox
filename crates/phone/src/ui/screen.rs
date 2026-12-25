@@ -12,7 +12,7 @@ static UI_SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000); // 1.0
 
 pub fn set_ui_scale(scale: f32) {
     let s = if scale.is_finite() {
-        scale.clamp(0.5, 6.0)
+        scale.clamp(0.1, 6.0)
     } else {
         1.0
     };

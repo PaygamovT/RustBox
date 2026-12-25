@@ -5,6 +5,8 @@ let table = {};
 let fallback = {};
 let current = 'en';
 let langs = [];
+// texts of the widget catalogue in this language (catalogue_ru.json; the others see English)
+let catalogue = null;
 
 async function getJson(url) {
   const res = await fetch(url, { cache: 'no-store' });
@@ -34,6 +36,8 @@ export async function loadLang(code) {
   }
   const l = resolveLang(code);
   try { table = l === 'en' ? fallback : await getJson(`/editor/locales/${l}.json`); } catch (e) { console.error(`locale ${l}`, e); table = fallback; }
+  if (l !== 'ru') catalogue = null;
+  else if (!catalogue) try { catalogue = await getJson('/editor/catalogue_ru.json'); } catch (e) { console.error('catalogue ru', e); }
   current = l;
   document.documentElement.lang = l;
   document.documentElement.dir = table._dir === 'rtl' ? 'rtl' : 'ltr';
@@ -48,6 +52,14 @@ export function t(key, args) {
   if (args) for (const [k, v] of Object.entries(args)) s = s.split(`{${k}}`).join(String(v));
   return s;
 }
+
+const own = (group, key) => (catalogue && Object.hasOwn(catalogue[group], key) ? catalogue[group][key] : undefined);
+/** `[name, description]` of a widget type, or undefined when the English texts apply (as below). */
+export const widgetText = (type) => own('widgets', type);
+export const labelText = (label) => own('labels', label);
+/** `''` means: show no hint. */
+export const hintText = (hint) => own('hints', hint);
+export const choiceText = (type, option, value) => own('choices', `${type}.${option}=${value}`) ?? own('choices', value);
 
 /** Fill every `data-i18n`, `data-i18n-title`, `data-i18n-placeholder` and `data-i18n-aria` element. */
 export function applyStatic(root = document) {

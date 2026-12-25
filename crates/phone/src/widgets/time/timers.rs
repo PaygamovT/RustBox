@@ -3,7 +3,6 @@
 //! All state is derived from the widget's data document (see `logic.rs` / `pomo.rs`); a tap
 //! computes the new document and writes it, so phone and editor always agree.
 
-use chrono::Datelike;
 use macroquad::prelude::Vec2;
 use serde_json::{json, Value};
 
@@ -15,7 +14,7 @@ use crate::core::layout::Rect;
 use crate::ui::pace;
 use crate::ui::shapes::{circle, color, line, polyline, rounded_rect};
 use crate::ui::text::{Align, Weight};
-use crate::widgets::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
+use crate::widgets::{sound_of, Action, Bell, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 
 pub fn register(reg: &mut WidgetRegistry) {
     reg.register("pomodoro", || Box::new(Pomodoro::default()));
@@ -68,7 +67,30 @@ fn plan_of(w: &WidgetView) -> Plan {
     )
 }
 
+/// What to do after a step ended.
+fn step_message(plan: &Plan, rep: &pomo::Replayed) -> &'static str {
+    match plan.steps[rep.state.step].kind {
+        _ if rep.finished => "Sequence finished, well done",
+        pomo::Kind::Long => "Time for a long break",
+        pomo::Kind::Break => "Time for a break",
+        pomo::Kind::Focus => "Back to focus",
+    }
+}
+
 impl WidgetImpl for Pomodoro {
+    fn bell(&mut self, w: &WidgetView) -> Option<Bell> {
+        let (plan, now) = (plan_of(w), now_ms());
+        let anchor = PomoState::load(doc(w), &plan, &day_of_ms(now));
+        let rep = pomo::replay(&plan, &anchor, now, &day_of_ms);
+        Some(Bell {
+            since: rep.last_end?,
+            text: step_message(&plan, &rep).into(),
+            insist: false,
+            sound: sound_of(w, false),
+            vibrate: true,
+        })
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         self.hits.clear();
         let r = cx.inner(rect);
@@ -115,16 +137,7 @@ impl WidgetImpl for Pomodoro {
         // banner for a few seconds after a step ended
         if let Some(end) = rep.last_end {
             if now - end < 8000 {
-                let next = plan.steps[st.step].kind;
-                let msg = if rep.finished {
-                    "Sequence finished, well done"
-                } else if next == pomo::Kind::Long {
-                    "Time for a long break"
-                } else if next == pomo::Kind::Break {
-                    "Time for a break"
-                } else {
-                    "Back to focus"
-                };
+                let msg = step_message(&plan, &rep);
                 pace::want(15.0);
                 let pulse = 0.6 + 0.4 * ((w.time * 6.0).sin() as f32);
                 let h = ps * 2.2;
@@ -225,15 +238,14 @@ impl WidgetImpl for FocusHistory {
             circle(p.0, p.1, if last { 5.0 } else { 3.0 }, if last { cx.accent() } else { cx.fg() });
         }
         for (i, d) in dates.iter().enumerate() {
-            let full = WEEKDAYS_SHORT[d.weekday().num_days_from_monday() as usize];
-            let name = if col_w < 34.0 { &full[..1] } else { full };
+            let name = weekday_label(*d, col_w < 34.0);
             let col = if i == 6 { cx.fg() } else { cx.muted() };
             centered(cx, name, plot.x + col_w * (i as f32 + 0.5), r.bottom() - ts * 0.55, ts * 0.95, col_w, if i == 6 { Weight::Bold } else { Weight::Regular }, col);
         }
         if let Some(i) = self.sel {
             let x = pts[i].0;
             line(x, plot.y, x, plot.bottom(), 1.0, cx.muted());
-            let text = format!("{} · {} min", WEEKDAYS_SHORT[dates[i].weekday().num_days_from_monday() as usize], mins[i]);
+            let text = format!("{} · {} min", weekday_label(dates[i], false), mins[i]);
             let tw = cx.fonts.width(&text, ts, Weight::Bold) + 14.0;
             let bx = (x - tw / 2.0).clamp(r.x, r.right() - tw);
             rounded_rect(Rect::new(bx, plot.y - 2.0, tw, ts * 1.7), 6.0, color(crate::core::model::mix(cx.pal.card(), cx.pal.fg, 0.25)));
@@ -261,6 +273,12 @@ const T_CLEAR: usize = 2;
 const T_PRESET: usize = 100;
 
 impl WidgetImpl for Timer {
+    fn bell(&mut self, w: &WidgetView) -> Option<Bell> {
+        let st = TimerState::load(doc(w));
+        let since = st.ends_at.filter(|_| st.ringing(now_ms()))?;
+        Some(Bell { since, text: "Time is up".into(), insist: true, sound: sound_of(w, true), vibrate: true })
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         self.hits.clear();
         let r = cx.inner(rect);
@@ -408,6 +426,12 @@ const A_TOGGLE: usize = 20;
 const A_REMOVE: usize = 40;
 
 impl WidgetImpl for AlarmW {
+    fn bell(&mut self, w: &WidgetView) -> Option<Bell> {
+        let (_, key) = Alarms::load(doc(w)).ringing(local_civil(now_ms()))?;
+        let at = chrono::NaiveDateTime::parse_from_str(&key, "%Y-%m-%d %H:%M").ok()?;
+        Some(Bell { since: local_to_ms(at), text: key[11..].into(), insist: true, sound: sound_of(w, true), vibrate: true })
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         self.hits.clear();
         let r = cx.inner(rect);
@@ -558,6 +582,21 @@ impl WaterW {
 }
 
 impl WidgetImpl for WaterW {
+    fn bell(&mut self, w: &WidgetView) -> Option<Bell> {
+        use chrono::Timelike;
+        let now = now_ms();
+        let water = Water::load(doc(w), &day_of_ms(now));
+        let due = water.due_at(now, Self::interval(w), Self::goal(w)).filter(|t| *t <= now)?;
+        // nobody wants to be woken to drink
+        (8..22).contains(&local_civil(now).hour()).then(|| Bell {
+            since: due,
+            text: "Time to drink water".into(),
+            insist: false,
+            sound: sound_of(w, false),
+            vibrate: true,
+        })
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         self.hits.clear();
         let r = cx.inner(rect);

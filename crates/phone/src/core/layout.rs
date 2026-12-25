@@ -126,6 +126,71 @@ pub fn grid_rect(
     ))
 }
 
+/// `page` without its `hidden` widgets. Their cells go to the neighbour the option `giveTo` names
+/// (`left`, `right`; otherwise above or below, else beside), or to several that share the edge;
+/// without a neighbour that fits they stay empty.
+pub fn give_away(page: &Page, hidden: &[bool]) -> Page {
+    let mut out = page.clone();
+    let gone = |i: usize| hidden.get(i).copied().unwrap_or(false);
+    let mut kept: Vec<_> = (0..page.widgets.len()).filter(|i| !gone(*i)).collect();
+    for h in page
+        .widgets
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| gone(*i))
+        .map(|(_, w)| w)
+    {
+        let sides: &[usize] = match h.options.get("giveTo").and_then(|v| v.as_str()) {
+            Some("left") => &[2],
+            Some("right") => &[3],
+            _ => &[0, 1, 2, 3],
+        };
+        for side in sides {
+            let touches = |w: &rustbox_protocol::Widget| match side {
+                0 => w.y + w.h == h.y && w.x >= h.x && w.x + w.w <= h.x + h.w,
+                1 => w.y == h.y + h.h && w.x >= h.x && w.x + w.w <= h.x + h.w,
+                2 => w.x + w.w == h.x && w.y >= h.y && w.y + w.h <= h.y + h.h,
+                _ => w.x == h.x + h.w && w.y >= h.y && w.y + w.h <= h.y + h.h,
+            };
+            let near: Vec<usize> = kept
+                .iter()
+                .copied()
+                .filter(|i| touches(&out.widgets[*i]))
+                .collect();
+            let length: u32 = near
+                .iter()
+                .map(|i| {
+                    if *side < 2 {
+                        out.widgets[*i].w
+                    } else {
+                        out.widgets[*i].h
+                    }
+                })
+                .sum();
+            if near.is_empty() || length != if *side < 2 { h.w } else { h.h } {
+                continue;
+            }
+            for i in near {
+                let w = &mut out.widgets[i];
+                match side {
+                    0 => w.h += h.h,
+                    1 => (w.y, w.h) = (h.y, w.h + h.h),
+                    2 => w.w += h.w,
+                    _ => (w.x, w.w) = (h.x, w.w + h.w),
+                }
+            }
+            break;
+        }
+    }
+    let mut i = 0;
+    kept.sort_unstable();
+    out.widgets.retain(|_| {
+        i += 1;
+        !gone(i - 1)
+    });
+    out
+}
+
 /// Lay out a page on a screen. `dots_height` is reserved at the bottom for the
 /// page indicator.
 pub fn layout_page(
@@ -358,5 +423,61 @@ mod tests {
     fn inset_never_negative() {
         let r = Rect::new(0.0, 0.0, 4.0, 4.0).inset(10.0);
         assert_eq!((r.w, r.h), (0.0, 0.0));
+    }
+
+    #[test]
+    fn hidden_widgets_give_their_cells_away() {
+        use rustbox_protocol::Widget;
+        let w = |id: &str, x, y, w, h, to: &str| Widget {
+            id: id.into(),
+            x,
+            y,
+            w,
+            h,
+            options: serde_json::json!({ "giveTo": to })
+                .as_object()
+                .cloned()
+                .unwrap(),
+            ..Widget::default()
+        };
+        // a | b over a wide c; d stands right of all three
+        let page = Page {
+            widgets: vec![
+                w("a", 0, 0, 3, 2, ""),
+                w("b", 3, 0, 3, 2, "right"),
+                w("c", 0, 2, 6, 1, "auto"),
+                w("d", 6, 0, 2, 3, "left"),
+            ],
+            ..Page::default()
+        };
+        let cells = |p: &Page| {
+            p.widgets
+                .iter()
+                .map(|w| (w.id.clone(), w.x, w.y, w.w, w.h))
+                .collect::<Vec<_>>()
+        };
+        let shown = give_away(&page, &[false, false, true, false]);
+        assert_eq!(
+            cells(&shown),
+            [
+                ("a".into(), 0, 0, 3, 3),
+                ("b".into(), 3, 0, 3, 3),
+                ("d".into(), 6, 0, 2, 3)
+            ],
+            "both above share it"
+        );
+        let shown = give_away(&page, &[true, false, false, false]);
+        assert_eq!(
+            cells(&shown)[0],
+            ("b".into(), 0, 0, 6, 2),
+            "nothing above or below fits: the one beside"
+        );
+        let shown = give_away(&page, &[false, true, false, false]);
+        assert_eq!(
+            cells(&shown)[0],
+            ("a".into(), 0, 0, 3, 2),
+            "d is higher than b: the place stays empty"
+        );
+        assert_eq!(cells(&give_away(&page, &[false; 4])), cells(&page));
     }
 }

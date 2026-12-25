@@ -145,9 +145,16 @@ fn draw_table(cx: &DrawCtx, r: Rect, rows: &[Row], rf: (Color, Color), pager: &m
                 }
             }
         } else {
-            cx.fonts.draw_aligned(&row.price, rx + right_w * 0.42, base_y - 1.0, right_w * 0.58, 13.0, Align::Right, Weight::Bold, cx.fg());
+            // the change takes what the price and the name leave
+            let price = cx.fonts.fit_size(&row.price, 13.0, right_w * 0.62, Weight::Bold);
+            let price_w = cx.fonts.width(&row.price, price, Weight::Bold);
+            cx.fonts.draw_fit(&row.price, r.right(), base_y - 1.0, 13.0, right_w * 0.62, 1.0, Weight::Bold, cx.fg());
             if let Some(p) = row.pct {
-                cx.fonts.draw_aligned(&fmt_pct(p), rx, base_y - 1.0, right_w * 0.42 - 4.0, 11.0, Align::Right, Weight::Regular, col);
+                let name_w = cx.fonts.width(&row.label, label_size, Weight::Bold).min(left_w);
+                let room = r.w - price_w - name_w - 12.0;
+                if room > 22.0 {
+                    cx.fonts.draw_fit(&fmt_pct(p), r.right() - price_w - 6.0, base_y - 1.0, 11.0, room, 1.0, Weight::Regular, col);
+                }
             }
         }
         if wide && row.series.len() > 1 {
@@ -217,7 +224,7 @@ impl WidgetImpl for Stocks {
         }
         let Feed::Data(d, _) = f else { return };
         let rows = stock_rows(d);
-        let rf = rise_fall(w.opt_str("colours").unwrap_or("red-up"));
+        let rf = rise_fall(w.opt_str("colours").unwrap_or("green-up"));
         let r = cx.inner(rect);
         if w.opt_str("mode") == Some("chart") {
             draw_tiles(cx, r, &rows, parse_grid(w.opt_str("chartGrid").unwrap_or("2*2")), rf);
@@ -249,9 +256,8 @@ impl WidgetImpl for Crypto {
         let Feed::Data(d, _) = f else { return };
         let r = cx.inner(rect);
         let head = 14.0;
-        cx.fonts.draw_aligned("Crypto", r.x, r.y + 10.0, r.w, 11.0, Align::Left, Weight::Bold, cx.muted());
-        let cur = d["currency"].as_str().unwrap_or("").to_uppercase();
-        cx.fonts.draw_aligned(&format!("{cur} / 24 h"), r.x, r.y + 10.0, r.w, 10.0, Align::Right, Weight::Regular, cx.muted());
+        let note = format!("{} / 24 h", d["currency"].as_str().unwrap_or("").to_uppercase());
+        cx.fonts.draw_pair(("Crypto", 11.0, cx.muted()), (&note, 10.0, Weight::Regular, cx.muted()), r.x, r.y + 10.0, r.w);
         let body = Rect::new(r.x, r.y + head + 4.0, r.w, r.h - head - 4.0);
         draw_table(cx, body, &crypto_rows(d), rise_fall("green-up"), &mut self.pager);
     }
@@ -279,8 +285,8 @@ impl WidgetImpl for Exchange {
         let Feed::Data(d, _) = f else { return };
         let r = cx.inner(rect);
         let head = 14.0;
-        cx.fonts.draw_aligned("Exchange rates", r.x, r.y + 10.0, r.w, 11.0, Align::Left, Weight::Bold, cx.muted());
-        cx.fonts.draw_aligned(d["date"].as_str().unwrap_or(""), r.x, r.y + 10.0, r.w, 10.0, Align::Right, Weight::Regular, cx.muted());
+        let date = d["date"].as_str().unwrap_or("");
+        cx.fonts.draw_pair(("Exchange rates", 11.0, cx.muted()), (date, 10.0, Weight::Regular, cx.muted()), r.x, r.y + 10.0, r.w);
         let body = Rect::new(r.x, r.y + head + 4.0, r.w, r.h - head - 4.0);
         draw_table(cx, body, &exchange_rows(d), rise_fall("green-up"), &mut self.pager);
     }

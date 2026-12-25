@@ -14,7 +14,7 @@ if (-not $run) { throw "no successful build of $sha on GitHub" }
 if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
 $raw = Join-Path $dist 'raw'
 New-Item -ItemType Directory -Force $raw | Out-Null
-gh run download $run -D $raw
+gh run download $run -D $raw -p 'rustbox-agent-*'
 if ($LASTEXITCODE) { throw 'download failed' }
 $phone = Join-Path $root 'target\release\phone'
 Copy-Item (Join-Path $phone 'rustbox-phone.apk') $dist

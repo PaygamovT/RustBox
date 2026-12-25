@@ -11,7 +11,8 @@
 //! | `llama-swap:<url>` | 5 s | `{connected, error, version, loaded, gen_tps, today_requests, today_input, today_output, last_request}` |
 //! | `hermes-office` | 5 s | `{online, agents: [{name, status, last_active}], boards: [{slug, name, icon}]}` |
 //!
-//! `Card` = `{id, name, plan, limits: [{label, percent, resets_at, window_s, severity, desc}], extra, updated_at, error}`.
+//! `Card` = `{id, name, plan, limits: [{label, percent, resets_at, window_s, severity, desc}], extra, updated_at, error}`;
+//! a limit with `"about": true` has an estimated `resets_at`.
 //!
 //! Safety: tokens are only read, never refreshed or written, only sent to the provider's own API
 //! (Claude: `api.anthropic.com`, Ollama, Z.ai) or to the forge host the user named (no redirects),
@@ -24,6 +25,8 @@ use std::path::PathBuf;
 
 use crate::platform::Registry;
 
+#[path = "ai_code/claude_app.rs"]
+mod claude_app;
 #[path = "ai_code/claude_cli.rs"]
 mod claude_cli;
 #[path = "ai_code/forge.rs"]
@@ -60,6 +63,25 @@ impl Paths {
             .filter(|_| std::env::var_os("RUSTBOX_AI_HOME").is_none())
             .map(PathBuf::from)
             .unwrap_or_else(|| self.home.join(".claude"))
+    }
+
+    /// Folders where the Claude desktop app may keep its files.
+    pub fn claude_app_dirs(&self) -> Vec<PathBuf> {
+        if dirs::home_dir().as_ref() != Some(&self.home) {
+            return vec![self.home.join("Claude")]; // tests, `RUSTBOX_AI_HOME`
+        }
+        let mut found: Vec<PathBuf> = dirs::config_dir().into_iter().map(|d| d.join("Claude")).collect();
+        // Windows may redirect the folder of an app from a package
+        #[cfg(windows)]
+        if let Some(packages) = dirs::data_local_dir().map(|d| d.join("Packages")) {
+            let claude = std::fs::read_dir(packages).into_iter().flatten().flatten();
+            found.extend(
+                claude
+                    .filter(|e| e.file_name().to_string_lossy().starts_with("Claude_"))
+                    .map(|e| e.path().join("LocalCache").join("Roaming").join("Claude")),
+            );
+        }
+        found
     }
 
     /// Codex's folder (`CODEX_HOME` or `~/.codex`).

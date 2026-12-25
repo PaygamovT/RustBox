@@ -55,6 +55,10 @@ impl Provider for SleepFeed {
 
 /// The session a widget operates, from the current list.
 pub fn target(list: &[Detail], w: &Widget) -> Result<Detail> {
+    // "Now playing" shows the player Windows calls current, whatever the deck selected
+    if let Some(d) = list.iter().find(|d| d.is_current && w.kind == "media") {
+        return Ok(d.clone());
+    }
     sessions::resolve(list, opt_str(w, "player"), &sessions::selected())
         .map(|i| list[i].clone())
         .ok_or_else(|| anyhow!("no media player is running"))
@@ -98,7 +102,7 @@ impl ActionHandler for Actions {
                 Ok(Value::Null)
             }
             "dmedia.seek" => {
-                require_kind(w, &["media-seek"])?;
+                require_kind(w, &["media-seek", "media"])?;
                 let d = target(&list, w)?;
                 if !d.can_seek {
                     bail!("{} does not allow seeking", d.media.app);
@@ -187,5 +191,11 @@ mod tests {
         assert!(target(&l, &w).is_err());
         let w = crate::providers::web_accounts::testutil::widget("media-seek", json!({}));
         assert_eq!(target(&l, &w).unwrap().id, "Spotify.exe");
+        // "Now playing" goes with what it shows
+        sessions::set_selected("vlc.exe");
+        assert_eq!(target(&l, &w).unwrap().id, "vlc.exe");
+        let w = crate::providers::web_accounts::testutil::widget("media", json!({}));
+        assert_eq!(target(&l, &w).unwrap().id, "Spotify.exe");
+        sessions::set_selected("");
     }
 }

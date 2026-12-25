@@ -44,6 +44,8 @@ pub struct Options {
     pub method: String,
     pub hanafi: bool,
     pub midnight_rule: bool,
+    /// Minutes added to Fajr, Dhuhr, Asr, Maghrib and Isha.
+    pub adjust: [i64; 5],
 }
 
 impl Default for Options {
@@ -52,6 +54,7 @@ impl Default for Options {
             method: "mwl".into(),
             hanafi: false,
             midnight_rule: false,
+            adjust: [0; 5],
         }
     }
 }
@@ -93,7 +96,17 @@ pub enum Key {
 }
 
 impl Key {
-    pub fn name(self) -> &'static str {
+    pub fn name_in(self, ru: bool) -> &'static str {
+        if ru {
+            return match self {
+                Key::Fajr => "Фаджр",
+                Key::Sunrise => "Восход",
+                Key::Dhuhr => "Зухр",
+                Key::Asr => "Аср",
+                Key::Maghrib => "Магриб",
+                Key::Isha => "Иша",
+            };
+        }
         match self {
             Key::Fajr => "Fajr",
             Key::Sunrise => "Sunrise",
@@ -267,15 +280,29 @@ pub fn compute(date: NaiveDate, lat: f64, lon: f64, o: &Options) -> DayTimes {
     let to_ms = |hr: f64, adj: f64| {
         midnight + (((hr - lon / 15.0) * 60.0).round() + adj) as i64 * 60_000
     };
+    let [fajr, dhuhr, asr, maghrib, isha] = o.adjust.map(|m| m as f64);
     DayTimes {
-        fajr: to_ms(t.fajr, 0.0),
+        fajr: to_ms(t.fajr, fajr),
         sunrise: to_ms(t.sunrise, m.offsets[0]),
-        dhuhr: to_ms(t.dhuhr, m.offsets[1]),
-        asr: to_ms(t.asr, m.offsets[2]),
-        maghrib: to_ms(t.sunset, m.offsets[3]),
-        isha: to_ms(t.isha, 0.0),
+        dhuhr: to_ms(t.dhuhr, m.offsets[1] + dhuhr),
+        asr: to_ms(t.asr, m.offsets[2] + asr),
+        maghrib: to_ms(t.sunset, m.offsets[3] + maghrib),
+        isha: to_ms(t.isha, isha),
         estimated,
     }
+}
+
+/// The latest prayer that has begun at `now_ms`, and when.
+pub fn last_prayer(today: NaiveDate, now_ms: i64, lat: f64, lon: f64, o: &Options) -> (Key, i64) {
+    // far from the time zone's own meridian a prayer can belong to the neighbouring date
+    (-2..=1i64)
+        .flat_map(|d| {
+            let times = compute(today + Duration::days(d), lat, lon, o);
+            PRAYERS.map(|k| (k, times.get(k)))
+        })
+        .filter(|(_, at)| *at <= now_ms)
+        .max_by_key(|(_, at)| *at)
+        .unwrap_or((Key::Isha, now_ms))
 }
 
 /// The next prayer after `now_ms`, with its day's times.
@@ -315,12 +342,6 @@ pub fn next_prayer(today_date: NaiveDate, now_ms: i64, lat: f64, lon: f64, o: &O
         tomorrow: true,
         today,
     })
-}
-
-/// `HH:MM:SS`.
-pub fn fmt_countdown(ms: i64) -> String {
-    let s = (ms / 1000).max(0);
-    format!("{:02}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
 }
 
 /// Parses a coordinate option (empty -> `None`).
@@ -406,8 +427,29 @@ mod tests {
     }
 
     #[test]
+    fn last_and_next_enclose_now() {
+        let (d, o) = (date(2026, 12, 25), Options::default());
+        let t = compute(d, 35.1, 129.03, &o);
+        assert_eq!(last_prayer(d, t.asr, 35.1, 129.03, &o), (Key::Asr, t.asr));
+        assert_eq!(last_prayer(d, t.asr - 1, 35.1, 129.03, &o), (Key::Dhuhr, t.dhuhr));
+        assert_eq!(last_prayer(d, t.sunrise + 1, 35.1, 129.03, &o).0, Key::Fajr, "sunrise is not a prayer");
+        let night = last_prayer(d, t.fajr - 1, 35.1, 129.03, &o);
+        assert_eq!(night.0, Key::Isha);
+        assert!(night.1 < t.fajr && t.fajr - night.1 < 14 * 3_600_000, "yesterday's Isha");
+    }
+
+    #[test]
+    fn times_match_a_published_table() {
+        // Seoul, 2026-12-25, Muslim World League, from aladhan.com
+        let t = compute(date(2026, 12, 25), 37.5665, 126.978, &Options::default());
+        let got = WITH_SUNRISE.map(|k| hm(t.get(k), 9.0));
+        assert_eq!(got, ["06:11", "07:45", "12:32", "15:01", "17:19", "18:48"]);
+        let later = compute(date(2026, 12, 25), 37.5665, 126.978, &Options { adjust: [1, 0, -2, 0, 5], ..Options::default() });
+        assert_eq!([later.fajr - t.fajr, later.dhuhr - t.dhuhr, later.asr - t.asr, later.isha - t.isha], [60_000, 0, -120_000, 300_000]);
+    }
+
+    #[test]
     fn formatting_and_coords() {
-        assert_eq!(fmt_countdown(3_661_000), "01:01:01");
         assert_eq!(parse_coord(" 51.5 ", -90.0, 90.0), Some(51.5));
         assert_eq!(parse_coord("95", -90.0, 90.0), None);
         assert_eq!(parse_coord("", -90.0, 90.0), None);

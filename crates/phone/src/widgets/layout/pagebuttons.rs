@@ -93,11 +93,18 @@ impl WidgetImpl for PageButtons {
                 cx.fg()
             };
             let weight = if active { Weight::Bold } else { Weight::Regular };
+            let pad = (r.w * 0.12).clamp(2.0, 6.0);
+            let mut size = cx.fonts.fit_size(&text, size, r.w - 2.0 * pad, weight).max(10.0);
+            let narrow = r.w < 40.0 && cx.fonts.width(&text, size, weight) > r.w - 2.0 * pad;
+            let text = if narrow { (i + 1).to_string() } else { text };
+            if narrow {
+                size = (r.h * 0.6).clamp(9.0, 16.0);
+            }
             cx.fonts.draw_aligned(
                 &text,
-                r.x + 6.0,
+                r.x + pad,
                 r.y + r.h / 2.0 + size * 0.35,
-                r.w - 12.0,
+                r.w - 2.0 * pad,
                 size,
                 Align::Center,
                 weight,

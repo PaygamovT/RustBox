@@ -322,6 +322,22 @@ fn meters(c: &Ctx, r: Rect, rows: &[MeterRow]) {
 fn net(c: &Ctx, r: Rect, down: &str, up: &str, down_pts: &[f32], up_pts: &[f32], scale: &str) {
     let ts = small(r);
     let half = r.w / 2.0;
+    if r.w < 100.0 {
+        // narrow: one line per direction, the arrow says which
+        let row = (r.h / 2.0).min(26.0);
+        for (i, (text, up_arrow)) in [(down, false), (up, true)].into_iter().enumerate() {
+            let (mid, size) = (r.y + row * (i as f32 + 0.5), (row * 0.62).clamp(9.0, 16.0));
+            let col = color(c.pal.series(i));
+            arrow(r.x + size * 0.35, mid, size * 0.65, up_arrow, col);
+            c.fonts.draw_fit(text, r.x + size * 0.95, mid + size * 0.35, size, r.w - size * 0.95, 0.0, Weight::Bold, col);
+        }
+        let plot = Rect::new(r.x, r.y + row * 2.0 + 6.0, r.w, r.h - row * 2.0 - 6.0);
+        if plot.h > 16.0 {
+            sparkline(plot, down_pts, HISTORY_LEN, 2.0, color(c.pal.series(0)));
+            sparkline(plot, up_pts, HISTORY_LEN, 2.0, color(c.pal.series(1)));
+        }
+        return;
+    }
     for (i, (label, text, up_arrow)) in [("Down", down, false), ("Up", up, true)]
         .into_iter()
         .enumerate()

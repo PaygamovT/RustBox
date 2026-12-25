@@ -106,7 +106,7 @@ pub fn shell(script: &str) -> Launch {
     if cfg!(windows) {
         Launch {
             program: "powershell.exe".into(),
-            args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script].map(String::from).to_vec(),
+            args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &crate::providers::media_input::exec::utf8_script(script)].map(String::from).to_vec(),
         }
     } else {
         Launch { program: "sh".into(), args: vec!["-c".into(), script.into()] }
@@ -506,7 +506,8 @@ mod tests {
         assert_eq!(parse_launch("run:code \"a b\" -n").unwrap().args, ["a b", "-n"]);
         assert!(parse_launch("open:C:/not/here/zzz").is_err());
         assert!(parse_launch("open:https://example.com").is_ok());
-        assert!(parse_command("ps:Get-Date").unwrap().args.contains(&"Get-Date".to_string()));
+        // on Windows the script starts with a switch to UTF-8 output
+        assert!(parse_command("ps:Get-Date").unwrap().args.iter().any(|a| a.ends_with("Get-Date")));
         assert_eq!(parse_command("run:cargo test").unwrap().program, "cargo");
         assert!(parse_command("ps: ").is_err());
     }

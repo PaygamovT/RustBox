@@ -3,6 +3,10 @@
 //! A feed is sampled only while it is in the active set (from the config) AND demand exists
 //! (at least one SSE client / editor preview). Every feed has its own task, so a slow provider
 //! never delays another one.
+//!
+//! Some feeds may also be asked for while no widget shows them ([`super::Provider::on_request`]):
+//! a page of the panel that opens on a tap polls them with `GET /api/feed/<id>`. Each request
+//! samples at most once, nothing runs in between and nobody else receives the result.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -77,6 +81,8 @@ impl Drop for ClearOnDrop {
 }
 
 const MAX_ERROR_CHARS: usize = 300;
+/// So many answers for feeds outside the active set are kept.
+const MAX_ASKED: usize = 64;
 
 impl FeedHub {
     pub fn new(
@@ -156,24 +162,8 @@ impl FeedHub {
         let ids: Vec<String> = g.active.iter().cloned().collect();
         for id in ids {
             if !g.entries.contains_key(&id) {
-                let (name, param) = split_feed_id(&id);
-                let provider = self.registry.provider(name);
-                let interval = provider
-                    .as_ref()
-                    .map(|p| p.interval(param))
-                    .unwrap_or(Duration::from_secs(30))
-                    .max(self.opts.min_interval);
-                let mut entry = Entry {
-                    provider: name.to_string(),
-                    interval,
-                    has_provider: provider.is_some(),
-                    event: None,
-                    last_t: None,
-                    task: None,
-                    poke: Arc::new(Notify::new()),
-                    in_flight: Arc::new(AtomicBool::new(false)),
-                };
-                if provider.is_none() {
+                let mut entry = self.new_entry(&id);
+                if !entry.has_provider {
                     let rev = g.revs.get(&id).copied().unwrap_or(0) + 1;
                     g.revs.insert(id.clone(), rev);
                     let now = self.clock.now_ms() as i64;
@@ -206,6 +196,26 @@ impl FeedHub {
                 }
                 _ => {}
             }
+        }
+    }
+
+    fn new_entry(&self, id: &str) -> Entry {
+        let (name, param) = split_feed_id(id);
+        let provider = self.registry.provider(name);
+        let interval = provider
+            .as_ref()
+            .map(|p| p.interval(param))
+            .unwrap_or(Duration::from_secs(30))
+            .max(self.opts.min_interval);
+        Entry {
+            provider: name.to_string(),
+            interval,
+            has_provider: provider.is_some(),
+            event: None,
+            last_t: None,
+            task: None,
+            poke: Arc::new(Notify::new()),
+            in_flight: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -296,7 +306,8 @@ impl FeedHub {
             if let Some(ev) = &ev {
                 e.event = Some(ev.clone());
             }
-            ev
+            // one that was only asked for is the answer to that request, not news for everyone
+            ev.filter(|_| g.active.contains(id))
         };
         if let Some(ev) = event {
             (self.sink)(ev);
@@ -320,23 +331,52 @@ impl FeedHub {
     /// Cached latest event of every active feed (sent right after `config` on SSE connect).
     pub fn cached_active(&self) -> Vec<FeedEvent> {
         let g = self.inner.lock().unwrap();
-        let mut v: Vec<FeedEvent> = g.entries.values().filter_map(|e| e.event.clone()).collect();
+        let mut v: Vec<FeedEvent> = g
+            .entries
+            .iter()
+            .filter(|(id, _)| g.active.contains(*id))
+            .filter_map(|(_, e)| e.event.clone())
+            .collect();
         v.sort_by(|a, b| a.id.cmp(&b.id));
         v
     }
 
-    /// Latest event of an active feed (`None` = unknown/inactive). Without a running sampler
-    /// (no SSE client) a missing or stale cache is refreshed once on demand, so polling works.
+    /// Latest event of an active feed, or of one that may be asked for (`None` = neither). Without
+    /// a running sampler a missing or stale cache is refreshed once on demand, so polling works.
     pub async fn get(self: &Arc<Self>, id: &str) -> Option<FeedEvent> {
+        // without a parameter there is one such feed, so requests cannot fill the memory
+        let allowed = self.registry.provider(id).is_some_and(|p| p.on_request());
+        self.look_up(id, allowed).await
+    }
+
+    /// The same for a widget that is not saved yet: the editor shows it with real data. Any feed.
+    pub async fn get_draft(self: &Arc<Self>, id: &str) -> Option<FeedEvent> {
+        let (name, _) = split_feed_id(id);
+        self.look_up(id, self.registry.provider(name).is_some())
+            .await
+    }
+
+    async fn look_up(self: &Arc<Self>, id: &str, allowed: bool) -> Option<FeedEvent> {
         let (stale, in_flight) = {
-            let g = self.inner.lock().unwrap();
+            let mut guard = self.inner.lock().unwrap();
+            let g = &mut *guard;
+            if !g.entries.contains_key(id) {
+                if !allowed {
+                    return None;
+                }
+                if g.entries.len() >= g.active.len() + MAX_ASKED {
+                    g.entries.retain(|id, _| g.active.contains(id));
+                }
+                g.entries.insert(id.to_string(), self.new_entry(id));
+            }
             let e = g.entries.get(id)?;
             let now = self.clock.now_ms() as i64;
+            // whoever polls once per interval gets a new sample each time, a little early or not
             let stale = e.has_provider
                 && e.task.is_none()
                 && match e.last_t {
                     None => true,
-                    Some(t) => now - t >= e.interval.as_millis() as i64,
+                    Some(t) => now - t >= e.interval.as_millis() as i64 * 9 / 10,
                 };
             (stale, e.in_flight.clone())
         };
@@ -394,6 +434,23 @@ mod tests {
         mode: Arc<Mutex<String>>,
         secret: Option<String>,
     }
+
+    /// May be asked for while no widget shows it.
+    struct Asked(Arc<AtomicUsize>);
+    impl Provider for Asked {
+        fn name(&self) -> &'static str {
+            "asked"
+        }
+        fn interval(&self, _: Option<&str>) -> Duration {
+            Duration::from_secs(2)
+        }
+        fn on_request(&self) -> bool {
+            true
+        }
+        fn sample(&self, _: &ProviderCtx, _: Option<&str>) -> anyhow::Result<Value> {
+            Ok(json!(self.0.fetch_add(1, Ordering::SeqCst)))
+        }
+    }
     impl Provider for Fake {
         fn name(&self) -> &'static str {
             "fake"
@@ -424,6 +481,7 @@ mod tests {
         mode: Arc<Mutex<String>>,
         events: Arc<Mutex<Vec<FeedEvent>>>,
         secrets: Arc<MemSecretStore>,
+        clock: Arc<ManualClock>,
         _dir: tempfile::TempDir,
     }
 
@@ -439,12 +497,14 @@ mod tests {
             mode: mode.clone(),
             secret: Some("s3cr3t-value".into()),
         }));
+        reg.register_provider(Box::new(Asked(calls.clone())));
+        let clock = Arc::new(ManualClock::new(1_000));
         let ctx = Arc::new(ProviderCtx {
             secrets: secrets.clone(),
             data_dir: dir.path().into(),
             widget_data: Arc::new(WidgetDataStore::open(dir.path()).unwrap()),
             http: HttpClient::default(),
-            clock: Arc::new(ManualClock::new(1_000)),
+            clock: clock.clone(),
         });
         let events = Arc::new(Mutex::new(Vec::new()));
         let ev2 = events.clone();
@@ -464,6 +524,7 @@ mod tests {
             mode,
             events,
             secrets,
+            clock,
             _dir: dir,
         }
     }
@@ -493,6 +554,64 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("condition not reached");
+    }
+
+    #[tokio::test]
+    async fn a_page_may_ask_for_a_feed_no_widget_shows() {
+        let r = rig("const");
+        r.hub.set_demand(true);
+        force_active(&r, &["fake:a"]);
+        assert!(
+            r.hub.get("fake:b").await.is_none(),
+            "most feeds need a widget"
+        );
+        assert!(r.hub.get("nope").await.is_none());
+        assert!(r.hub.get("asked:x").await.is_none());
+        wait_for(|| !r.events.lock().unwrap().is_empty()).await;
+        let before = r.calls.load(Ordering::SeqCst);
+
+        let first = r.hub.get("asked").await.unwrap();
+        assert!(first.ok && first.rev == 1);
+        assert_eq!(
+            r.hub.get("asked").await.unwrap(),
+            first,
+            "the same sample for a while"
+        );
+        r.clock.advance_ms(1_900);
+        let next = r.hub.get("asked").await.unwrap();
+        assert_eq!(next.rev, 2);
+        assert!(r.calls.load(Ordering::SeqCst) >= before + 2);
+        // it does not run by itself, and only the one who asked gets it
+        assert_eq!(r.hub.running(), ["fake:a"]);
+        assert!(r.events.lock().unwrap().iter().all(|e| e.id == "fake:a"));
+        assert!(r.hub.cached_active().iter().all(|e| e.id == "fake:a"));
+        // a widget that starts to show it finds a normal feed with a higher rev
+        force_active(&r, &["asked"]);
+        wait_for(|| {
+            r.events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|e| e.id == "asked" && e.rev > 2)
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_draft_gets_one_sample() {
+        let r = rig("const");
+        force_active(&r, &["asked"]);
+        assert!(r.hub.get("fake:a").await.is_none());
+        let e = r.hub.get_draft("fake:a").await.unwrap();
+        assert!(e.ok && e.data == json!({"p": "a"}));
+        assert!(r.hub.get_draft("nope").await.is_none());
+        assert!(r.events.lock().unwrap().is_empty() && r.hub.running().is_empty());
+        // typing a name asks for many: old answers are dropped, the active feeds stay
+        for i in 0..200 {
+            r.hub.get_draft(&format!("fake:{i}")).await.unwrap();
+        }
+        let g = r.hub.inner.lock().unwrap();
+        assert!(g.entries.len() <= 1 + MAX_ASKED && g.entries.contains_key("asked"));
     }
 
     #[tokio::test]

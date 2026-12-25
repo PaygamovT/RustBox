@@ -77,6 +77,10 @@ pub struct PhoneInfo {
     pub page: String,
     /// SHA-256 of the program the phone runs (empty = unknown).
     pub app: String,
+    /// Width and height of its screen in the panel's units (0 = unknown) and the language it
+    /// shows: the editor previews the panel like this.
+    pub screen: (u32, u32),
+    pub lang: String,
 }
 
 /// Longest accepted phone name (characters).
@@ -87,6 +91,8 @@ struct Live {
     streams: usize,
     page: String,
     app: String,
+    screen: (u32, u32),
+    lang: String,
     last_seen: u64,
     dirty: bool,
 }
@@ -275,6 +281,24 @@ impl Store {
         }
     }
 
+    /// Size of a phone's screen and its language.
+    pub fn report_look(&self, key: &str, screen: (u32, u32), lang: &str) {
+        let sane = |n: u32| (100..=10_000).contains(&n);
+        if !sane(screen.0) || !sane(screen.1) {
+            return;
+        }
+        if let Some(h) = self.find_hash(key) {
+            let mut l = self.live.lock().unwrap();
+            let e = l.entry(h).or_default();
+            e.screen = screen;
+            e.lang = lang
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .take(8)
+                .collect();
+        }
+    }
+
     /// Paired phones, newest first.
     pub fn phones(&self) -> Vec<PhoneInfo> {
         let a = self.agent.lock().unwrap();
@@ -293,6 +317,8 @@ impl Store {
                     online: e.is_some_and(|e| e.streams > 0),
                     page: e.map(|e| e.page.clone()).unwrap_or_default(),
                     app: e.map(|e| e.app.clone()).unwrap_or_default(),
+                    screen: e.map(|e| e.screen).unwrap_or_default(),
+                    lang: e.map(|e| e.lang.clone()).unwrap_or_default(),
                 }
             })
             .collect();

@@ -7,7 +7,7 @@ use super::util::*;
 use crate::core::layout::Rect;
 use crate::ui::shapes::{circle, color, rounded_rect};
 use crate::ui::text::{Align, Weight};
-use crate::widgets::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
+use crate::widgets::{Action, Bell, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 
 pub fn register(reg: &mut WidgetRegistry) {
     reg.register("mail", || Box::new(Mail));
@@ -83,6 +83,10 @@ impl WidgetImpl for Mail {
 struct Inbox;
 
 impl WidgetImpl for Inbox {
+    fn hidden(&mut self, w: &WidgetView) -> bool {
+        matches!(feed(w, ""), Feed::Data(d) if d["items"].as_array().is_none_or(Vec::is_empty))
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let d = match feed(w, "") {
             Feed::Data(d) => d,
@@ -93,8 +97,8 @@ impl WidgetImpl for Inbox {
         let now = w.first_feed().map_or(0, |f| f.t);
         let mut y = r.y + title_row(cx, r, "NOTIFICATIONS", if items.is_empty() { "" } else { "hold to clear" });
         if items.is_empty() {
-            cx.fonts.draw_aligned("Nothing yet. Send one with POST /api/notify", r.x, y + 24.0, r.w, 12.0, Align::Center, Weight::Regular, cx.muted());
-            return;
+            let body = Rect::new(r.x, y, r.w, r.bottom() - y);
+            return crate::ui::empty::draw(cx, body, "Nothing yet. Send one with POST /api/notify");
         }
         let mut shown = 0;
         for it in &items {
@@ -131,6 +135,14 @@ impl WidgetImpl for Inbox {
 struct Slack;
 
 impl WidgetImpl for Slack {
+    /// The newest message, for those who asked for it.
+    fn bell(&mut self, w: &WidgetView) -> Option<Bell> {
+        let newest = w.first_feed_data().filter(|_| w.opt_bool("toast", false))?["items"].get(0)?.clone();
+        let text = format!("{}: {}", str_of(&newest, "who"), str_of(&newest, "text"));
+        let since = (newest["ts"].as_f64()? * 1000.0) as i64;
+        Some(Bell { since, text, insist: false, sound: None, vibrate: false })
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let d = match feed(w, "Store a Slack user token as a secret first") {
             Feed::Data(d) => d,

@@ -145,6 +145,18 @@ $act = $act.Replace($body, @'
         Engine.install(this, path);
     }
 
+    public byte[] phoneApps() {
+        return Apps.list(this);
+    }
+
+    public byte[] appIcon(String name) {
+        return Apps.icon(this, name);
+    }
+
+    public void openApp(String name) {
+        Apps.open(this, name);
+    }
+
     private int voiceFlags;
 
     public void voice(final int flags) {
@@ -226,10 +238,14 @@ Write-Host "APK: $Apk ($([math]::Round((Get-Item $Apk).Length / 1MB, 1)) MB)" -F
 
 if ($Profile -eq 'release' -and $Abi -eq 'arm64-v8a') {
     Step 'hand over to the agent (Wi-Fi updates)'
-    $shell = [int][regex]::Match((Get-Content (Join-Path $Android 'java\Engine.java') -Raw), 'int SHELL = (\d+);').Groups[1].Value
-    if ($shell -lt 1) { throw 'SHELL not found in Engine.java' }
+    # the shell inside this APK, and the oldest one the library runs in
+    $apkShell = [int][regex]::Match((Get-Content (Join-Path $Android 'java\Engine.java') -Raw), 'int SHELL = (\d+);').Groups[1].Value
+    if ($apkShell -lt 1) { throw 'SHELL not found in Engine.java' }
+    $needs = Join-Path $Root 'crates\phone\src\core\engine.rs'
+    $shell = [int][regex]::Match((Get-Content $needs -Raw), 'NEEDS_SHELL: u32 = (\d+);').Groups[1].Value
+    if ($shell -lt 1 -or $shell -gt $apkShell) { throw 'NEEDS_SHELL in engine.rs does not match Engine.java' }
     $offer = [ordered]@{
-        abi = $Abi; shell = $shell
+        abi = $Abi; shell = $shell; apk_shell = $apkShell
         lib_sha256 = (Get-FileHash $So -Algorithm SHA256).Hash.ToLower(); lib_size = (Get-Item $So).Length
         apk_sha256 = (Get-FileHash $Apk -Algorithm SHA256).Hash.ToLower(); apk_size = (Get-Item $Apk).Length
     } | ConvertTo-Json

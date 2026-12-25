@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { findFreeSlot, minSize, resolveFeedIds } from '../assets/model.js';
+import { findFreeSlot, minSize, resolveFeedIds, placeLabel, placeValue } from '../assets/model.js';
 
 test('quota providers and catalogue defaults follow the Rust feed protocol', () => {
   const def = {
@@ -34,4 +34,13 @@ test('all quota card types fit a four-cell opening', () => {
     assert.deepEqual(min, { w: 2, h: 2 }, type);
     assert.deepEqual(findFreeSlot({ widgets: [] }, grid, def.w, def.h, min.w, min.h), { x: 0, y: 0, w: 2, h: 2 });
   }
+});
+
+test('a found city becomes `<label>@<lat>,<lon>` and shows only its label', () => {
+  const v = placeValue({ name: 'Пусан', region: 'Busan', country: 'Республика Корея', lat: 35.101681, lon: 129.03004 });
+  assert.equal(v, 'Пусан, Busan, Республика Корея@35.1017,129.03');
+  assert.equal(placeLabel(v), 'Пусан, Busan, Республика Корея');
+  assert.equal(placeValue({ name: 'Seoul', region: 'Seoul', country: null, lat: 37.5, lon: 127 }), 'Seoul@37.5,127');
+  for (const plain of ['Busan', '35.1,129.03', '']) assert.equal(placeLabel(plain), plain);
+  assert.equal(placeLabel(undefined), '');
 });

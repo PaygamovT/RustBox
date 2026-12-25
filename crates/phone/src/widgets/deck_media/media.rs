@@ -210,24 +210,33 @@ impl WidgetImpl for Seek {
         let pos = s["pos_ms"].as_i64().unwrap_or(0).clamp(0, dur.max(0));
         let can = s["can_seek"] == true && dur > 0;
         self.dur = if can { dur } else { 0 };
-        now_playing(cx, Rect::new(r.x, y, r.w, 60.0), s, false);
-        let bar_y = r.y + r.h * 0.55;
-        let bar = Rect::new(r.x + 4.0, bar_y, r.w - 8.0, 8.0);
+        // a low tile has the times beside the bar and no room for reasons
+        let low = r.h < 160.0;
+        let (left, right) = (fmt_ms(pos), if dur > 0 { fmt_ms(dur) } else { "--:--".into() });
+        let bar_y = if low { r.bottom() - 24.0 - 19.0 } else { r.y + r.h * 0.55 };
+        let bar = if low {
+            let tw = cx.fonts.width(&left, 10.5, Weight::Bold).max(cx.fonts.width(&right, 10.5, Weight::Regular)) + 8.0;
+            Rect::new(r.x + tw, bar_y, (r.w - 2.0 * tw).max(20.0), 6.0)
+        } else {
+            Rect::new(r.x + 4.0, bar_y, r.w - 8.0, 8.0)
+        };
+        now_playing(cx, Rect::new(r.x, y, r.w, if low { (bar_y - 8.0 - y).max(14.0) } else { 60.0 }), s, false);
         progress_bar(bar, if dur > 0 { pos as f32 / dur as f32 } else { 0.0 }, cx.track(), if can { cx.accent() } else { cx.muted() });
         if dur > 0 {
             let kx = bar.x + bar.w * (pos as f32 / dur as f32);
-            circle(kx, bar.y + 4.0, 8.0, cx.fg());
+            circle(kx, bar.y + bar.h / 2.0, if low { 5.5 } else { 8.0 }, cx.fg());
         }
-        cx.fonts.draw_aligned(&fmt_ms(pos), bar.x, bar_y + 26.0, bar.w / 2.0, 13.0, Align::Left, Weight::Bold, cx.fg());
-        let right = if dur > 0 { fmt_ms(dur) } else { "--:--".into() };
-        cx.fonts.draw_aligned(&right, bar.x + bar.w / 2.0, bar_y + 26.0, bar.w / 2.0, 13.0, Align::Right, Weight::Regular, cx.muted());
+        let (ts, ty) = if low { (10.5, bar_y + 7.0) } else { (13.0, bar_y + 26.0) };
+        let (tx, tw) = if low { (r.x, r.w) } else { (bar.x, bar.w) };
+        cx.fonts.draw_aligned(&left, tx, ty, tw / 2.0, ts, Align::Left, Weight::Bold, cx.fg());
+        cx.fonts.draw_aligned(&right, tx + tw / 2.0, ty, tw / 2.0, ts, Align::Right, Weight::Regular, cx.muted());
         if can {
             self.hits.add(Rect::new(bar.x - 6.0, bar.y - 14.0, bar.w + 12.0, 36.0), SeekHit::Bar(bar));
-        } else {
+        } else if !low {
             let why = if dur > 0 { "This player does not allow seeking" } else { "The length of this track is unknown" };
             cx.fonts.draw_aligned(why, r.x, bar_y + 46.0, r.w, 11.0, Align::Center, Weight::Regular, cx.muted());
         }
-        let bh = (r.bottom() - (bar_y + 58.0)).clamp(24.0, 40.0);
+        let bh = if low { 24.0 } else { (r.bottom() - (bar_y + 58.0)).clamp(24.0, 40.0) };
         let by = r.bottom() - bh;
         let bw = (r.w - 3.0 * 6.0) / 4.0;
         let short = bw < 58.0;
@@ -378,10 +387,19 @@ impl WidgetImpl for Sleep {
         } else {
             let minutes = self.minutes.unwrap_or_else(|| w.opt_f64("minutes", 30.0)).clamp(1.0, 360.0);
             self.minutes = Some(minutes);
-            let mid = y + (by - y) / 2.0;
+            let explain = by - y >= 64.0;
+            let mid = y + (by - y - if explain { 18.0 } else { 4.0 }) / 2.0;
             let size = ((by - y) * 0.4).clamp(18.0, 40.0);
-            cx.fonts.draw_fit(&format!("{} min", minutes as i64), r.x + r.w / 2.0, mid + size * 0.3, size, r.w - 100.0, 0.5, Weight::Bold, cx.fg());
-            let sz = 34.0f32.min(by - y);
+            let sz = 34.0f32.min(by - y - 4.0).min(r.w * 0.26);
+            let room = r.w - 2.0 * (sz + 6.0) - 8.0;
+            let whole = format!("{} min", minutes as i64);
+            if cx.fonts.width(&whole, size, Weight::Bold) <= room || room >= 90.0 {
+                cx.fonts.draw_fit(&whole, r.x + r.w / 2.0, mid + size * 0.3, size, room, 0.5, Weight::Bold, cx.fg());
+            } else {
+                // the number, and the unit below it
+                cx.fonts.draw_fit(&format!("{}", minutes as i64), r.x + r.w / 2.0, mid + 3.0, size, room, 0.5, Weight::Bold, cx.fg());
+                cx.fonts.draw_fit("min", r.x + r.w / 2.0, mid + 14.0, 10.0, room, 0.5, Weight::Regular, cx.muted());
+            }
             let m = Rect::new(r.x, mid - sz / 2.0, sz + 6.0, sz);
             let p = Rect::new(r.right() - sz - 6.0, mid - sz / 2.0, sz + 6.0, sz);
             button(cx, m, "-", false, true);
@@ -389,7 +407,9 @@ impl WidgetImpl for Sleep {
             self.hits.add(m, SleepHit::Minus);
             self.hits.add(p, SleepHit::Plus);
             let app = d_app(w);
-            cx.fonts.draw_aligned(&format!("Fades {app} in the last 30 s, then pauses it"), r.x, by - 6.0, r.w, 11.0, Align::Center, Weight::Regular, cx.muted());
+            if explain {
+                cx.fonts.draw_aligned(&format!("Fades {app} in the last 30 s, then pauses it"), r.x, by - 6.0, r.w, 11.0, Align::Center, Weight::Regular, cx.muted());
+            }
             let b = Rect::new(r.x, by, r.w, bh);
             button(cx, b, "Start", true, true);
             self.hits.add(b, SleepHit::Start);

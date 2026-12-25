@@ -6,10 +6,10 @@
 //! `sys-docker`, `sys-apps`, `sys-battery`, `sys-ctime` (see `docs/PROTOCOL.md` section 14).
 //! The pure models (text, scales, list layouts, hit tests) are unit tested; drawing is thin.
 
-use macroquad::prelude::Color;
+use macroquad::prelude::{Color, Vec2};
 use serde_json::Value;
 
-use super::{DrawCtx, WidgetImpl, WidgetRegistry, WidgetView};
+use super::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
 use crate::core::format::format_uptime;
 use crate::core::layout::Rect;
 use crate::ui::shapes::{arc, color, rounded_rect, sparkline, with_alpha};
@@ -19,6 +19,8 @@ use crate::ui::text::{Align, Weight};
 mod apps;
 #[path = "system/docker.rs"]
 mod docker;
+#[path = "system/load.rs"]
+pub mod load;
 #[path = "system/metrics.rs"]
 mod metrics;
 #[path = "system/misc.rs"]
@@ -124,7 +126,7 @@ impl WidgetImpl for Stat {
 
         let (pts, _) = metrics::series(m, &s, w.opt_f64("netMinKBps", 0.0).max(0.0) * 1000.0);
         if crate::core::i18n::lang() == "ru" {
-            if m == Metric::Net { label = "Сеть".into(); sub = sub.replace("Up ", "Отдача ").replace(" ms", " мс"); }
+            if m == Metric::Net { label = "Сеть".into(); sub = sub.replace("Up ", "Отдача ").replace(" ms", " мс").replace("KB/s", "КБ/с").replace("MB/s", "МБ/с").replace("GB/s", "ГБ/с").replace(" B/s", " Б/с"); }
             if m == Metric::Gpu { sub = sub.replace(" memory", ""); }
         }
         let ts = small(r);
@@ -152,10 +154,23 @@ impl WidgetImpl for Stat {
         for (i, line) in [sub, sub2].iter().enumerate().filter(|(_, s)| !s.is_empty()) {
             let y = base + (i + 1) as f32 * (ts + 3.0);
             if y < r.bottom() {
+                let mut line = line.as_str();
+                while cx.fonts.width(line, 9.0, Weight::Regular) > r.w {
+                    let Some((rest, _)) = line.rsplit_once(" · ") else { break };
+                    line = rest;
+                }
                 let size = cx.fonts.fit_size(line, ts, r.w, Weight::Regular).max(9.0);
                 cx.fonts.draw_aligned(line, r.x, y, r.w, size, Align::Left, Weight::Regular, cx.muted());
             }
         }
+    }
+
+    /// Opens the page with the programs behind the load.
+    fn on_tap(&mut self, cx: &mut TapCtx, rect: Rect, _pos: Vec2) -> Option<Action> {
+        if let Some(what) = load::behind(metrics::parse_or_cpu(cx.view.opt_str("metric"))) {
+            load::open(cx.view, what, rect);
+        }
+        None
     }
 }
 
@@ -203,6 +218,14 @@ impl WidgetImpl for Gauge {
         if sub_h > 0.0 {
             cx.fonts.draw_fit(&rd.sub, cx0, r.bottom() - 1.0, ts * 0.95, r.w, 0.5, Weight::Regular, cx.muted());
         }
+    }
+
+    /// Opens the page with the programs behind the load.
+    fn on_tap(&mut self, cx: &mut TapCtx, rect: Rect, _pos: Vec2) -> Option<Action> {
+        if let Some(what) = load::behind(metrics::parse_or_cpu(cx.view.opt_str("metric"))) {
+            load::open(cx.view, what, rect);
+        }
+        None
     }
 }
 
@@ -338,6 +361,14 @@ impl WidgetImpl for Chart {
             cx.fonts.draw_fit(&metrics::scale_text(m, sc), plot.right(), plot.y + ts, ts * 0.9, plot.w * 0.4, 1.0, Weight::Regular, cx.muted());
         }
     }
+
+    /// Opens the page with the programs behind the load.
+    fn on_tap(&mut self, cx: &mut TapCtx, rect: Rect, _pos: Vec2) -> Option<Action> {
+        if let Some(what) = chart_metrics(cx.view).into_iter().find_map(load::behind) {
+            load::open(cx.view, what, rect);
+        }
+        None
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -399,6 +430,8 @@ pub fn meter_rows(s: &Src, gpu_idx: usize) -> Vec<Bar> {
 #[derive(Default)]
 struct Meters {
     gpu: usize,
+    /// Where the memory of the graphics card was drawn.
+    gpu_row: Option<Rect>,
 }
 
 impl WidgetImpl for Meters {
@@ -433,8 +466,12 @@ impl WidgetImpl for Meters {
         let row_h = (avail / rows.len() as f32).clamp(14.0, 40.0);
         let shown = ((avail / row_h + 0.001).floor() as usize).max(1).min(rows.len());
         let size = (row_h * 0.49).clamp(9.0, 15.0);
+        self.gpu_row = None;
         for (i, row) in rows.iter().take(shown).enumerate() {
             let y = top + i as f32 * row_h;
+            if row.label.starts_with("GPU") || row.label.starts_with("VRAM") {
+                self.gpu_row = Some(Rect::new(rect.x, y, rect.w, row_h));
+            }
             let vw = cx.fonts.width(&row.text, size, Weight::Bold).min(r.w * 0.5);
             cx.fonts.draw_aligned(&row.label, r.x, y + row_h * 0.3 + size * 0.35, r.w - vw - 10.0, size, Align::Left, Weight::Regular, cx.muted());
             text_mid(cx, &row.text, r.right(), y + row_h * 0.3, size, r.w * 0.5, 1.0, Weight::Bold, cx.fg());
@@ -453,11 +490,14 @@ impl WidgetImpl for Meters {
         }
     }
 
-    fn on_tap(&mut self, cx: &mut super::TapCtx, _rect: Rect, _pos: macroquad::prelude::Vec2) -> Option<super::Action> {
-        // Tap cycles the GPU whose memory is shown (computers with an integrated and a discrete GPU).
+    /// Opens the page with the programs that take the memory. On a computer with two graphics
+    /// cards a tap on their line shows the other one.
+    fn on_tap(&mut self, cx: &mut TapCtx, rect: Rect, pos: Vec2) -> Option<Action> {
         let n = cx.view.first_feed_data().and_then(|x| x["gpus"].as_array()).map_or(0, Vec::len);
-        if n > 1 {
+        if n > 1 && self.gpu_row.is_some_and(|r| r.contains(pos.x, pos.y)) {
             self.gpu = (self.gpu + 1) % n;
+        } else {
+            load::open(cx.view, procs::Sort::Mem, rect);
         }
         None
     }

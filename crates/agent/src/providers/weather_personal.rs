@@ -1,6 +1,7 @@
 //! Providers of the "weather and personal" widget group.
 //!
-//! * `weather:<location>` - Open-Meteo forecast (current, next hours, 7 days) for a city name or `lat,lon`.
+//! * `weather:<location>` - Open-Meteo forecast (current, next hours, 7 days) for a city name, `lat,lon` or
+//!   a place chosen in the editor (`<label>@<lat>,<lon>`).
 //! * `air:<location>` - Open-Meteo air quality (European AQI and pollutants).
 //! * `photos:<secs>|<shuffle>|<folder>` - a photo of a folder on this PC as a small JPEG (base64).
 //! * `immich:<secs>|<shuffle>|<album>` - the same from an Immich album (`immich_url` / `immich_key` secrets).
@@ -14,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
+use rustbox_protocol::{parse_coords, parse_place};
 use serde_json::{json, Value};
 
 use crate::platform::{HttpClient, Provider, ProviderCtx, Registry};
@@ -46,7 +48,9 @@ impl Geo {
         if let Some(hit) = self.0.lock().unwrap().get(&key) {
             return Ok(hit.clone());
         }
-        let found = if let Some((lat, lon)) = parse_lat_lon(location) {
+        let found = if let Some(p) = parse_place(location) {
+            (p.lat, p.lon, p.short().to_string())
+        } else if let Some((lat, lon)) = parse_coords(location) {
             (lat, lon, format!("{lat:.2}, {lon:.2}"))
         } else {
             let url = format!(
@@ -70,11 +74,33 @@ impl Geo {
     }
 }
 
-/// `"59.43,24.74"` -> `(59.43, 24.74)` when both are valid coordinates.
-pub fn parse_lat_lon(s: &str) -> Option<(f64, f64)> {
-    let (a, b) = s.split_once(',')?;
-    let (lat, lon) = (a.trim().parse::<f64>().ok()?, b.trim().parse::<f64>().ok()?);
-    ((-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)).then_some((lat, lon))
+/// Cities whose name begins with `query`, for the editor's location field: `name`, `region` and
+/// `country` in the language `lang` (as far as the geocoder knows it) and the coordinates.
+pub fn find_places(http: &HttpClient, ep: &Endpoints, query: &str, lang: &str) -> Result<Value> {
+    let query = query.trim();
+    if query.chars().count() < 2 {
+        return Ok(json!([]));
+    }
+    let url = format!(
+        "{}?name={}&count=20&language={}&format=json",
+        ep.geocode,
+        url_encode(query),
+        url_encode(lang)
+    );
+    let v = http.get_json(&url, &[]).context("the city search cannot be reached")?;
+    let mut out: Vec<Value> = Vec::new();
+    for r in v["results"].as_array().into_iter().flatten() {
+        // populated places only: no mountains, stations or hotels
+        let kind = r["feature_code"].as_str().unwrap_or("PPL");
+        let (Some(name), Some(lat), Some(lon)) = (r["name"].as_str(), r["latitude"].as_f64(), r["longitude"].as_f64()) else {
+            continue;
+        };
+        if kind.starts_with("PPL") {
+            out.push(json!({ "name": name, "region": r["admin1"], "country": r["country"], "lat": lat, "lon": lon }));
+        }
+    }
+    out.truncate(8);
+    Ok(Value::Array(out))
 }
 
 /// Percent-encode a query value.
@@ -107,10 +133,10 @@ impl Provider for Weather {
         let (lat, lon, city) = self.geo.resolve(&ctx.http, &self.ep, location)?;
         let url = format!(
             "{}?latitude={lat}&longitude={lon}\
-             &current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day\
-             &hourly=temperature_2m,weather_code,precipitation_probability,is_day\
+             &current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m\
+             &hourly=temperature_2m,weather_code,precipitation_probability,is_day,visibility,dew_point_2m,uv_index,pressure_msl\
              &daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,daylight_duration,uv_index_max\
-             &timezone=auto&forecast_days=7",
+             &wind_speed_unit=ms&timezone=auto&forecast_days=7&past_days=1",
             self.ep.forecast
         );
         let raw = ctx.http.get_json(&url, &[]).context("forecast request failed")?;
@@ -118,29 +144,55 @@ impl Provider for Weather {
     }
 }
 
-/// Keep what the widgets read: the hourly arrays are cut to the 26 hours from now.
+/// Index of the entry of `times` that begins with the first `len` characters of `now`.
+fn position(times: &Value, now: &str, len: usize) -> Option<usize> {
+    let key = now.get(..len)?;
+    times.as_array()?.iter().position(|t| t.as_str().is_some_and(|t| t.starts_with(key)))
+}
+
+/// Cut every array of a table (`{column: [..]}`) to `take` rows from `start`.
+fn cut(table: &mut Value, start: usize, take: usize) {
+    for v in table.as_object_mut().into_iter().flat_map(|t| t.values_mut()) {
+        if let Some(a) = v.as_array() {
+            *v = Value::Array(a.iter().skip(start).take(take).cloned().collect());
+        }
+    }
+}
+
+/// Keep what the widgets read: the days from today, the 26 hours from now, and of the columns that
+/// are only shown for this moment (visibility, dew point, UV, pressure trend) one value in `now`.
 pub fn shape_forecast(raw: &Value, city: &str, lat: f64, lon: f64) -> Result<Value> {
     let current = raw.get("current").filter(|c| c.is_object());
     let Some(current) = current else {
         bail!("no forecast in the answer");
     };
-    let mut hourly = raw["hourly"].clone();
-    if let (Some(h), Some(now)) = (hourly.as_object_mut(), current["time"].as_str()) {
-        let start = h
-            .get("time")
-            .and_then(Value::as_array)
-            .and_then(|t| t.iter().position(|x| x.as_str().is_some_and(|s| s[..s.len().min(13)] == now[..now.len().min(13)])))
-            .unwrap_or(0);
-        for v in h.values_mut() {
-            if let Some(a) = v.as_array() {
-                *v = Value::Array(a.iter().skip(start).take(26).cloned().collect());
-            }
+    let time = current["time"].as_str().unwrap_or("");
+    let (mut hourly, mut daily) = (raw["hourly"].clone(), raw["daily"].clone());
+    let hour = position(&hourly["time"], time, 13).unwrap_or(0);
+    let pressure = &raw["hourly"]["pressure_msl"];
+    let trend = match (pressure[hour].as_f64(), hour.checked_sub(3).and_then(|i| pressure[i].as_f64())) {
+        (Some(now), Some(before)) => json!(((now - before) * 10.0).round() / 10.0),
+        _ => Value::Null,
+    };
+    let now = json!({
+        "visibility": hourly["visibility"][hour], "dew_point": hourly["dew_point_2m"][hour],
+        "uv": hourly["uv_index"][hour], "pressure_trend": trend,
+    });
+    if let Some(h) = hourly.as_object_mut() {
+        for key in ["visibility", "dew_point_2m", "uv_index", "pressure_msl"] {
+            h.remove(key);
         }
     }
+    cut(&mut hourly, hour, 26);
+    let today = position(&daily["time"], time, 10).unwrap_or(0);
+    let yesterday = today.checked_sub(1).map(|i| {
+        json!({ "max": daily["temperature_2m_max"][i], "min": daily["temperature_2m_min"][i], "weather_code": daily["weather_code"][i] })
+    });
+    cut(&mut daily, today, usize::MAX);
     Ok(json!({
         "city": city, "lat": lat, "lon": lon,
         "utc_offset_seconds": raw["utc_offset_seconds"].as_i64().unwrap_or(0),
-        "current": current, "hourly": hourly, "daily": raw["daily"],
+        "current": current, "now": now, "hourly": hourly, "daily": daily, "yesterday": yesterday,
     }))
 }
 
@@ -223,7 +275,7 @@ pub fn base64(data: &[u8]) -> String {
 
 /// Decode any PNG/JPEG, shrink it to fit 720 px and re-encode as JPEG quality 72.
 pub fn shrink_to_jpeg(bytes: &[u8]) -> Result<Vec<u8>> {
-    let img = image::load_from_memory(bytes).context("not a readable image")?;
+    let img = crate::picture::opaque(image::load_from_memory(bytes).context("not a readable image")?);
     let img = if img.width() > 720 || img.height() > 720 {
         img.thumbnail(720, 720)
     } else {
@@ -462,9 +514,57 @@ mod tests {
         let c = ctx(dir.path(), Arc::new(MemSecretStore::new()));
         let err = reg.provider("weather").unwrap().sample(&c, Some("59.4,24.7")).unwrap_err();
         assert!(err.to_string().contains("no forecast"), "{err}");
-        assert_eq!(parse_lat_lon("59.4, 24.7"), Some((59.4, 24.7)));
-        assert_eq!(parse_lat_lon("95,0"), None);
-        assert_eq!(parse_lat_lon("Paris"), None);
+    }
+
+    #[test]
+    fn a_chosen_place_keeps_its_name_and_needs_no_geocoder() {
+        let base = serve(|p| {
+            assert!(p.contains("latitude=35.1") && p.contains("longitude=129.03"), "{p}");
+            ("application/json", forecast_json())
+        });
+        let ep = Endpoints { forecast: format!("{base}/fc"), geocode: "http://127.0.0.1:1".into(), air: base };
+        let mut reg = Registry::new();
+        register_with(&mut reg, ep);
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path(), Arc::new(MemSecretStore::new()));
+        let v = reg.provider("weather").unwrap().sample(&c, Some("Пусан, Республика Корея@35.1,129.03")).unwrap();
+        assert_eq!((v["city"].as_str(), v["lat"].as_f64()), (Some("Пусан"), Some(35.1)));
+    }
+
+    #[test]
+    fn days_start_today_and_yesterday_is_kept_apart() {
+        let times: Vec<String> = (17..20).flat_map(|d| (0..24).map(move |h| format!("2026-12-{d}T{h:02}:00"))).collect();
+        let n = times.len();
+        let pressure: Vec<f64> = (0..n).map(|i| 1000.0 + i as f64).collect();
+        let raw = json!({
+            "current": { "time": "2026-12-18T10:15", "temperature_2m": 1.0 },
+            "hourly": { "time": times, "temperature_2m": vec![1.0; n], "visibility": vec![9000.0; n],
+                        "dew_point_2m": vec![-7.0; n], "uv_index": vec![1.5; n], "pressure_msl": pressure },
+            "daily": { "time": ["2026-12-17", "2026-12-18", "2026-12-19"], "temperature_2m_max": [8.0, 4.0, -5.0],
+                       "temperature_2m_min": [-1.0, -7.0, -10.0], "weather_code": [3, 2, 0] }
+        });
+        let v = shape_forecast(&raw, "X", 1.0, 2.0).unwrap();
+        assert_eq!(v["daily"]["temperature_2m_max"], json!([4.0, -5.0]));
+        assert_eq!(v["yesterday"], json!({ "max": 8.0, "min": -1.0, "weather_code": 3 }));
+        assert_eq!(v["hourly"]["time"][0], "2026-12-18T10:00");
+        assert_eq!(v["hourly"]["time"].as_array().unwrap().len(), 26);
+        assert_eq!(v["now"], json!({ "visibility": 9000.0, "dew_point": -7.0, "uv": 1.5, "pressure_trend": 3.0 }));
+        assert!(v["hourly"].get("visibility").is_none(), "only the value of this hour is sent");
+    }
+
+    #[test]
+    fn city_search_returns_towns_with_region_and_country() {
+        let base = serve(|p| {
+            assert!(p.contains("name=%D0%9F%D1%83%D1%81") && p.contains("language=ru"), "{p}");
+            ("application/json", r#"{"results":[
+                {"name":"Пусан","admin1":"Busan","country":"Республика Корея","latitude":35.1,"longitude":129.03,"feature_code":"PPLA"},
+                {"name":"Busan","country":"Республика Корея","latitude":37.0,"longitude":128.0,"feature_code":"MT"}]}"#.as_bytes().to_vec())
+        });
+        let ep = Endpoints { forecast: String::new(), geocode: base, air: String::new() };
+        let http = HttpClient::default();
+        let v = find_places(&http, &ep, " Пус ", "ru").unwrap();
+        assert_eq!(v, json!([{ "name": "Пусан", "region": "Busan", "country": "Республика Корея", "lat": 35.1, "lon": 129.03 }]));
+        assert_eq!(find_places(&http, &ep, "П", "ru").unwrap(), json!([]), "too short to search");
     }
 
     #[test]

@@ -5,7 +5,7 @@
 use macroquad::prelude::Color;
 use serde_json::Value;
 
-use super::common::{elapsed_fraction, fmt_span, runs_out_in, CRIT, WARN};
+use super::common::{about, elapsed_fraction, fmt_span, runs_out_in, CRIT, WARN};
 use super::quota::{draw_original_rings, localized_label, plan_windows, remaining, status_key};
 use crate::core::i18n::{lang, t, t_args};
 use crate::core::layout::Rect;
@@ -227,7 +227,7 @@ fn ago(ms: i64) -> String {
 
 /// `2 h 17 min` until the window starts again.
 fn until(l: &Value, now: i64) -> Option<String> {
-    l["resets_at"].as_i64().filter(|v| *v > now).map(|v| ago(v - now))
+    l["resets_at"].as_i64().filter(|v| *v > now).map(|v| format!("{}{}", about(l), ago(v - now)))
 }
 
 fn window_name(i: usize) -> &'static str {

@@ -302,22 +302,10 @@
     "default": ""
    },
    {
-    "key": "kiosk",
-    "label": "Hide Home Assistant's header and sidebar (needs kiosk-mode)",
-    "kind": "bool",
-    "default": true
-   },
-   {
     "key": "address",
     "label": "Home Assistant address",
     "kind": "url",
     "default": "http://homeassistant.local:8123"
-   },
-   {
-    "key": "transparent",
-    "label": "No card background",
-    "kind": "bool",
-    "default": true
    }
   ],
   "feeds": [

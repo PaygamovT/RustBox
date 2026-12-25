@@ -20,6 +20,14 @@
 
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
 
+    <!-- the widget "Apps (this device)" shows what the launcher shows -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
     <application
         android:label="RustBox"
         android:icon="@mipmap/ic_launcher"

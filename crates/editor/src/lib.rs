@@ -25,10 +25,19 @@ pub const PLUGINS_HTML: &str = include_str!("../assets/plugins.html");
 pub const I18N_JS: &str = include_str!("../assets/i18n.js");
 /// Embedded `settings.js` (the settings dialog: appearance, phones, Wi-Fi, secrets, import/export).
 pub const SETTINGS_JS: &str = include_str!("../assets/settings.js");
+/// Embedded `live.js` (the preview drawn by the phone's own program).
+pub const LIVE_JS: &str = include_str!("../assets/live.js");
+/// The page around that program, see `assets/panel/panel.js`.
+pub const PANEL_HTML: &str = include_str!("../assets/panel/index.html");
+pub const PANEL_JS: &str = include_str!("../assets/panel/panel.js");
+/// WebGL for Rust programs, from miniquad.
+pub const PANEL_GL_JS: &str = include_str!("../assets/panel/gl.js");
 /// Embedded `style.css`.
 pub const STYLE_CSS: &str = include_str!("../assets/style.css");
 
 include!(concat!(env!("OUT_DIR"), "/widget_files.rs"));
+// `PANEL_WASM_GZ`: the program, when tools/build-panel was run before this build
+include!(concat!(env!("OUT_DIR"), "/panel_file.rs"));
 
 /// URL prefix of the per-group preview modules.
 pub const WIDGETS_URL: &str = "/editor/widgets/";
@@ -58,6 +67,24 @@ async fn locale_file(Path(file): Path<String>) -> Response {
     match rustbox_protocol::locale::json(code) {
         Some(body) => asset("application/json; charset=utf-8", body),
         None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// The panel for the preview: `index.html`, two scripts and the program.
+async fn panel_file(Path(file): Path<String>) -> Response {
+    match file.as_str() {
+        "gl.js" => asset("text/javascript; charset=utf-8", PANEL_GL_JS),
+        "panel.js" => asset("text/javascript; charset=utf-8", PANEL_JS),
+        "panel.wasm" => match PANEL_WASM_GZ {
+            Some(body) => {
+                let mut r = asset("application/wasm", body);
+                let gzip = HeaderValue::from_static("gzip");
+                r.headers_mut().insert(header::CONTENT_ENCODING, gzip);
+                r
+            }
+            None => StatusCode::NOT_FOUND.into_response(),
+        },
+        _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
@@ -115,6 +142,15 @@ pub fn router() -> Router {
             get(|| async { asset("text/javascript; charset=utf-8", I18N_JS) }),
         )
         .route(
+            "/editor/catalogue_ru.json",
+            get(|| async {
+                asset(
+                    "application/json; charset=utf-8",
+                    rustbox_protocol::catalogue_ru::JSON,
+                )
+            }),
+        )
+        .route(
             "/editor/settings.js",
             get(|| async { asset("text/javascript; charset=utf-8", SETTINGS_JS) }),
         )
@@ -123,6 +159,15 @@ pub fn router() -> Router {
             "/editor/style.css",
             get(|| async { asset("text/css; charset=utf-8", STYLE_CSS) }),
         )
+        .route(
+            "/editor/live.js",
+            get(|| async { asset("text/javascript; charset=utf-8", LIVE_JS) }),
+        )
+        .route(
+            "/editor/panel/",
+            get(|| async { asset("text/html; charset=utf-8", PANEL_HTML) }),
+        )
+        .route("/editor/panel/{file}", get(panel_file))
         .route("/editor/widgets/{file}", get(widget_file))
 }
 
@@ -162,7 +207,12 @@ mod tests {
             ("/editor/app.js", "text/javascript"),
             ("/editor/model.js", "text/javascript"),
             ("/editor/render.js", "text/javascript"),
+            ("/editor/catalogue_ru.json", "application/json"),
             ("/editor/style.css", "text/css"),
+            ("/editor/live.js", "text/javascript"),
+            ("/editor/panel/", "text/html"),
+            ("/editor/panel/gl.js", "text/javascript"),
+            ("/editor/panel/panel.js", "text/javascript"),
         ] {
             let (status, got_ct, cc, body) = get_path(path).await;
             assert_eq!(status, 200, "{path}");
@@ -224,6 +274,29 @@ mod tests {
     async fn index_references_assets() {
         let (_, _, _, body) = get_path("/").await;
         assert!(body.contains("/editor/app.js") && body.contains("/editor/style.css"));
+    }
+
+    /// The panel program is optional: with it the browser gets it compressed, without it the
+    /// editor falls back to its own drawing.
+    #[tokio::test]
+    async fn panel_program_when_it_was_built() {
+        let res = router()
+            .oneshot(
+                Request::get("/editor/panel/panel.wasm")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let header = |n| res.headers().get(n).cloned();
+        match PANEL_WASM_GZ {
+            None => assert_eq!(res.status(), 404),
+            Some(gz) => {
+                assert_eq!(gz[..2], [0x1f, 0x8b], "gzip");
+                assert_eq!(header(header::CONTENT_ENCODING).unwrap(), "gzip");
+                assert_eq!(header(header::CONTENT_TYPE).unwrap(), "application/wasm");
+            }
+        }
     }
 
     #[tokio::test]

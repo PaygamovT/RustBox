@@ -32,6 +32,23 @@ impl Media {
 
 /// Short, readable name from an AppUserModelId (`Spotify.exe`, `SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify`).
 pub fn friendly_app(id: &str) -> String {
+    // browsers add their profile or a web app ("Chrome.UserData.Profile2"), Firefox is a number
+    const KNOWN: [(&str, &str); 10] = [
+        ("chrome", "Chrome"),
+        ("msedge", "Edge"),
+        ("firefox", "Firefox"),
+        ("308046b0af4a39cb", "Firefox"),
+        ("opera", "Opera"),
+        ("brave", "Brave"),
+        ("vivaldi", "Vivaldi"),
+        ("yandex", "Yandex"),
+        ("telegram", "Telegram"),
+        ("zunemusic", "Media Player"),
+    ];
+    let low = id.to_lowercase();
+    if let Some((_, name)) = KNOWN.iter().find(|(part, _)| low.contains(part)) {
+        return name.to_string();
+    }
     let base = id.rsplit(['!', '\\', '/']).next().unwrap_or(id);
     let base = base.strip_suffix(".exe").or_else(|| base.strip_suffix(".EXE")).unwrap_or(base);
     let base = base.split('_').next().unwrap_or(base);
@@ -98,7 +115,7 @@ pub fn art_for(m: &Media) -> Option<Vec<u8>> {
 }
 
 fn shrink(bytes: &[u8]) -> Option<Vec<u8>> {
-    let img = image::load_from_memory(bytes).ok()?;
+    let img = crate::picture::opaque(image::load_from_memory(bytes).ok()?);
     let img = if img.width() > 400 || img.height() > 400 { img.thumbnail(400, 400) } else { img };
     let mut out = Vec::new();
     let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::Cursor::new(&mut out), 78);
@@ -294,6 +311,11 @@ mod tests {
         assert_eq!(friendly_app("Spotify.exe"), "Spotify");
         assert_eq!(friendly_app("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"), "Spotify");
         assert_eq!(friendly_app("chrome.exe"), "Chrome");
+        assert_eq!(friendly_app("Chrome.UserData.Profile2"), "Chrome");
+        assert_eq!(friendly_app("Chrome._crx_cinhimbnkkaeohfgghhklpk"), "Chrome");
+        assert_eq!(friendly_app("MSEdge.UserData.Default"), "Edge");
+        assert_eq!(friendly_app("308046B0AF4A39CB"), "Firefox");
+        assert_eq!(friendly_app("AIMP.exe"), "AIMP");
         assert_eq!(friendly_app(""), "");
     }
 }

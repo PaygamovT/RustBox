@@ -16,7 +16,7 @@ use crate::ui::pace;
 use crate::ui::shapes::circle;
 use crate::ui::text::Weight;
 use crate::widgets::{
-    Action, DrawCtx, Placeholder, SwipeDir, TapCtx, WidgetImpl, WidgetRegistry, WidgetView,
+    Action, Bell, DrawCtx, Placeholder, SwipeDir, TapCtx, WidgetImpl, WidgetRegistry, WidgetView,
 };
 
 pub fn register(reg: &mut WidgetRegistry) {
@@ -129,6 +129,24 @@ fn children_of(w: &WidgetView) -> Vec<Widget> {
 }
 
 impl WidgetImpl for Stack {
+    /// The first child that calls; one that insists comes to the front.
+    fn bell(&mut self, w: &WidgetView) -> Option<Bell> {
+        let children = children_of(w);
+        self.sync(&children);
+        for (i, child) in children.iter().enumerate() {
+            let data = child_data(w, child);
+            let bell = self.kids[i].imp.bell(&child_view(w, child, data.as_ref()));
+            if let Some(b) = bell {
+                if b.insist {
+                    self.goto(i, true, w.time);
+                    self.last_switch = Some(w.time); // no rotation meanwhile
+                }
+                return Some(b);
+            }
+        }
+        None
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let children = children_of(w);
         self.sync(&children);

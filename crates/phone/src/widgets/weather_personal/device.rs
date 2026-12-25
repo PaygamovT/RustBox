@@ -1,19 +1,14 @@
-//! This-device widgets: `battery`, `phoneapps`, `pcswitch`.
+//! This-device widgets: `battery`, `pcswitch`.
 
 use std::path::Path;
 
-use macroquad::prelude::Vec2;
-use serde_json::json;
-
-use super::textinput;
 use crate::core::layout::Rect;
 use crate::ui::shapes::{arc, color, rounded_rect};
 use crate::ui::text::{Align, Weight};
-use crate::widgets::{Action, DrawCtx, TapCtx, WidgetImpl, WidgetRegistry, WidgetView};
+use crate::widgets::{DrawCtx, WidgetImpl, WidgetRegistry, WidgetView};
 
 pub fn register(reg: &mut WidgetRegistry) {
     reg.register("battery", || Box::new(Battery::default()));
-    reg.register("phoneapps", || Box::new(PhoneApps::default()));
     reg.register("pcswitch", || Box::new(PcSwitch));
 }
 
@@ -106,178 +101,6 @@ impl WidgetImpl for Battery {
     }
 }
 
-// ---------------------------------------------------------------- phoneapps
-
-/// One launchable app of this device.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AppEntry {
-    pub name: String,
-    pub package: String,
-}
-
-/// The apps to show: filtered by the `only` option (comma separated names or parts of names) and by
-/// the search text, sorted by name.
-pub fn filter_apps(all: &[AppEntry], only: &str, search: &str) -> Vec<AppEntry> {
-    let wanted: Vec<String> = only.split(',').map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect();
-    let q = search.trim().to_lowercase();
-    let mut out: Vec<AppEntry> = all
-        .iter()
-        .filter(|a| wanted.is_empty() || wanted.iter().any(|p| a.name.to_lowercase().contains(p)))
-        .filter(|a| q.is_empty() || a.name.to_lowercase().contains(&q))
-        .cloned()
-        .collect();
-    out.sort_by_key(|a| a.name.to_lowercase());
-    out
-}
-
-/// Installed apps of the device. Listing them needs the Android PackageManager (JNI), which this
-/// build does not have: only the desktop preview returns a sample.
-pub fn device_apps() -> Option<Vec<AppEntry>> {
-    if cfg!(target_os = "android") {
-        return None;
-    }
-    Some(
-        ["Camera", "Chrome", "Clock", "Files", "Gallery", "Maps", "Messages", "Music", "Notes", "Phone", "Settings", "Weather"]
-            .iter()
-            .map(|n| AppEntry { name: n.to_string(), package: format!("sample.{}", n.to_lowercase()) })
-            .collect(),
-    )
-}
-
-#[derive(Default)]
-struct PhoneApps {
-    page: usize,
-    /// App tapped once while "ask before opening" is on.
-    armed: Option<String>,
-}
-
-struct AppGeom {
-    search: Option<Rect>,
-    tiles: Vec<Rect>,
-    more: Option<Rect>,
-    per_page: usize,
-}
-
-fn app_geom(r: Rect, n: usize, page: usize, search: bool) -> AppGeom {
-    let top = r.y + 20.0 + if search { 32.0 } else { 0.0 };
-    let more_h = 18.0;
-    let tile_w = 70.0;
-    let tile_h = 68.0;
-    let cols = ((r.w / tile_w).floor() as usize).max(1);
-    let rows = ((((r.bottom() - top - more_h).max(0.0)) / tile_h).floor() as usize).max(1);
-    let per_page = cols * rows;
-    let cw = r.w / cols as f32;
-    let tiles = (0..per_page.min(n.saturating_sub(page * per_page)))
-        .map(|i| Rect::new(r.x + (i % cols) as f32 * cw, top + (i / cols) as f32 * tile_h, cw, tile_h))
-        .collect();
-    AppGeom {
-        search: search.then(|| Rect::new(r.x, r.y + 20.0, r.w, 28.0)),
-        tiles,
-        more: (n > per_page).then(|| Rect::new(r.x, r.bottom() - more_h, r.w, more_h)),
-        per_page,
-    }
-}
-
-impl PhoneApps {
-    fn list(&self, w: &WidgetView) -> (Option<Vec<AppEntry>>, String) {
-        let search = w.data.and_then(|d| d.data["search"].as_str()).unwrap_or("").to_string();
-        (device_apps().map(|all| filter_apps(&all, w.opt_str("only").unwrap_or(""), &search)), search)
-    }
-}
-
-impl WidgetImpl for PhoneApps {
-    fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
-        let r = cx.inner(rect);
-        let title = w.opt_str("title").filter(|t| !t.is_empty()).unwrap_or("Apps");
-        cx.fonts.draw_aligned(title, r.x, r.y + 12.0, r.w, 12.0, Align::Left, Weight::Bold, cx.muted());
-        let (apps, search) = self.list(w);
-        let Some(apps) = apps else {
-            let y = r.y + r.h / 2.0;
-            cx.fonts.draw_aligned("The app list needs the Android app bridge", r.x, y, r.w, 13.0, Align::Center, Weight::Regular, cx.muted());
-            cx.fonts.draw_aligned("(not available in this build)", r.x, y + 17.0, r.w, 12.0, Align::Center, Weight::Regular, cx.muted());
-            return;
-        };
-        let g = app_geom(r, apps.len(), self.page, w.opt_bool("search", true));
-        if let Some(s) = g.search {
-            rounded_rect(s, 8.0, cx.track());
-            let (text, col) = if search.is_empty() { ("Search apps".to_string(), cx.muted()) } else { (search.clone(), cx.fg()) };
-            cx.fonts.draw_aligned(&text, s.x + 10.0, s.y + 19.0, s.w - 20.0, 13.0, Align::Left, Weight::Regular, col);
-        }
-        for (t, app) in g.tiles.iter().zip(apps.iter().skip(self.page * g.per_page)) {
-            let armed = self.armed.as_deref() == Some(app.package.as_str());
-            let icon_r = 17.0;
-            let (cx0, cy0) = (t.x + t.w / 2.0, t.y + icon_r + 4.0);
-            let hue = app.name.bytes().fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b))) % 360;
-            crate::ui::shapes::circle(cx0, cy0, icon_r, hsl(hue as f32));
-            let initial = app.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default();
-            cx.fonts.draw_aligned(&initial, cx0 - icon_r, cy0 + 6.0, icon_r * 2.0, 17.0, Align::Center, Weight::Bold, macroquad::prelude::WHITE);
-            if armed {
-                crate::ui::shapes::ring(cx0, cy0, icon_r + 3.0, 2.0, cx.accent());
-            }
-            cx.fonts.draw_aligned(&app.name, t.x + 2.0, t.y + 52.0, t.w - 4.0, 11.0, Align::Center, Weight::Regular, cx.fg());
-        }
-        if let Some(m) = g.more {
-            let pages = apps.len().div_ceil(g.per_page);
-            cx.fonts.draw_aligned(&format!("Page {} / {} ›", self.page + 1, pages), m.x, m.y + 13.0, m.w, 11.0, Align::Center, Weight::Regular, cx.accent());
-        }
-        if apps.is_empty() {
-            cx.fonts.draw_aligned("No matching apps", r.x, r.y + r.h / 2.0, r.w, 13.0, Align::Center, Weight::Regular, cx.muted());
-        }
-    }
-
-    fn on_tap(&mut self, cx: &mut TapCtx, rect: Rect, pos: Vec2) -> Option<Action> {
-        let w = cx.view;
-        let r = Rect::new(rect.x + 8.0, rect.y + 8.0, rect.w - 16.0, rect.h - 16.0);
-        let (apps, search) = self.list(w);
-        let apps = apps?;
-        let g = app_geom(r, apps.len(), self.page, w.opt_bool("search", true));
-        if g.search.is_some_and(|s| s.contains(pos.x, pos.y)) {
-            textinput::open(textinput::Request {
-                page: w.page.to_string(),
-                widget: w.widget.id.clone(),
-                title: "Search apps".into(),
-                text: search,
-                multiline: false,
-                max_len: 40,
-                finish: Box::new(|t| json!({ "search": t })),
-            });
-            return None;
-        }
-        if g.more.is_some_and(|m| m.contains(pos.x, pos.y)) {
-            let pages = apps.len().div_ceil(g.per_page);
-            self.page = (self.page + 1) % pages;
-            return None;
-        }
-        let hit = g.tiles.iter().position(|t| t.contains(pos.x, pos.y))?;
-        let app = &apps[self.page * g.per_page + hit];
-        if w.opt_bool("confirm", false) && self.armed.as_deref() != Some(app.package.as_str()) {
-            self.armed = Some(app.package.clone());
-            cx.toast(format!("Tap again to open {}", app.name));
-            return None;
-        }
-        self.armed = None;
-        // Launching needs an Android intent (JNI); the preview only says what would happen.
-        cx.toast(format!("Would open {} (launching needs the Android bridge)", app.name));
-        None
-    }
-}
-
-fn hsl(h: f32) -> macroquad::prelude::Color {
-    let (s, l) = (0.45f32, 0.42f32);
-    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
-    let m = l - c / 2.0;
-    let (r, g, b) = match h as u32 / 60 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    macroquad::prelude::Color::new(r + m, g + m, b + m, 1.0)
-}
-
 // ---------------------------------------------------------------- pcswitch
 
 /// Shows the computers this phone could switch to. The phone app keeps a single paired computer, so
@@ -289,23 +112,27 @@ impl WidgetImpl for PcSwitch {
         let r = cx.inner(rect);
         let title = w.opt_str("title").unwrap_or("Computers");
         let mut y = r.y;
-        if !title.is_empty() {
+        // one row has room for the button only
+        if !title.is_empty() && r.h >= 56.0 {
             cx.fonts.draw_aligned(title, r.x, r.y + 12.0, r.w, 12.0, Align::Left, Weight::Bold, cx.muted());
             y += 20.0;
         }
-        let chip = Rect::new(r.x, y, (r.w * 0.5).clamp(80.0, 160.0), 32.0);
+        let w = if r.w < 180.0 { r.w } else { (r.w * 0.5).clamp(80.0, 160.0) };
+        let chip = Rect::new(r.x, y, w, (r.bottom() - y).min(32.0));
         rounded_rect(chip, 10.0, cx.accent());
-        cx.fonts.draw_aligned("This computer", chip.x, chip.y + 21.0, chip.w, 13.0, Align::Center, Weight::Bold, color(cx.pal.bg));
-        cx.fonts.draw_aligned(
-            "Needs a second paired computer",
-            r.x,
-            chip.bottom() + 16.0,
-            r.w,
-            11.0,
-            Align::Left,
-            Weight::Regular,
-            cx.muted(),
-        );
+        cx.fonts.draw_fit("This computer", chip.x + chip.w / 2.0, chip.y + chip.h / 2.0 + 4.5, 13.0, chip.w - 10.0, 0.5, Weight::Bold, color(cx.pal.bg));
+        if chip.bottom() + 18.0 <= r.bottom() {
+            cx.fonts.draw_aligned(
+                "Needs a second paired computer",
+                r.x,
+                chip.bottom() + 16.0,
+                r.w,
+                11.0,
+                Align::Left,
+                Weight::Regular,
+                cx.muted(),
+            );
+        }
     }
 }
 
@@ -344,30 +171,5 @@ mod tests {
         assert_eq!(level_color(10, false), [0xef, 0x44, 0x44]);
         assert_eq!(level_color(30, false), [0xf5, 0x9e, 0x0b]);
         assert_eq!(level_color(80, false), [0x84, 0xcc, 0x16]);
-    }
-
-    #[test]
-    fn app_filtering() {
-        let all: Vec<AppEntry> = ["Maps", "camera", "Music", "Clock"]
-            .iter()
-            .map(|n| AppEntry { name: n.to_string(), package: n.to_string() })
-            .collect();
-        assert_eq!(filter_apps(&all, "", "").iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["camera", "Clock", "Maps", "Music"]);
-        assert_eq!(filter_apps(&all, "ma, mus", "").len(), 2);
-        assert_eq!(filter_apps(&all, "", "CL").len(), 1);
-        assert!(filter_apps(&all, "zzz", "").is_empty());
-    }
-
-    #[test]
-    fn app_grid_pages_and_fits() {
-        let r = Rect::new(0.0, 0.0, 300.0, 200.0);
-        let g = app_geom(r, 40, 0, true);
-        assert!(g.search.is_some() && g.more.is_some());
-        assert!(g.tiles.len() == g.per_page && g.per_page >= 4);
-        assert!(g.tiles.iter().all(|t| t.bottom() <= r.bottom()));
-        let g2 = app_geom(r, 3, 0, false);
-        assert!(g2.more.is_none() && g2.tiles.len() == 3);
-        let last = app_geom(r, 40, 5, true);
-        assert!(last.tiles.len() <= last.per_page);
     }
 }

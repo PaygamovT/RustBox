@@ -59,6 +59,7 @@ pub fn router_with(hub: Arc<Hub>, kind: Kind, extra: Option<Router>) -> Router {
         .route("/api/widgets", get(widgets))
         .route("/api/latency", get(latency))
         .route("/api/feed/{id}", get(get_feed))
+        .route("/api/draft-feed/{id}", get(get_draft_feed))
         .route("/api/feeds", get(list_feeds))
         .route("/api/action", post(post_action))
         .route(
@@ -73,6 +74,7 @@ pub fn router_with(hub: Arc<Hub>, kind: Kind, extra: Option<Router>) -> Router {
         .route("/api/hook/{tool}", post(post_hook))
         .route("/api/prompt/{id}", post(post_prompt))
         .merge(super::plugin_routes::routes())
+        .merge(super::places_route::routes())
         .merge(super::tasks_routes::routes())
         .route("/api/pair", get(pair_usb))
         .route("/api/pair/start", post(pair_start))
@@ -117,7 +119,11 @@ fn local_only(method: &Method, path: &str) -> bool {
     if !path.starts_with("/api/") {
         return true; // `/` (editor UI) and everything else outside the API
     }
-    if path == "/api/tasks" || path.starts_with("/api/hook/") || path.starts_with("/api/plugins/") {
+    if matches!(path, "/api/tasks" | "/api/places")
+        || path.starts_with("/api/hook/")
+        || path.starts_with("/api/plugins/")
+        || path.starts_with("/api/draft-feed/")
+    {
         return true;
     }
     if path == "/api/phones" || path.starts_with("/api/phones/") {
@@ -138,15 +144,40 @@ fn local_only(method: &Method, path: &str) -> bool {
     )
 }
 
-/// Access control. Local: open. USB/LAN: local-only routes answer 403; everything else needs a
-/// valid `X-RustBox-Key`, except `POST /api/pair/claim` on LAN (the phone has no key yet) and
+/// Does the request come from a program or a page of this PC? A website that is open in its browser
+/// can send requests to 127.0.0.1 as well, and the local listener asks for no key. Such requests
+/// give themselves away: by `Origin` or `Sec-Fetch-Site`, and by `Host` when the site has pointed
+/// its own name at this machine.
+fn from_this_pc(path: &str, headers: &HeaderMap) -> bool {
+    let text = |name: &str| headers.get(name).map(|v| v.to_str().unwrap_or("?"));
+    let host = text("host");
+    let loopback = |authority: &str| {
+        let name = match authority.rsplit_once(':') {
+            Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
+            _ => authority,
+        };
+        matches!(name, "127.0.0.1" | "localhost" | "[::1]")
+    };
+    let own_page = |origin: &str| origin.split_once("://").map(|(_, authority)| authority) == host;
+    let other_site = matches!(text("sec-fetch-site"), Some("cross-site" | "same-site"));
+    host.is_none_or(loopback)
+        && text("origin").is_none_or(own_page)
+        // a link to the editor may stand anywhere
+        && !(other_site && path.starts_with("/api/"))
+}
+
+/// Access control. Local: open to this PC, closed to websites in its browser. USB/LAN: local-only
+/// routes answer 403; everything else needs a valid `X-RustBox-Key`, except `POST /api/pair/claim` on LAN (the phone has no key yet) and
 /// `GET /api/pair` on USB (the key is minted there; trust comes from the authorised USB link).
 async fn guard(AxState(g): AxState<Guard>, req: Request, next: Next) -> Response {
+    let (m, p) = (req.method().clone(), req.uri().path().to_string());
+    let forbid = |msg: &str| ApiError::new(StatusCode::FORBIDDEN, msg).into_response();
+    if g.kind != Kind::Lan && !from_this_pc(&p, req.headers()) {
+        return forbid("open the editor at http://127.0.0.1, other websites have no access");
+    }
     if g.kind == Kind::Local {
         return next.run(req).await;
     }
-    let (m, p) = (req.method().clone(), req.uri().path().to_string());
-    let forbid = |msg: &str| ApiError::new(StatusCode::FORBIDDEN, msg).into_response();
     if local_only(&m, &p) {
         return forbid("this route is only available locally");
     }
@@ -362,6 +393,16 @@ async fn get_feed(
             "unknown or inactive feed",
         )),
     }
+}
+
+/// For a widget of the editor's draft: its feed becomes active only when it is saved.
+async fn get_draft_feed(
+    AxState(h): AxState<Arc<Hub>>,
+    Path(id): Path<String>,
+) -> Result<Json<FeedEvent>, ApiError> {
+    let event = h.feeds.get_draft(&id).await;
+    let unknown = || ApiError::new(StatusCode::NOT_FOUND, "unknown feed");
+    event.map(Json).ok_or_else(unknown)
 }
 
 async fn list_feeds(AxState(h): AxState<Arc<Hub>>) -> Json<Vec<FeedInfo>> {

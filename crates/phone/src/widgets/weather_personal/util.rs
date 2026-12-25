@@ -40,30 +40,7 @@ pub fn title_row(cx: &DrawCtx, r: crate::core::layout::Rect, title: &str, sub: &
     size + 6.0
 }
 
-/// Standard base64 decoding (padding optional, whitespace ignored).
-pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(s.len() * 3 / 4);
-    let (mut acc, mut bits) = (0u32, 0u32);
-    for c in s.bytes() {
-        let v = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            b'=' | b'\n' | b'\r' | b' ' => continue,
-            _ => return None,
-        };
-        acc = (acc << 6) | u32::from(v);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((acc >> bits) as u8);
-            acc &= (1 << bits) - 1;
-        }
-    }
-    Some(out)
-}
+pub use crate::core::format::base64_decode;
 
 /// A widget's user-data document with an optimistic local copy, so two taps in a row
 /// (before the agent echoes the first write back) both count.

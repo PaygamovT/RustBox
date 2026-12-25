@@ -30,6 +30,17 @@ pub fn counts(list: &[Value]) -> (usize, usize, usize) {
 
 struct Sessions;
 
+/// How many rows of tiles are shown and how high they are: a little lower when that makes room for
+/// all of them.
+fn tile_rows(height: f32, gap: f32, needed: usize) -> (usize, f32) {
+    let (full, least) = (56.0, 47.0);
+    let fit = |h: f32| ((height + gap) / (h + gap)).floor().max(1.0) as usize;
+    if needed <= fit(full) || needed > fit(least) {
+        return (fit(full), full);
+    }
+    (needed, (height + gap) / needed as f32 - gap)
+}
+
 /// Sessions of the feed that wait for an Allow/Deny from the phone.
 fn pending(data: &Value) -> usize {
     data["sessions"].as_array().map_or(0, |l| l.iter().map(|s| s["pending"].as_u64().unwrap_or(0) as usize).sum())
@@ -42,6 +53,10 @@ impl WidgetImpl for Sessions {
         None
     }
 
+    fn hidden(&mut self, w: &WidgetView) -> bool {
+        feed_or_message(w).is_ok_and(|d| d["sessions"].as_array().is_none_or(Vec::is_empty))
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let r = cx.inner(rect);
         let data = match feed_or_message(w) {
@@ -50,11 +65,7 @@ impl WidgetImpl for Sessions {
         };
         let list = data["sessions"].as_array().map(|a| a.as_slice()).unwrap_or_default();
         if list.is_empty() {
-            // autoHide only hides the content (the layout does not give the space away yet)
-            if !w.opt_bool("autoHide", false) {
-                message(cx, r, "No AI sessions running");
-            }
-            return;
+            return message(cx, r, "No AI sessions running");
         }
         let (work, wait, idle) = counts(list);
         let body = Rect::new(r.x, r.y + 20.0, r.w, r.h - 20.0);
@@ -65,8 +76,7 @@ impl WidgetImpl for Sessions {
             let cols = ((body.w / min_w) as usize).clamp(1, 4);
             let gap = 6.0;
             let cw = (body.w - gap * (cols as f32 - 1.0)) / cols as f32;
-            let ch = 56.0;
-            let rows = ((body.h + gap) / (ch + gap)).floor().max(1.0) as usize;
+            let (rows, ch) = tile_rows(body.h, gap, list.len().div_ceil(cols));
             for (i, s) in list.iter().take(cols * rows).enumerate() {
                 let (c, rw) = (i % cols, i / cols);
                 let cr = Rect::new(body.x + c as f32 * (cw + gap), body.y + rw as f32 * (ch + gap), cw, ch);
@@ -90,7 +100,7 @@ impl WidgetImpl for Sessions {
             head.push_str(&format!(" · {ask} ask{} you", if ask == 1 { "s" } else { "" }));
         }
         if shown < list.len() {
-            head.push_str(&format!("  (+{} more)", list.len() - shown));
+            head.push_str(&format!(" · +{} more", list.len() - shown));
         }
         cx.fonts.draw_aligned(&head, r.x, r.y + 12.0, r.w, 12.0, Align::Left, Weight::Bold, cx.muted());
     }
@@ -140,6 +150,14 @@ fn draw_row(cx: &DrawCtx, r: Rect, s: &Value, now: i64) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn tiles_shrink_a_little_rather_than_hide_one() {
+        assert_eq!(tile_rows(177.0, 6.0, 2), (2, 56.0));
+        assert_eq!(tile_rows(177.0, 6.0, 3), (3, 55.0));
+        assert_eq!(tile_rows(177.0, 6.0, 4), (2, 56.0), "four would be too low");
+        assert_eq!(tile_rows(30.0, 6.0, 1), (1, 56.0));
+    }
 
     #[test]
     fn counts_by_state() {

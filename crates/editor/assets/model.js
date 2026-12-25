@@ -109,6 +109,19 @@ export function optionVisible(def, od, options) {
   return JSON.stringify(cur) === JSON.stringify(od.when.eq);
 }
 
+const PLACE = /^(.+)@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/;
+
+/** What to show for a `place` option: the label of a chosen place, else the text as it is. */
+export const placeLabel = (v) => PLACE.exec(v ?? '')?.[1] ?? (v || '');
+
+/** Option value of a found place: `<name>, <region>, <country>@<lat>,<lon>`. */
+export function placeValue(p) {
+  const parts = [p.name, p.region, p.country].filter(Boolean).map((s) => String(s).replace(/@/g, ' '));
+  // "Seoul, Seoul" says nothing new
+  const label = parts.filter((s, i) => parts.indexOf(s) === i).join(', ');
+  return `${label}@${Number(p.lat.toFixed(4))},${Number(p.lon.toFixed(4))}`;
+}
+
 const isStrList = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
 /** Mirror of the option checks of Config::validate. Returns an error string or null. */
@@ -121,7 +134,7 @@ export function checkOption(od, v) {
       if (od.max != null && v > od.max) return `expected a number <= ${od.max}`;
       return null;
     }
-    case 'string': case 'text': case 'color': case 'secret': case 'url': case 'time': case 'page':
+    case 'string': case 'text': case 'color': case 'secret': case 'url': case 'time': case 'page': case 'place':
       return typeof v === 'string' ? null : 'expected a string';
     case 'list': return isStrList(v) ? null : 'expected a list of strings';
     case 'enum': return typeof v === 'string' && od.values.includes(v) ? null : `expected one of ${od.values.join(', ')}`;

@@ -4,3 +4,4 @@ target/
 reference-style/
 
 tmp/
+crates/editor/assets/panel/panel.wasm.gz

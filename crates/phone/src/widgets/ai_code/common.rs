@@ -23,9 +23,7 @@ pub fn sev_color(sev: &str, accent: Color) -> Color {
 
 /// Wall clock of the phone in unix milliseconds.
 pub fn unix_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
+    crate::core::clock::now_ms()
 }
 
 /// `3h 12m`, `2d 4h`, `45m`, `<1m`.
@@ -36,6 +34,15 @@ pub fn fmt_span(ms: i64) -> String {
         1..=59 => format!("{m}m"),
         60..=1439 => format!("{}h {}m", m / 60, m % 60),
         _ => format!("{}d {}h", m / 1440, (m % 1440) / 60),
+    }
+}
+
+/// `~` before the time of a limit whose reset the PC could only estimate.
+pub fn about(limit: &Value) -> &'static str {
+    if limit["about"] == true {
+        "~"
+    } else {
+        ""
     }
 }
 

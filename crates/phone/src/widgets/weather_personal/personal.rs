@@ -324,7 +324,8 @@ impl WidgetImpl for Counter {
         let tint = hex_or(w.opt_str("color"), [0xa7, 0x8b, 0xfa]);
         let label = w.opt_str("label").filter(|l| !l.is_empty()).unwrap_or(if crate::core::i18n::lang() == "ru" {"Счётчик"} else {"Counter"});
         let (reset, minus, plus) = counter_layout(r);
-        cx.fonts.draw_aligned(label, r.x, r.y + 12.0, r.w - 56.0, 13.0, Align::Left, Weight::Bold, cx.muted());
+        let ls = cx.fonts.fit_size(label, 13.0, r.w - 40.0, Weight::Bold).max(9.5);
+        cx.fonts.draw_aligned(label, r.x, r.y + 12.0, r.w - 40.0, ls, Align::Left, Weight::Bold, cx.muted());
         cx.fonts.draw_aligned(if crate::core::i18n::lang() == "ru" {"Сброс"} else {"Reset"}, reset.x, r.y + 12.0, reset.w, 11.0, Align::Right, Weight::Regular, cx.muted());
         let text = n.to_string();
         let area_h = (minus.y - r.y - 20.0).max(20.0);
@@ -359,6 +360,26 @@ impl WidgetImpl for Counter {
 }
 
 // ---------------------------------------------------------------- quote
+
+/// Proverbs for the Russian panel.
+const QUOTES_RU: [&str; 16] = [
+    "Дорогу осилит идущий.",
+    "Терпение и труд всё перетрут.",
+    "Глаза боятся, а руки делают.",
+    "Тише едешь, дальше будешь.",
+    "Семь раз отмерь, один раз отрежь.",
+    "Капля камень точит.",
+    "Утро вечера мудренее.",
+    "Век живи, век учись.",
+    "Без труда не вытащишь и рыбку из пруда.",
+    "Делу время, потехе час.",
+    "Повторение — мать учения.",
+    "Не ошибается тот, кто ничего не делает.",
+    "Лиха беда начало.",
+    "Москва не сразу строилась.",
+    "Лучше поздно, чем никогда.",
+    "Сделал дело, гуляй смело.",
+];
 
 pub const QUOTES: [(&str, &str); 24] = [
     ("The best way out is always through.", "Robert Frost"),
@@ -421,11 +442,19 @@ impl WidgetImpl for Quote {
             .unwrap_or_default();
         let mut list = parse_quotes(&custom);
         if list.is_empty() {
-            list = QUOTES.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+            list = if crate::core::i18n::is_ru() {
+                QUOTES_RU.iter().map(|q| (q.to_string(), "Пословица".to_string())).collect()
+            } else {
+                QUOTES.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+            };
         }
-        let secs = chrono::Utc::now().timestamp().max(0) as u64;
+        let secs = (crate::core::clock::now_ms() / 1000).max(0) as u64;
         let (text, author) = &list[quote_index(secs, w.opt_f64("minutes", 30.0).max(1.0) as u64, self.offset, list.len())];
-        cx.fonts.draw("“", r.x, r.y + 30.0, 44.0, Weight::Bold, cx.track());
+        if r.h >= 60.0 {
+            cx.fonts.draw("“", r.x, r.y + 30.0, 44.0, Weight::Bold, cx.track());
+        }
+        // one row has room for the words only
+        let author = if r.h < 56.0 { "" } else { author.as_str() };
         let author_h = if author.is_empty() { 0.0 } else { 18.0 };
         let avail = Rect::new(r.x + 4.0, r.y, r.w - 8.0, r.h - author_h);
         let mut size = 22.0;
@@ -528,7 +557,7 @@ impl WidgetImpl for Breathe {
         let ball: Color = cx.accent();
         circle(mx, my, max_r * scale as f32, Color::new(ball.r, ball.g, ball.b, 0.55));
         let size = (max_r * 0.3).clamp(12.0, 26.0);
-        cx.fonts.draw_aligned(&word, r.x, my + if count.is_empty() { size * 0.35 } else { -2.0 }, r.w, size, Align::Center, Weight::Bold, cx.fg());
+        cx.fonts.draw_fit(&word, mx, my + if count.is_empty() { size * 0.35 } else { -2.0 }, size, r.w, 0.5, Weight::Bold, cx.fg());
         if !count.is_empty() {
             cx.fonts.draw_aligned(&count, r.x, my + size * 1.2, r.w, size * 1.1, Align::Center, Weight::Regular, cx.fg());
         }

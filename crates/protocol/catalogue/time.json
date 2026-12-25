@@ -84,7 +84,7 @@
   "name": "Agenda",
   "category": "Personal",
   "icon": "📆",
-  "desc": "Upcoming events from your calendars (Google, Outlook, iCloud… set up in Settings › General). Small: the next event.",
+  "desc": "Upcoming events from your calendars (Google, Outlook, iCloud: put their ICS address into the widget settings). Small: the next event.",
   "w": 4,
   "h": 4,
   "min_w": 2,
@@ -273,7 +273,11 @@
     "kind": "number",
     "default": 60,
     "min": 10,
-    "max": 100
+    "max": 100,
+    "when": {
+     "key": "sound",
+     "eq": true
+    }
    },
    {
     "key": "tapToStart",
@@ -308,7 +312,7 @@
   "name": "Quick timer",
   "category": "Time",
   "icon": "⏲️",
-  "desc": "One-tap presets; vibrates when the time is up.",
+  "desc": "One-tap presets. Rings and vibrates when the time is up, whichever page is shown.",
   "w": 3,
   "h": 3,
   "min_w": 2,
@@ -341,9 +345,9 @@
    },
    {
     "key": "sound",
-    "label": "Play a sound when a step ends",
+    "label": "Play a sound when the time is up",
     "kind": "bool",
-    "default": false
+    "default": true
    },
    {
     "key": "soundVolume",
@@ -351,7 +355,11 @@
     "kind": "number",
     "default": 60,
     "min": 10,
-    "max": 100
+    "max": 100,
+    "when": {
+     "key": "sound",
+     "eq": true
+    }
    }
   ],
   "feeds": [],
@@ -362,7 +370,7 @@
   "name": "Next alarm",
   "category": "Time",
   "icon": "⏰",
-  "desc": "The phone's next alarm (the one in the status bar), with a countdown; tap to open it in the app that set it, + to add an alarm. Phone app only.",
+  "desc": "Alarms of this panel: + adds one, a tap shows them all. The phone rings and vibrates while RustBox is open, whichever page is shown.",
   "w": 4,
   "h": 2,
   "min_w": 2,
@@ -379,6 +387,24 @@
     "label": "Show the time left",
     "kind": "bool",
     "default": true
+   },
+   {
+    "key": "sound",
+    "label": "Play a sound when it rings",
+    "kind": "bool",
+    "default": true
+   },
+   {
+    "key": "soundVolume",
+    "label": "Sound volume (% of the phone's media volume)",
+    "kind": "number",
+    "default": 60,
+    "min": 10,
+    "max": 100,
+    "when": {
+     "key": "sound",
+     "eq": true
+    }
    }
   ],
   "feeds": [],
@@ -416,6 +442,18 @@
     "label": "Play a reminder sound",
     "kind": "bool",
     "default": false
+   },
+   {
+    "key": "soundVolume",
+    "label": "Sound volume (% of the phone's media volume)",
+    "kind": "number",
+    "default": 60,
+    "min": 10,
+    "max": 100,
+    "when": {
+     "key": "sound",
+     "eq": true
+    }
    }
   ],
   "feeds": [],
@@ -512,12 +550,66 @@
   "name": "Prayer times",
   "category": "Time",
   "icon": "🕌",
-  "desc": "Daily Islamic prayer times calculated offline with a live countdown to the next prayer.",
+  "desc": "The day as a ring with the five prayers and the time left to the next one, calculated offline. Blinks when it is time to pray, until you tap it.",
   "w": 4,
   "h": 3,
-  "min_w": 3,
+  "min_w": 2,
   "min_h": 2,
   "options": [
+   {
+    "key": "location",
+    "label": "Location",
+    "kind": "place",
+    "default": "",
+    "help": "Start typing a city and pick it from the list."
+   },
+   {
+    "key": "style",
+    "label": "Look",
+    "kind": "enum",
+    "values": [
+     "ring",
+     "list"
+    ],
+    "default": "ring",
+    "help": "ring = the day as a ring; list = only the times"
+   },
+   {
+    "key": "blink",
+    "label": "Blink when it is time to pray",
+    "kind": "bool",
+    "default": true
+   },
+   {
+    "key": "blinkMinutes",
+    "label": "Stop blinking after (minutes)",
+    "kind": "number",
+    "default": 20,
+    "min": 1,
+    "max": 60,
+    "when": {
+     "key": "blink",
+     "eq": true
+    }
+   },
+   {
+    "key": "sound",
+    "label": "Play a sound at prayer time",
+    "kind": "bool",
+    "default": false
+   },
+   {
+    "key": "soundVolume",
+    "label": "Sound volume (% of the phone's media volume)",
+    "kind": "number",
+    "default": 60,
+    "min": 10,
+    "max": 100,
+    "when": {
+     "key": "sound",
+     "eq": true
+    }
+   },
    {
     "key": "method",
     "label": "Calculation method",
@@ -545,6 +637,84 @@
     "help": "standard = Standard (Shafi'i / Maliki / Hanbali); hanafi = Hanafi"
    },
    {
+    "key": "sunrise",
+    "label": "Show Sunrise",
+    "kind": "bool",
+    "default": false
+   },
+   {
+    "key": "adjust",
+    "label": "Correct the times by minutes",
+    "kind": "bool",
+    "default": false,
+    "help": "To match the timetable of your mosque."
+   },
+   {
+    "key": "adjFajr",
+    "label": "Fajr, minutes",
+    "kind": "number",
+    "default": 0,
+    "min": -60,
+    "max": 60,
+    "step": 1,
+    "when": {
+     "key": "adjust",
+     "eq": true
+    }
+   },
+   {
+    "key": "adjDhuhr",
+    "label": "Dhuhr, minutes",
+    "kind": "number",
+    "default": 0,
+    "min": -60,
+    "max": 60,
+    "step": 1,
+    "when": {
+     "key": "adjust",
+     "eq": true
+    }
+   },
+   {
+    "key": "adjAsr",
+    "label": "Asr, minutes",
+    "kind": "number",
+    "default": 0,
+    "min": -60,
+    "max": 60,
+    "step": 1,
+    "when": {
+     "key": "adjust",
+     "eq": true
+    }
+   },
+   {
+    "key": "adjMaghrib",
+    "label": "Maghrib, minutes",
+    "kind": "number",
+    "default": 0,
+    "min": -60,
+    "max": 60,
+    "step": 1,
+    "when": {
+     "key": "adjust",
+     "eq": true
+    }
+   },
+   {
+    "key": "adjIsha",
+    "label": "Isha, minutes",
+    "kind": "number",
+    "default": 0,
+    "min": -60,
+    "max": 60,
+    "step": 1,
+    "when": {
+     "key": "adjust",
+     "eq": true
+    }
+   },
+   {
     "key": "highLat",
     "label": "High-latitude rule",
     "kind": "enum",
@@ -556,29 +726,16 @@
     "help": "angle = Angle-based; midnight = Middle of the night"
    },
    {
-    "key": "sunrise",
-    "label": "Show Sunrise",
-    "kind": "bool",
-    "default": false
-   },
-   {
     "key": "lat",
-    "label": "Latitude override (blank = Weather location)",
+    "label": "Latitude (instead of the location)",
     "kind": "string",
     "default": ""
    },
    {
     "key": "lon",
-    "label": "Longitude override (blank = Weather location)",
+    "label": "Longitude (instead of the location)",
     "kind": "string",
     "default": ""
-   },
-   {
-    "key": "location",
-    "label": "Location",
-    "kind": "string",
-    "default": "",
-    "help": "Weather location used when latitude/longitude are blank (needs the Weather provider)."
    }
   ],
   "feeds": [

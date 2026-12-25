@@ -1,7 +1,7 @@
 [
   {
     "type": "stat", "name": "Metric tile", "category": "Computer", "icon": "📈",
-    "desc": "One live value with a sparkline.",
+    "desc": "One live value with a sparkline. Tap CPU or memory to see which programs cause the load.",
     "w": 3, "h": 2, "min_w": 2, "min_h": 1,
     "options": [
       { "key": "metric", "label": "Metric", "kind": "enum", "default": "cpu",
@@ -16,7 +16,7 @@
   },
   {
     "type": "gauge", "name": "Gauge", "category": "Computer", "icon": "⏲️",
-    "desc": "Ring gauge for one metric.",
+    "desc": "Ring gauge for one metric. Tap CPU or memory to see the programs behind it.",
     "w": 2, "h": 3, "min_w": 2, "min_h": 2,
     "options": [
       { "key": "metric", "label": "Metric", "kind": "enum", "default": "cpu",
@@ -26,7 +26,7 @@
   },
   {
     "type": "chart", "name": "Chart", "category": "Computer", "icon": "📊",
-    "desc": "90-second history chart.",
+    "desc": "90-second history chart. Tap it to see the programs behind the CPU or memory load.",
     "w": 6, "h": 3, "min_w": 3, "min_h": 2,
     "options": [
       { "key": "metrics", "label": "Series", "kind": "multi", "default": ["cpu"],
@@ -39,7 +39,7 @@
   },
   {
     "type": "meters", "name": "Memory & disks", "category": "Computer", "icon": "💾",
-    "desc": "RAM, swap, VRAM and disk usage bars, uptime.",
+    "desc": "RAM, swap, VRAM and disk usage bars, uptime. Tap it to see what takes the memory.",
     "w": 6, "h": 3, "min_w": 3, "min_h": 2,
     "options": [], "feeds": ["sys-x"], "actions": []
   },
@@ -121,6 +121,6 @@
     "type": "chargecare", "name": "Battery care", "category": "Computer", "icon": "🔋",
     "desc": "The phone's battery with the band Battery care keeps it in (Settings › General).",
     "w": 3, "h": 3, "min_w": 2, "min_h": 2,
-    "options": [], "feeds": [], "actions": []
+    "options": [], "feeds": [], "actions": [], "hidden": true
   }
 ]

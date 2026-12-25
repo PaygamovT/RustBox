@@ -106,13 +106,25 @@ struct VolLayout {
 fn vol_layout(r: Rect) -> VolLayout {
     let vertical = r.h > r.w * 1.15;
     if vertical {
-        let btn = (r.w * 0.7).min(52.0);
+        // the bar is what is dragged: it gets most of a low tile
+        let btn = (r.w * 0.7).min(52.0).min((r.h * 0.26).max(30.0));
         let mute = Rect::new(r.x + (r.w - btn) / 2.0, r.bottom() - btn, btn, btn);
-        let label = Rect::new(r.x, r.y, r.w, 22.0);
-        let bar_w = (r.w * 0.3).clamp(14.0, 34.0);
-        let top = label.bottom() + 12.0;
-        let bar = Rect::new(r.x + (r.w - bar_w) / 2.0, top, bar_w, (mute.y - 12.0 - top).max(20.0));
+        let label = Rect::new(r.x, r.y - 2.0, r.w, 20.0);
+        let bar_w = (r.w * 0.3).clamp(14.0, 34.0).min((r.h * 0.17).max(14.0));
+        let top = label.bottom() + bar_w * 0.4;
+        let bar = Rect::new(r.x + (r.w - bar_w) / 2.0, top, bar_w, (mute.y - 9.0 - top).max(20.0));
         let hit = Rect::new(r.x, top - 8.0, r.w, bar.h + 16.0);
+        VolLayout { vertical, mute, hit, bar, label }
+    } else if r.w < 170.0 && r.h >= 64.0 {
+        // too narrow for one row: the bar gets a row of its own
+        let btn = (r.h * 0.44).min(48.0);
+        let mute = Rect::new(r.x, r.y, btn, btn);
+        let label = Rect::new(mute.right() + 6.0, r.y, r.right() - mute.right() - 6.0, btn);
+        let bar_h = (r.h * 0.16).clamp(12.0, 22.0);
+        let rest = r.bottom() - mute.bottom();
+        let knob = bar_h * 0.35;
+        let bar = Rect::new(r.x + knob, mute.bottom() + (rest - bar_h) / 2.0, r.w - 2.0 * knob, bar_h);
+        let hit = Rect::new(r.x - 4.0, mute.bottom() + 4.0, r.w + 8.0, rest);
         VolLayout { vertical, mute, hit, bar, label }
     } else {
         let btn = (r.h * 0.7).min(r.w * 0.2).min(52.0);
@@ -144,7 +156,8 @@ impl WidgetImpl for VolumeW {
         round_button(c.x + c.w / 2.0, c.y + c.h / 2.0, c.w / 2.0, cx.track());
         speaker_icon(c.x + c.w / 2.0, c.y + c.h / 2.0, c.w * 0.55, muted, f, cx.fg());
         let txt = if muted { "mute".to_string() } else { format!("{}%", (f * 100.0).round()) };
-        text_center(cx, &txt, l.label.x + l.label.w / 2.0, l.label.y + l.label.h / 2.0, 15.0, l.label.w, Weight::Bold, cx.fg());
+        let size = if l.vertical { 15.0 } else { (l.label.w * 0.36).clamp(15.0, 24.0) };
+        text_center(cx, &txt, l.label.x + l.label.w / 2.0, l.label.y + l.label.h / 2.0, size, l.label.w, Weight::Bold, cx.fg());
     }
 
     fn on_tap(&mut self, _cx: &mut TapCtx, rect: Rect, pos: Vec2) -> Option<Action> {
@@ -176,13 +189,15 @@ struct MediaLayout {
     prev: (f32, f32),
     play: (f32, f32),
     next: (f32, f32),
+    /// Ten seconds back and forward.
+    skip: Option<[(f32, f32); 2]>,
     btn: f32,
     vol: Option<Rect>,
     mute: Option<(f32, f32)>,
     align_center: bool,
 }
 
-fn media_layout(r: Rect, show_vol: bool, center: bool) -> MediaLayout {
+fn media_layout(r: Rect, show_vol: bool, center: bool, skip: bool) -> MediaLayout {
     let vol = show_vol && r.h >= 112.0 && r.w >= 100.0;
     let content = Rect::new(r.x, r.y, r.w, r.h - if vol { 40.0 } else { 0.0 });
     let wide = content.w > content.h * 1.2;
@@ -194,10 +209,13 @@ fn media_layout(r: Rect, show_vol: bool, center: bool) -> MediaLayout {
         let art = Rect::new(r.x + (r.w-size)/2.0, r.y, size, size);
         (art, Rect::new(r.x, art.bottom()+6.0, r.w, (content.h-size-6.0).max(1.0)))
     };
-    let btn = (body.h * 0.24).min(body.w * 0.22).clamp(12.0, 42.0);
+    // five buttons need more width than three
+    let skip = skip && body.w >= 110.0;
+    let btn = (body.h * 0.24).min(body.w * if skip { 0.17 } else { 0.22 }).clamp(12.0, 42.0);
     let ctrl_y = body.bottom() - btn * 0.68;
     let cxm = body.x + body.w / 2.0;
-    let spacing = (btn * 1.65).min(body.w * 0.34);
+    let step = (btn * 1.35).min(body.w * 0.215);
+    let spacing = if skip { step * 1.95 } else { (btn * 1.65).min(body.w * 0.34) };
     MediaLayout {
         art,
         title: body.y + body.h * 0.10,
@@ -209,6 +227,7 @@ fn media_layout(r: Rect, show_vol: bool, center: bool) -> MediaLayout {
         prev: (cxm - spacing, ctrl_y),
         play: (cxm, ctrl_y),
         next: (cxm + spacing, ctrl_y),
+        skip: skip.then_some([(cxm - step, ctrl_y), (cxm + step, ctrl_y)]),
         btn,
         vol: vol.then(|| Rect::new(r.x + 40.0, r.bottom() - 18.0, r.w - 88.0, 6.0)),
         mute: vol.then_some((r.x + 14.0, r.bottom() - 15.0)),
@@ -276,7 +295,7 @@ impl WidgetImpl for Media {
         if m["supported"] == json!(false) {
             return unsupported(cx, r, "media: Windows only");
         }
-        let l = media_layout(r, media_volume(w), w.opt_str("align") == Some("center"));
+        let l = media_layout(r, media_volume(w), w.opt_str("align") == Some("center"), w.opt_bool("skipButtons", false));
         self.volume_row(cx, rect, w, &l);
         if m["active"] != true {
             let content = Rect::new(r.x, r.y, r.w, r.h - if l.vol.is_some() {40.0} else {0.0});
@@ -323,6 +342,11 @@ impl WidgetImpl for Media {
         let fg = cx.fg();
         skip_icon(l.prev.0, l.prev.1, l.btn * 0.55, false, fg);
         skip_icon(l.next.0, l.next.1, l.btn * 0.55, true, fg);
+        if let Some(at) = l.skip {
+            for ((x, y), text) in at.into_iter().zip(["-10", "+10"]) {
+                cx.fonts.draw_fit(text, x, y + l.btn * 0.16, l.btn * 0.46, l.btn, 0.5, Weight::Bold, cx.muted());
+            }
+        }
         round_button(l.play.0, l.play.1, l.btn * 0.62, cx.accent());
         if playing {
             pause_icon(l.play.0, l.play.1, l.btn * 0.5, color(w.pal.bg));
@@ -335,12 +359,19 @@ impl WidgetImpl for Media {
         let (media, _) = feed(cx.view, "media")?;
         if media["supported"] == false { return None; }
         let r = rect.inset((rect.h.min(rect.w) * 0.1).clamp(5.0, 14.0));
-        let l = media_layout(r, media_volume(cx.view), false);
+        let l = media_layout(r, media_volume(cx.view), false, cx.view.opt_bool("skipButtons", false));
         if l.mute.is_some_and(|m| (pos.x - m.0).hypot(pos.y - m.1) <= 20.0) {
             return Some(Action::new("volume.mute"));
         }
         if media["active"] != true { return None; }
-        let hit = |c: (f32, f32)| (pos.x - c.0).hypot(pos.y - c.1) <= (l.btn * 0.79).min((l.next.0 - l.play.0) * 0.5);
+        let nearest = l.skip.map_or(l.next.0, |s| s[1].0) - l.play.0;
+        let hit = |c: (f32, f32)| (pos.x - c.0).hypot(pos.y - c.1) <= (l.btn * 0.79).min(nearest * 0.5);
+        if let Some([back, forward]) = l.skip {
+            if hit(back) || hit(forward) {
+                let ms = if hit(back) { -10_000 } else { 10_000 };
+                return Some(Action::with_args("dmedia.seek", json!({ "delta_ms": ms })));
+            }
+        }
         if hit(l.play) {
             Some(Action::with_args("media.control", json!({ "op": "play_pause" })))
         } else if hit(l.prev) {
@@ -361,6 +392,14 @@ struct Lyrics {
 }
 
 impl WidgetImpl for Lyrics {
+    /// No song, or a song without words; while they are looked up the widget stays.
+    fn hidden(&mut self, w: &WidgetView) -> bool {
+        let none = |v: &Value| v.as_array().is_none_or(Vec::is_empty);
+        feed(w, "media").is_some_and(|(m, _)| {
+            m["active"] != json!(true) || feed_prefixed(w, "lyrics:").is_some_and(|(l, _)| none(&l["synced"]) && none(&l["plain"]))
+        })
+    }
+
     fn draw(&mut self, cx: &mut DrawCtx, rect: Rect, w: &WidgetView) {
         let r = cx.inner(rect);
         let Some((m, rev)) = feed(w, "media") else {

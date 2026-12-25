@@ -41,11 +41,40 @@ pub fn is_on(domain: &str, state: &str) -> bool {
     }
 }
 
+/// Home Assistant's words for the usual states, in Russian.
+fn state_ru(domain: &str, state: &str) -> Option<&'static str> {
+    Some(match (domain, state) {
+        ("lock", "locked") => "Закрыт",
+        ("lock", "unlocked") => "Открыт",
+        (_, "on") => "Вкл.",
+        (_, "off") => "Выкл.",
+        (_, "open") => "Открыто",
+        (_, "closed") => "Закрыто",
+        (_, "opening") => "Открывается",
+        (_, "closing") => "Закрывается",
+        (_, "home") => "Дома",
+        (_, "not_home") => "Не дома",
+        (_, "playing") => "Играет",
+        (_, "paused") => "Пауза",
+        (_, "idle") => "Ожидание",
+        (_, "heat") => "Нагрев",
+        (_, "cool") => "Охлаждение",
+        (_, "unavailable") => "Нет связи",
+        (_, "unknown") => "Неизвестно",
+        (_, "missing") => "Не найдено",
+        _ => return None,
+    })
+}
+
 /// Text shown on a tile for a state.
-pub fn state_text(e: &Value) -> String {
+pub fn state_text(e: &Value, ru: bool) -> String {
     let st = str_of(e, "state");
     if let Some(u) = e["unit"].as_str() {
         return format!("{st} {u}");
+    }
+    let dimmed = str_of(e, "domain") == "light" && e["brightness"].is_number();
+    if let Some(text) = state_ru(str_of(e, "domain"), st).filter(|_| ru && !(dimmed && st == "on")) {
+        return text.into();
     }
     match (str_of(e, "domain"), st) {
         ("light", "on") => e["brightness"].as_f64().map_or("On".into(), |b| format!("{b:.0}%")),
@@ -92,7 +121,7 @@ impl WidgetImpl for Ha {
             let fg = if on { color([255, 255, 255]) } else { cx.fg() };
             let sub = if on { color([235, 240, 255]) } else { cx.muted() };
             cx.fonts.draw_aligned(str_of(e, "label"), t.x + 8.0, t.y + th * 0.42, tw - 16.0, 13.0, Align::Left, if missing { Weight::Regular } else { Weight::Bold }, fg);
-            cx.fonts.draw_aligned(&state_text(e), t.x + 8.0, t.y + th * 0.78, tw - 16.0, 12.0, Align::Left, Weight::Regular, sub);
+            cx.fonts.draw_aligned(&state_text(e, crate::core::i18n::is_ru()), t.x + 8.0, t.y + th * 0.78, tw - 16.0, 12.0, Align::Left, Weight::Regular, sub);
             if control && switchable(domain) && !missing {
                 self.hits.add(t, str_of(e, "id").to_string());
             }
@@ -315,10 +344,13 @@ mod tests {
 
     #[test]
     fn tile_text_and_state() {
-        assert_eq!(state_text(&json!({"domain": "light", "state": "on", "brightness": 50.0})), "50%");
-        assert_eq!(state_text(&json!({"domain": "sensor", "state": "21.5", "unit": "°C"})), "21.5 °C");
-        assert_eq!(state_text(&json!({"domain": "switch", "state": "off"})), "Off");
-        assert_eq!(state_text(&json!({"domain": "lock", "state": "locked"})), "Locked");
+        let both = |e: Value| [false, true].map(|ru| state_text(&e, ru));
+        assert_eq!(both(json!({"domain": "light", "state": "on", "brightness": 50.0})), ["50%", "50%"]);
+        assert_eq!(both(json!({"domain": "light", "state": "on"})), ["On", "Вкл."]);
+        assert_eq!(both(json!({"domain": "sensor", "state": "21.5", "unit": "°C"})), ["21.5 °C", "21.5 °C"]);
+        assert_eq!(both(json!({"domain": "switch", "state": "off"})), ["Off", "Выкл."]);
+        assert_eq!(both(json!({"domain": "lock", "state": "locked"})), ["Locked", "Закрыт"]);
+        assert_eq!(both(json!({"domain": "select", "state": "eco"})), ["Eco", "Eco"]);
         assert!(is_on("lock", "unlocked") && !is_on("lock", "locked"));
         assert!(is_on("cover", "open") && !is_on("sensor", "21"));
         assert!(switchable("light") && !switchable("sensor") && !switchable("climate"));

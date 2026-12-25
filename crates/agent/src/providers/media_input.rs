@@ -519,6 +519,7 @@ mod tests {
     fn catalogue_actions_are_all_handled() {
         let mut r = Registry::new();
         register(&mut r);
+        crate::providers::deck_media::register(&mut r); // ten seconds back and forward
         for kind in ["media", "volume", "shortcuts", "button", "trackpad", "clipboard", "app-console"] {
             let def = rustbox_protocol::widget_def(kind).expect(kind);
             for a in &def.actions {

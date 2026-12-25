@@ -134,7 +134,9 @@ impl WidgetImpl for DockerWidget {
         cx.fonts.draw_fit(title, r.x, r.y + ts + 1.0, ts + 1.0, r.w * 0.7, 0.0, Weight::Bold, cx.fg());
         cx.fonts.draw_fit(&count, r.right(), r.y + ts + 1.0, ts, r.w * 0.3, 1.0, Weight::Regular, cx.muted());
 
-        let center = |cx: &DrawCtx, msg: &str| crate::ui::empty::draw(cx, r, msg);
+        // below the title, which already names the widget
+        let below = crate::core::layout::Rect::new(r.x, r.y + 28.0, r.w, (r.h - 28.0).max(16.0));
+        let center = |cx: &DrawCtx, msg: &str| crate::ui::empty::draw(cx, below, msg);
         let Some(d) = data else {
             let feed_err = w.first_feed().and_then(|f| f.error.clone());
             center(cx, &feed_err.unwrap_or_else(|| "Loading…".into()));

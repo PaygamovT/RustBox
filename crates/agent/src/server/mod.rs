@@ -6,6 +6,7 @@ mod hub;
 mod listen;
 pub mod mcp_http;
 mod phone_app;
+mod places_route;
 mod plugin_routes;
 mod routes;
 mod tasks_routes;

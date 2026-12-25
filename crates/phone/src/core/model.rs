@@ -135,7 +135,7 @@ impl ClockTime {
     }
 
     pub fn now() -> Self {
-        Self::from_naive(chrono::Local::now().naive_local())
+        Self::from_naive(crate::core::clock::now())
     }
 }
 

@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use crate::core::layout::Rect;
 use crate::core::model::{mix, Palette};
+use crate::core::phrases::tr;
 use crate::ui::shapes::{color, rounded_rect, with_alpha};
 use crate::ui::style;
 use crate::ui::text::{Align, Fonts, Weight};
@@ -200,11 +201,11 @@ impl Attn {
         style::border(card, 16.0, 1.5, with_alpha(pal.accent, 0.8));
         let (x, mut y) = (card.x + 16.0, card.y + 26.0);
         fonts.draw_aligned(
-            &if wide {
+            &tr(&if wide {
                 format!("{} asks permission", agent_name(&p.agent))
             } else {
                 format!("{} asks", agent_name(&p.agent))
-            },
+            }),
             x,
             y,
             cw - 100.0,
@@ -215,7 +216,7 @@ impl Attn {
         );
         let later = Rect::new(card.right() - 78.0, card.y + 8.0, 70.0, 28.0);
         fonts.draw_aligned(
-            "Later",
+            &tr("Later"),
             later.x,
             later.y + 19.0,
             later.w,
@@ -271,7 +272,7 @@ impl Attn {
             format!("Denies in {left}s without an answer")
         };
         fonts.draw_aligned(
-            &foot,
+            &tr(&foot),
             x,
             y,
             cw - 32.0,
@@ -314,12 +315,12 @@ impl Attn {
         };
         btn(
             deny,
-            "Deny",
+            &tr("Deny"),
             Some(color([200, 70, 70])),
             color([255, 255, 255]),
         );
-        btn(allow, "Allow", Some(color(pal.accent)), color(pal.bg));
-        btn(always, "Always this session", None, color(pal.fg));
+        btn(allow, &tr("Allow"), Some(color(pal.accent)), color(pal.bg));
+        btn(always, &tr("Always this session"), None, color(pal.fg));
         if !pressed {
             return None;
         }
@@ -417,7 +418,7 @@ impl Attn {
         let close = Rect::new(w - 90.0, 8.0, 80.0, 30.0);
         rounded_rect(close, 15.0, color(mix(pal.bg, pal.fg, 0.16)));
         fonts.draw_aligned(
-            "Close",
+            &tr("Close"),
             close.x,
             close.y + 20.0,
             close.w,

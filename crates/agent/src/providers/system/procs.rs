@@ -1,8 +1,8 @@
 //! Process list (feed `sys-procs`) and the guarded kill action (`sys.kill`).
 //!
 //! Processes are grouped by executable name like a task manager's "Apps" view. Sampling happens only
-//! while a widget needs the feed (the feed hub is demand driven); the `sysinfo` state is kept between
-//! samples because CPU load is a delta.
+//! while a widget needs the feed (the feed hub is demand driven). CPU load is the difference to the
+//! previous sample, so that one is kept.
 //!
 //! Kill rules: only processes that were listed to the widget in the **latest feed snapshot** can be
 //! ended, identified by `(pid, start time)`, re-checked against the live process right before the
@@ -10,10 +10,21 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+use super::names::Names;
+#[cfg(windows)]
+use super::winprocs::{image, Source};
+
+/// CPU load is measured between two samples. After a longer break the last sample is too old: the
+/// load would be the average since then.
+const BREAK: Duration = Duration::from_secs(10);
+/// Then two samples are taken, this far apart.
+const MEASURE: Duration = Duration::from_millis(400);
 
 /// Names (lower case, no `.exe`) that are never offered for ending.
 const LOCKED: &[&str] = &[
@@ -21,6 +32,19 @@ const LOCKED: &[&str] = &[
     "csrss", "wininit", "services", "lsass", "winlogon", "dwm", "fontdrvhost", "svchost",
     "lsaiso", "sihost", "init", "systemd", "launchd", "kernel_task", "kthreadd", "rustbox-agent",
 ];
+
+/// One process as the system reports it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Raw {
+    pub pid: u32,
+    pub name: String,
+    /// Start time, unix seconds.
+    pub start: u64,
+    /// Processor time it has used since then, on all cores together.
+    pub cpu_ms: u64,
+    /// Bytes.
+    pub mem: u64,
+}
 
 /// One process as listed to the widget.
 #[derive(Debug, Clone, PartialEq)]
@@ -60,6 +84,9 @@ pub fn group_key(exe: &str) -> String {
 /// A readable title: the executable name without `.exe`, first letter upper-case when it was all lower.
 pub fn title_of(exe: &str) -> String {
     let t = exe.strip_suffix(".exe").or_else(|| exe.strip_suffix(".EXE")).unwrap_or(exe);
+    if t == "rustbox-agent" {
+        return "RustBox".into();
+    }
     if t.chars().all(|c| !c.is_uppercase()) {
         let mut c = t.chars();
         match c.next() {
@@ -73,6 +100,24 @@ pub fn title_of(exe: &str) -> String {
 
 pub fn is_locked(key: &str) -> bool {
     LOCKED.contains(&key)
+}
+
+/// Processor time of every process at the last sample, by pid and start time.
+type Times = HashMap<(u32, u64), u64>;
+
+fn times(list: &[Raw]) -> Times {
+    list.iter().map(|p| ((p.pid, p.start), p.cpu_ms)).collect()
+}
+
+/// Rows for [`group_rows`]: the load since the last sample, `ms` milliseconds ago, in percent of one
+/// core. A process that is not in it has started since then: all its time counts.
+fn loads(list: Vec<Raw>, before: &Times, ms: f64) -> Vec<(u32, String, u64, f64, u64)> {
+    list.into_iter()
+        .map(|p| {
+            let used = p.cpu_ms.saturating_sub(before.get(&(p.pid, p.start)).copied().unwrap_or(0));
+            (p.pid, p.name, p.start, used as f64 / ms.max(1.0) * 100.0, p.mem)
+        })
+        .collect()
 }
 
 /// Groups raw `(pid, exe name, start, cpu %, memory bytes)` rows. `cores` normalises CPU to 0..100 of
@@ -108,19 +153,22 @@ pub fn group_rows(rows: &[(u32, String, u64, f64, u64)], cores: f64) -> Vec<Grou
     v
 }
 
-/// Feed JSON: the top groups by CPU united with the top by memory (`per_sort` each).
-pub fn feed_json(groups: &[Group], total: usize, per_sort: usize, per_group: usize) -> (Value, Vec<u32>) {
-    let mut by_cpu: Vec<&Group> = groups.iter().collect();
-    by_cpu.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.mem.cmp(&a.mem)));
-    let mut by_mem: Vec<&Group> = groups.iter().collect();
-    by_mem.sort_by_key(|g| std::cmp::Reverse(g.mem));
-    let mut shown: Vec<&Group> = Vec::new();
-    for g in by_cpu.iter().take(per_sort).chain(by_mem.iter().take(per_sort)) {
-        if !shown.iter().any(|s| s.name == g.name) {
-            shown.push(g);
-        }
-    }
-    shown.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.mem.cmp(&a.mem)));
+/// The groups worth listing: the top by CPU united with the top by memory (`per_sort` each), the
+/// busiest first.
+pub fn top(mut groups: Vec<Group>, per_sort: usize) -> Vec<Group> {
+    groups.sort_by_key(|g| std::cmp::Reverse(g.mem));
+    let enough_mem = groups.get(per_sort).map_or(0, |g| g.mem + 1);
+    groups.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.mem.cmp(&a.mem)));
+    let mut place = 0;
+    groups.retain(|g| {
+        place += 1;
+        place <= per_sort || g.mem >= enough_mem
+    });
+    groups
+}
+
+/// Feed JSON of the listed groups, and the processes it names.
+pub fn feed_json(shown: &[Group], total: usize, group_count: usize, per_group: usize) -> (Value, Vec<u32>) {
     let mut pids = Vec::new();
     let list: Vec<Value> = shown
         .iter()
@@ -139,7 +187,7 @@ pub fn feed_json(groups: &[Group], total: usize, per_sort: usize, per_group: usi
         })
         .collect();
     (
-        json!({"total": total, "group_count": groups.len(), "groups": list}),
+        json!({"total": total, "group_count": group_count, "groups": list}),
         pids,
     )
 }
@@ -152,45 +200,74 @@ fn mb(bytes: u64) -> f64 {
     round1(bytes as f64 / 1048576.0)
 }
 
-/// Stateful sampler around `sysinfo`.
+/// The processes of Linux and macOS.
+#[cfg(not(windows))]
+#[derive(Default)]
+struct Source(Option<System>);
+
+#[cfg(not(windows))]
+impl Source {
+    fn all(&mut self) -> Result<Vec<Raw>> {
+        let sys = match self.0.as_mut() {
+            Some(s) => s,
+            None => self.0.insert(System::new().map_err(|e| anyhow!("sysinfo: {e}"))?),
+        };
+        sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cpu().with_memory());
+        let raw = |(pid, p): (&Pid, &sysinfo::Process)| Raw {
+            pid: pid.as_u32(),
+            name: p.name().to_string_lossy().into_owned(),
+            start: p.start_time(),
+            cpu_ms: p.accumulated_cpu_time(),
+            mem: p.memory(),
+        };
+        Ok(sys.processes().iter().map(raw).collect())
+    }
+}
+
+/// Programs carry their maker's name for them only on Windows.
+#[cfg(not(windows))]
+fn image(_: u32) -> Option<std::path::PathBuf> {
+    None
+}
+
+/// Takes the samples and keeps the last one.
 pub struct ProcSampler {
-    sys: Option<System>,
+    source: Source,
+    last: Option<(Instant, Times)>,
+    names: Names,
     listed: SharedListed,
 }
 
 impl ProcSampler {
     pub fn new(listed: SharedListed) -> Self {
-        ProcSampler { sys: None, listed }
+        ProcSampler { source: Source::default(), last: None, names: Names::default(), listed }
     }
 
     pub fn sample(&mut self) -> Result<Value> {
-        let sys = match self.sys.as_mut() {
-            Some(s) => s,
-            None => self
-                .sys
-                .insert(System::new().map_err(|e| anyhow!("sysinfo: {e}"))?),
+        let recent = self.last.take().filter(|(at, _)| at.elapsed() <= BREAK);
+        let (at, before) = match recent {
+            Some(last) => last,
+            None => {
+                let first = (Instant::now(), times(&self.source.all()?));
+                std::thread::sleep(MEASURE);
+                first
+            }
         };
-        sys.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing().with_cpu().with_memory(),
-        );
+        let list = self.source.all()?;
+        let now = Instant::now();
+        self.last = Some((now, times(&list)));
         let cores = std::thread::available_parallelism().map_or(1.0, |n| n.get() as f64);
-        let rows: Vec<_> = sys
-            .processes()
-            .iter()
-            .map(|(pid, p)| {
-                (
-                    pid.as_u32(),
-                    p.name().to_string_lossy().into_owned(),
-                    p.start_time(),
-                    p.cpu_usage() as f64,
-                    p.memory(),
-                )
-            })
-            .collect();
+        let rows = loads(list, &before, (now - at).as_secs_f64() * 1000.0);
         let groups = group_rows(&rows, cores);
-        let (json, pids) = feed_json(&groups, rows.len(), 24, 8);
+        let count = groups.len();
+        let mut groups = top(groups, 24);
+        for g in &mut groups {
+            let exe = g.inst.first().and_then(|i| image(i.pid));
+            if let Some(name) = exe.and_then(|e| self.names.of(&e)) {
+                g.title = name;
+            }
+        }
+        let (json, pids) = feed_json(&groups, rows.len(), count, 8);
         let mut l = self.listed.lock().unwrap();
         l.map.clear();
         for g in &groups {
@@ -302,9 +379,40 @@ mod tests {
     }
 
     #[test]
+    fn load_is_the_difference_to_the_last_sample() {
+        let p = |pid, start, cpu_ms| Raw { pid, name: "a".into(), start, cpu_ms, mem: 1 };
+        let before = times(&[p(1, 10, 5_000), p(2, 10, 700)]);
+        let rows = loads(vec![p(1, 10, 6_000), p(2, 20, 300), p(3, 30, 100)], &before, 2_000.0);
+        let load: Vec<f64> = rows.iter().map(|r| r.3).collect();
+        // half a core; a new process that got an old number; a new one
+        assert_eq!(load, [50.0, 15.0, 5.0]);
+        assert_eq!(loads(vec![p(1, 10, 4_000)], &before, 0.0)[0].3, 0.0);
+    }
+
+    /// The first list after a break already knows who is busy.
+    #[test]
+    fn a_busy_program_is_found_at_once() {
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = stop.clone();
+        let busy = std::thread::spawn(move || {
+            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
+                std::hint::spin_loop();
+            }
+        });
+        let v = ProcSampler::new(Arc::default()).sample().unwrap();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        busy.join().unwrap();
+        let me = std::process::id() as u64;
+        let groups = v["groups"].as_array().unwrap();
+        let load = groups.iter().flat_map(|g| g["inst"].as_array().unwrap()).find(|i| i["pid"] == me).map(|i| i["cpu"].as_f64().unwrap());
+        let one_core = 100.0 / std::thread::available_parallelism().unwrap().get() as f64;
+        assert!(load.is_some_and(|l| l > one_core * 0.3), "{load:?} of {one_core}");
+    }
+
+    #[test]
     fn feed_has_both_sorts_and_pids() {
-        let g = group_rows(&rows(), 1.0);
-        let (j, pids) = feed_json(&g, 4, 1, 8);
+        let g = top(group_rows(&rows(), 1.0), 1);
+        let (j, pids) = feed_json(&g, 4, 3, 8);
         let names: Vec<&str> = j["groups"].as_array().unwrap().iter().map(|g| g["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["chrome", "code"]); // top cpu + top mem
         assert_eq!(j["total"], 4);

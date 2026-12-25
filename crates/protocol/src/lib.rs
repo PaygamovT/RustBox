@@ -2,12 +2,14 @@
 //!
 //! `docs/PROTOCOL.md` is the contract; this crate implements it.
 
+pub mod catalogue_ru;
 pub mod config;
 pub mod consts;
 pub mod feed;
 pub mod info;
 pub mod locale;
 pub mod pair;
+pub mod place;
 pub mod platform;
 pub mod sse;
 pub mod state;
@@ -25,6 +27,7 @@ pub use feed::{
 };
 pub use info::{Info, PhoneApp, UpdateInfo};
 pub use pair::{check_string, PairClaimRequest, PairClaimResponse, PairData, PairStart};
+pub use place::{parse_coords, parse_place, Place};
 pub use platform::{ActionRequest, ActionResponse, SecretPut, SecretsList, WidgetDataEvent};
 pub use sse::{parse_sse_event, PageEvent, RawSseEvent, SseError, SseEvent, SseParser, KEEPALIVE};
 pub use state::{Cpu, Disk, Net, NetIface, Ping, Ram, State};

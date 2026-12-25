@@ -129,7 +129,7 @@
       { "key": "title", "label": "Title", "kind": "string", "default": "" }
     ],
     "feeds": [],
-    "actions": []
+    "actions": [], "hidden": true
   },
   {
     "type": "plex-playlists", "name": "Plex playlists", "category": "Control Deck", "icon": "🎶",

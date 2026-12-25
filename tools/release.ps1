@@ -30,6 +30,7 @@ foreach ($d in Get-ChildItem $raw -Directory) {
   if ($LASTEXITCODE) { throw "packing $name failed" }
 }
 Remove-Item -Recurse -Force $raw
-Get-ChildItem $dist -File | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLower() + '  ' + $_.Name } |
-  Set-Content -Encoding ascii (Join-Path $dist 'SHA256SUMS.txt')
+# lines end as on Linux: `sha256sum -c` there takes a carriage return for a part of the name
+$sums = Get-ChildItem $dist -File | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLower() + '  ' + $_.Name + "`n" }
+[IO.File]::WriteAllText((Join-Path $dist 'SHA256SUMS.txt'), -join $sums)
 Get-ChildItem $dist | Format-Table Name, Length

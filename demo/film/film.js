@@ -195,7 +195,7 @@ film.agent = (method, path, body) => {
     return saved;
   }
   return {
-    '/api/info': { protocol: 2, version: '0.2.0', os: 'windows', pc: 'DEMO-PC', config_rev: 1, usb_port: 8767, lan_port: 8766 },
+    '/api/info': { protocol: 2, version: '0.3.0', os: 'windows', pc: 'DEMO-PC', config_rev: 1, usb_port: 8767, lan_port: 8766 },
     '/api/config': { ...(saved ?? config()), theme: { ...config().theme, lang }, lan: { enabled: true }, ping_host: '1.1.1.1' },
     '/api/widgets': defs, '/api/templates': [], '/api/feeds': [], '/api/secrets': { keys: [] },
     '/api/phones': { phones: [{ screen: [873, 393], lang }] },

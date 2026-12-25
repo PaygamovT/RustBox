@@ -19,7 +19,7 @@ hyper-util = { version = "0.1.22", features = ["tokio"] }
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 rand = "0.10.5"
 rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "ring", "pem"] }
-rustbox-protocol = { version = "0.2.0", path = "../protocol" }
+rustbox-protocol = { version = "0.3.0", path = "../protocol" }
 rustbox-editor = { path = "../editor" }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true

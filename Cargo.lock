@@ -1701,7 +1701,7 @@ dependencies = [
 
 [[package]]
 name = "rustbox-agent"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1741,7 +1741,7 @@ dependencies = [
 
 [[package]]
 name = "rustbox-editor"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -1756,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "rustbox-phone"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ab_glyph_rasterizer",
  "chrono",
@@ -1777,7 +1777,7 @@ dependencies = [
 
 [[package]]
 name = "rustbox-protocol"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1785,7 +1785,7 @@ dependencies = [
 
 [[package]]
 name = "rustbox-sim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hex",
  "rustbox-agent",
